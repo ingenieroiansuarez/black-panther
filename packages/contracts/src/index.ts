@@ -42,6 +42,13 @@ export const CatalogItem = z.object({
 });
 export type CatalogItem = z.infer<typeof CatalogItem>;
 
+/** A provider's own view of one of its listings (SCR-PA-003/004, SCR-PR-004). Inactive listings are hidden from customers. */
+export const CatalogListing = CatalogItem.extend({
+  active: z.boolean(),
+  version: z.number().int().min(1),
+});
+export type CatalogListing = z.infer<typeof CatalogListing>;
+
 export const CartLine = z.object({
   id: Uuid,
   itemId: Uuid,
@@ -368,6 +375,7 @@ export const AuditEvent = z.object({
     "EVENT",
     "EVENT_REVISION",
     "TICKET",
+    "CATALOG",
   ]),
   aggregateId: z.string(),
   aggregateVersion: z.number().int().min(0),
@@ -598,7 +606,7 @@ export const Notification = z.object({
   sequence: z.number().int().min(1),
   /** i18n key suffix under `notify.` */
   type: z.string(),
-  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET"]),
+  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET", "BOOKING"]),
   aggregateId: Uuid,
   /** App-relative link to the record, e.g. `/orders/{id}`. */
   href: z.string(),

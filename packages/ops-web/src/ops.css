@@ -405,3 +405,61 @@ code {
   align-items: center;
   font-weight: 700;
 }
+
+/* M5.3a provider portals */
+.ops-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+.ops-tile a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  padding: 16px;
+  border: 1px solid var(--bp-color-border-default);
+  border-radius: var(--bp-radius-md);
+  background: var(--bp-color-bg-surface);
+  color: var(--bp-color-text-primary);
+  text-decoration: none;
+}
+.ops-tile a:hover,
+.ops-tile a:focus-visible {
+  border-color: var(--bp-color-brand-pink);
+}
+.ops-tile__value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--bp-color-brand-gold);
+}
+.ops-tile__label {
+  color: var(--bp-color-text-secondary);
+}
+.ops-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.ops-stats > div {
+  padding: 12px 16px;
+  border: 1px solid var(--bp-color-border-default);
+  border-radius: var(--bp-radius-md);
+  background: var(--bp-color-bg-surface);
+}
+.ops-stats dt {
+  color: var(--bp-color-text-secondary);
+}
+.ops-stats dd {
+  margin: 4px 0 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.ops-subhead {
+  font-size: 1rem;
+  margin: 12px 0 4px;
+}

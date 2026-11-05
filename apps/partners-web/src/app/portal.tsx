@@ -11,7 +11,13 @@ const ACTOR_IDS: string[] = [ACTOR.partnerHarbor, ACTOR.partnerGaslamp];
 const OWN_ROLES = ["PARTNER_STAFF"] as const;
 const NAV: NavItem[] = [
   { href: "/", labelKey: "ops.nav.orders" },
+  { href: "/catalog", labelKey: "ops.nav.catalog" },
   { href: "/inventory", labelKey: "ops.nav.inventory" },
+  { href: "/events", labelKey: "ops.nav.events" },
+  { href: "/notifications", labelKey: "ops.nav.notifications" },
+  { href: "/analytics", labelKey: "ops.nav.analytics" },
+  { href: "/team", labelKey: "ops.nav.team" },
+  { href: "/settings", labelKey: "ops.nav.settings" },
 ];
 const NextLink: LinkComponent = (props) => <Link {...props} />;
 

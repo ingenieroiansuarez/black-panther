@@ -20,6 +20,7 @@ import type {
   EventState,
   ItemKind,
   NotificationFeed,
+  CatalogListing,
   OrderTracking,
   TimelineEntry,
   Wallet,
@@ -245,6 +246,22 @@ export interface OpsApi {
     resolution: { action: ResolutionAction; amountMinor?: number; note: string },
     expectedVersion?: number
   ): Promise<SupportTicket>;
+
+  /* ---------- M5.3 ---------- */
+
+  /** Members of the caller's organization (just the caller for platform roles). */
+  listTeam(): Promise<Actor[]>;
+  /** The caller's organization's listings, including ones switched off (all for platform roles with catalog.read). */
+  listListings(): Promise<CatalogListing[]>;
+  /** Price and visibility of an own listing; carts keep the price shown when the item was added. */
+  updateListing(
+    itemId: string,
+    patch: { priceMinor?: number; active?: boolean },
+    expectedVersion: number
+  ): Promise<CatalogListing>;
+  /** New work and decisions on the caller's organization's records (partner and professional roles). */
+  listNotifications(): Promise<NotificationFeed>;
+  markNotificationsRead(upToSequence: number): Promise<NotificationFeed>;
 
   /** Ordered event journal (newest first), visible to dispatch, support and admins. */
   listAudit(limit?: number): Promise<AuditEvent[]>;

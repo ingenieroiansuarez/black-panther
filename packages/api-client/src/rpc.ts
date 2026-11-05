@@ -104,6 +104,11 @@ export const OPS_METHODS = [
   "replyTicket",
   "resolveTicket",
   "listAudit",
+  "listTeam",
+  "listListings",
+  "updateListing",
+  "listNotifications",
+  "markNotificationsRead",
 ] as const satisfies readonly (keyof Omit<OpsApi, "sim">)[];
 export const OPS_SIM_METHODS = [
   "clock",
@@ -154,6 +159,8 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   "myStatus",
   "listAudit",
   "clock",
+  "listTeam",
+  "listListings",
 ]);
 
 export const METHODS_BY_FACET: Record<RpcFacet, readonly string[]> = {

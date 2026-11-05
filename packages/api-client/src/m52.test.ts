@@ -258,7 +258,7 @@ describe("state migration", () => {
     });
     expect((await loaded.getCart()).lines).toHaveLength(1);
     expect((await loaded.getWallet()).entries).toEqual([]);
-    expect(JSON.parse(loaded.exportState()).v).toBe(6);
+    expect(JSON.parse(loaded.exportState()).v).toBe(7);
   });
 });
 

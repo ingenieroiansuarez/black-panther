@@ -9,7 +9,15 @@ import type { ReactNode } from "react";
 // Module-level constants keep provider inputs referentially stable across renders.
 const ACTOR_IDS: string[] = [ACTOR.bartender1];
 const OWN_ROLES = ["PROFESSIONAL"] as const;
-const NAV: NavItem[] = [{ href: "/", labelKey: "ops.nav.bookings" }];
+const NAV: NavItem[] = [
+  { href: "/", labelKey: "ops.nav.bookings" },
+  { href: "/calendar", labelKey: "ops.nav.calendar" },
+  { href: "/services", labelKey: "ops.nav.services" },
+  { href: "/events", labelKey: "ops.nav.events" },
+  { href: "/notifications", labelKey: "ops.nav.notifications" },
+  { href: "/team", labelKey: "ops.nav.team" },
+  { href: "/profile", labelKey: "ops.nav.profile" },
+];
 const NextLink: LinkComponent = (props) => <Link {...props} />;
 
 export function Portal({ children }: { children: ReactNode }) {

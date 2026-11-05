@@ -1,7 +1,12 @@
 "use client";
 
-import { BookingsView } from "@bp/ops-web";
+import { BookingsView, ProfessionalDashboard } from "@bp/ops-web";
 
 export default function Page() {
-  return <BookingsView />;
+  return (
+    <>
+      <ProfessionalDashboard />
+      <BookingsView />
+    </>
+  );
 }
