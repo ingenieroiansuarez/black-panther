@@ -54,11 +54,15 @@ export function startCheckout(
   if (unique.length === 0) throw new DomainError("VALIDATION_FAILED", "Select at least one line");
   const selected = unique.map((id) => {
     const line = cart.lines.find((l) => l.id === id);
-    if (!line) throw new DomainError("RESOURCE_NOT_FOUND", "Selected line is not in the cart", { lineId: id });
+    if (!line)
+      throw new DomainError("RESOURCE_NOT_FOUND", "Selected line is not in the cart", { lineId: id });
     return line;
   });
   if (mode === "COMBINED" && selected.length !== cart.lines.length) {
-    throw new DomainError("VALIDATION_FAILED", "COMBINED checkout must include every cart line; use PARTIAL instead");
+    throw new DomainError(
+      "VALIDATION_FAILED",
+      "COMBINED checkout must include every cart line; use PARTIAL instead"
+    );
   }
   const issues = findIssues(selected, available);
   const groups = [...groupByProvider(selected).entries()].map(([providerId, lines]) => ({

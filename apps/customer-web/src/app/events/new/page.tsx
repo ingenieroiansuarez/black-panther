@@ -55,7 +55,8 @@ function EventWizard() {
   if (!draft) return <LoadingSkeleton label={t("common.loading")} lines={6} />;
 
   const title = (id: string) => catalog.data?.find((c) => c.id === id)?.title ?? "…";
-  const fieldNames = (fs: EventDraft["missingFields"]) => fs.map((f) => t(`field.${f}` as MessageKey)).join(", ");
+  const fieldNames = (fs: EventDraft["missingFields"]) =>
+    fs.map((f) => t(`field.${f}` as MessageKey)).join(", ");
 
   const save = async (d: EventDraft) => {
     const saved = await api.saveEventDraft(d);
@@ -82,14 +83,19 @@ function EventWizard() {
       if (!draft.title.trim()) errs.title = t("form.required");
       if (!iso) errs.dateTime = t("form.required");
       else if (new Date(iso) <= new Date()) errs.dateTime = t("wizard.mustBeFuture");
-      if (!draft.guestCount || draft.guestCount < 1 || draft.guestCount > 500) errs.guestCount = t("wizard.guestRange");
+      if (!draft.guestCount || draft.guestCount < 1 || draft.guestCount > 500)
+        errs.guestCount = t("wizard.guestRange");
       if (!draft.venue?.trim()) errs.venue = t("form.required");
       setErrors(errs);
       if (Object.keys(errs).length) return;
       let next: EventDraft = { ...draft, dateTime: iso! };
       if (next.items.length === 0) {
         const est = estimateEventNeeds(next.guestCount!, next.durationHours, ESTIMATOR_REFS, { dj });
-        next = { ...next, items: est.items, assumptions: [...new Set([...next.assumptions, ...est.assumptions])] };
+        next = {
+          ...next,
+          items: est.items,
+          assumptions: [...new Set([...next.assumptions, ...est.assumptions])],
+        };
       }
       await save(next);
       setStep(2);
@@ -97,13 +103,20 @@ function EventWizard() {
 
   const recalc = () => {
     const est = estimateEventNeeds(draft.guestCount ?? 1, draft.durationHours, ESTIMATOR_REFS, { dj });
-    setDraft({ ...draft, items: est.items, assumptions: [...new Set([...draft.assumptions, ...est.assumptions])] });
+    setDraft({
+      ...draft,
+      items: est.items,
+      assumptions: [...new Set([...draft.assumptions, ...est.assumptions])],
+    });
   };
 
   const setQty = (idx: number, q: number) =>
     setDraft({
       ...draft,
-      items: q < 1 ? draft.items.filter((_, i) => i !== idx) : draft.items.map((it, i) => (i === idx ? { ...it, quantity: Math.min(q, 99) } : it)),
+      items:
+        q < 1
+          ? draft.items.filter((_, i) => i !== idx)
+          : draft.items.map((it, i) => (i === idx ? { ...it, quantity: Math.min(q, 99) } : it)),
     });
 
   const submitResources = () =>
@@ -129,11 +142,22 @@ function EventWizard() {
   return (
     <div className="wizard" data-testid="event-wizard">
       <h1>{t("wizard.title")}</h1>
-      {draft.source === "AI" ? <p className="notice" data-testid="from-ai">{t("wizard.fromAI")}</p> : null}
+      {draft.source === "AI" ? (
+        <p className="notice" data-testid="from-ai">
+          {t("wizard.fromAI")}
+        </p>
+      ) : null}
       <ol className="stepper" aria-label={t("wizard.step", { current: step, total: 3 })}>
         {steps.map(([n, key]) => (
-          <li key={n} className={n === step ? "is-current" : n < step ? "is-done" : ""} aria-current={n === step ? "step" : undefined}>
-            <span className="stepper__n" aria-hidden="true">{n}</span> {t(key)}
+          <li
+            key={n}
+            className={n === step ? "is-current" : n < step ? "is-done" : ""}
+            aria-current={n === step ? "step" : undefined}
+          >
+            <span className="stepper__n" aria-hidden="true">
+              {n}
+            </span>{" "}
+            {t(key)}
           </li>
         ))}
       </ol>
@@ -147,8 +171,22 @@ function EventWizard() {
             void submitBasics();
           }}
         >
-          <TextField label={t("wizard.field.title")} value={draft.title} error={errors.title} maxLength={80} onChange={(e) => setDraft({ ...draft, title: e.target.value })} data-testid="wz-title" />
-          <TextField type="datetime-local" label={t("wizard.field.dateTime")} value={when} error={errors.dateTime} onChange={(e) => setWhen(e.target.value)} data-testid="wz-date" />
+          <TextField
+            label={t("wizard.field.title")}
+            value={draft.title}
+            error={errors.title}
+            maxLength={80}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+            data-testid="wz-title"
+          />
+          <TextField
+            type="datetime-local"
+            label={t("wizard.field.dateTime")}
+            value={when}
+            error={errors.dateTime}
+            onChange={(e) => setWhen(e.target.value)}
+            data-testid="wz-date"
+          />
           <TextField
             type="number"
             inputMode="numeric"
@@ -157,17 +195,34 @@ function EventWizard() {
             label={t("wizard.field.guestCount")}
             value={draft.guestCount ?? ""}
             error={errors.guestCount}
-            onChange={(e) => setDraft({ ...draft, guestCount: e.target.value ? Math.floor(Number(e.target.value)) : undefined })}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                guestCount: e.target.value ? Math.floor(Number(e.target.value)) : undefined,
+              })
+            }
             data-testid="wz-guests"
           />
-          <TextField label={t("wizard.field.venue")} value={draft.venue ?? ""} error={errors.venue} maxLength={120} onChange={(e) => setDraft({ ...draft, venue: e.target.value })} data-testid="wz-venue" />
+          <TextField
+            label={t("wizard.field.venue")}
+            value={draft.venue ?? ""}
+            error={errors.venue}
+            maxLength={120}
+            onChange={(e) => setDraft({ ...draft, venue: e.target.value })}
+            data-testid="wz-venue"
+          />
           <TextField
             type="number"
             min={1}
             max={12}
             label={t("wizard.field.duration")}
             value={draft.durationHours}
-            onChange={(e) => setDraft({ ...draft, durationHours: Math.min(12, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                durationHours: Math.min(12, Math.max(1, Math.floor(Number(e.target.value) || 1))),
+              })
+            }
           />
           <label className="choice">
             <input type="checkbox" checked={dj} onChange={(e) => setDj(e.target.checked)} />
@@ -192,11 +247,19 @@ function EventWizard() {
                   {title(it.referenceId)} <span className="notice">· {t(`catalog.kind.${it.kind}`)}</span>
                 </span>
                 <span className="qty">
-                  <Button variant="secondary" aria-label={t("cart.decrease", { title: title(it.referenceId) })} onClick={() => setQty(i, it.quantity - 1)}>
+                  <Button
+                    variant="secondary"
+                    aria-label={t("cart.decrease", { title: title(it.referenceId) })}
+                    onClick={() => setQty(i, it.quantity - 1)}
+                  >
                     −
                   </Button>
                   <output aria-live="polite">{it.quantity}</output>
-                  <Button variant="secondary" aria-label={t("cart.increase", { title: title(it.referenceId) })} onClick={() => setQty(i, it.quantity + 1)}>
+                  <Button
+                    variant="secondary"
+                    aria-label={t("cart.increase", { title: title(it.referenceId) })}
+                    onClick={() => setQty(i, it.quantity + 1)}
+                  >
                     +
                   </Button>
                 </span>
@@ -220,7 +283,13 @@ function EventWizard() {
             <Button variant="tertiary" onClick={recalc} data-testid="wz-recalc">
               {t("wizard.recalculate")}
             </Button>
-            <Button loading={busy} loadingLabel={t("common.loading")} onClick={() => void submitResources()} disabled={draft.items.length === 0} data-testid="wz-next">
+            <Button
+              loading={busy}
+              loadingLabel={t("common.loading")}
+              onClick={() => void submitResources()}
+              disabled={draft.items.length === 0}
+              data-testid="wz-next"
+            >
               {t("wizard.next")}
             </Button>
           </div>
@@ -252,13 +321,22 @@ function EventWizard() {
           </table>
           <p className="notice">{t("wizard.quoteNote")}</p>
           {quote.missingFields.length ? (
-            <StatusBadge tone="warning" label={t("wizard.missing", { fields: fieldNames(quote.missingFields) })} />
+            <StatusBadge
+              tone="warning"
+              label={t("wizard.missing", { fields: fieldNames(quote.missingFields) })}
+            />
           ) : null}
           <div className="wizard__nav">
             <Button variant="secondary" onClick={() => setStep(2)}>
               {t("wizard.back")}
             </Button>
-            <Button loading={busy} loadingLabel={t("common.loading")} disabled={!quote.confirmable} onClick={() => void addToCart()} data-testid="wz-add">
+            <Button
+              loading={busy}
+              loadingLabel={t("common.loading")}
+              disabled={!quote.confirmable}
+              onClick={() => void addToCart()}
+              data-testid="wz-add"
+            >
               {t("wizard.addToCart")}
             </Button>
           </div>

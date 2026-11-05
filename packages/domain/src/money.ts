@@ -2,7 +2,8 @@ import type { Money } from "@bp/contracts";
 import { DomainError } from "./errors";
 
 export const money = (minorUnits: number, currency = "USD"): Money => {
-  if (!Number.isSafeInteger(minorUnits)) throw new DomainError("VALIDATION_FAILED", "Money must be integer minor units");
+  if (!Number.isSafeInteger(minorUnits))
+    throw new DomainError("VALIDATION_FAILED", "Money must be integer minor units");
   return { currency, minorUnits };
 };
 

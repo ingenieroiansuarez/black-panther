@@ -115,7 +115,8 @@ export const en = {
   "cart.retainedNotice": "{count} line(s) stay in your cart for later.",
   "checkout.title": "Checkout",
   "checkout.issues.title": "Some items changed",
-  "checkout.issues.body": "Availability changed while you were shopping. Choose what to do. Nothing changes without your approval.",
+  "checkout.issues.body":
+    "Availability changed while you were shopping. Choose what to do. Nothing changes without your approval.",
   "checkout.issues.only": "{title}: only {available} left (you asked for {quantity})",
   "checkout.issues.soldOut": "{title}: sold out",
   "checkout.issues.accept": "Use {available}",
@@ -216,6 +217,7 @@ export const en = {
   "error.INVALID_TRANSITION": "That action isn't available anymore.",
   "error.RESOURCE_NOT_FOUND": "We couldn't find that.",
   "error.generic": "Something went wrong. Please try again.",
+  "mobile.dateFormat": "Format: YYYY-MM-DD HH:mm, San Diego time",
   "common.simulated": "Simulated",
 } as const;
 

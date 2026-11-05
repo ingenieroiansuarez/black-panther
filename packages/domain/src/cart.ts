@@ -6,11 +6,15 @@ export const MAX_QTY = 99;
 
 /** Adds an item or merges it into the existing line for that item. */
 export function addLine(cart: Cart, item: CatalogItem, quantity: number, newId: () => string): Cart {
-  if (!Number.isInteger(quantity) || quantity < 1) throw new DomainError("VALIDATION_FAILED", "Quantity must be ≥ 1");
-  if (item.available === 0) throw new DomainError("AVAILABILITY_CHANGED", "Item is out of stock", { itemId: item.id });
+  if (!Number.isInteger(quantity) || quantity < 1)
+    throw new DomainError("VALIDATION_FAILED", "Quantity must be ≥ 1");
+  if (item.available === 0)
+    throw new DomainError("AVAILABILITY_CHANGED", "Item is out of stock", { itemId: item.id });
   const existing = cart.lines.find((l) => l.itemId === item.id);
   const lines: CartLine[] = existing
-    ? cart.lines.map((l) => (l === existing ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + quantity) } : l))
+    ? cart.lines.map((l) =>
+        l === existing ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + quantity) } : l
+      )
     : [
         ...cart.lines,
         {
@@ -26,10 +30,17 @@ export function addLine(cart: Cart, item: CatalogItem, quantity: number, newId: 
   return { ...cart, version: cart.version + 1, lines };
 }
 
-export function updateLine(cart: Cart, lineId: string, patch: { quantity?: number; selected?: boolean }): Cart {
+export function updateLine(
+  cart: Cart,
+  lineId: string,
+  patch: { quantity?: number; selected?: boolean }
+): Cart {
   const line = cart.lines.find((l) => l.id === lineId);
   if (!line) throw new DomainError("RESOURCE_NOT_FOUND", "Cart line not found", { lineId });
-  if (patch.quantity !== undefined && (!Number.isInteger(patch.quantity) || patch.quantity < 1 || patch.quantity > MAX_QTY)) {
+  if (
+    patch.quantity !== undefined &&
+    (!Number.isInteger(patch.quantity) || patch.quantity < 1 || patch.quantity > MAX_QTY)
+  ) {
     throw new DomainError("VALIDATION_FAILED", `Quantity must be between 1 and ${MAX_QTY}`);
   }
   return {
@@ -40,7 +51,8 @@ export function updateLine(cart: Cart, lineId: string, patch: { quantity?: numbe
 }
 
 export function removeLine(cart: Cart, lineId: string): Cart {
-  if (!cart.lines.some((l) => l.id === lineId)) throw new DomainError("RESOURCE_NOT_FOUND", "Cart line not found", { lineId });
+  if (!cart.lines.some((l) => l.id === lineId))
+    throw new DomainError("RESOURCE_NOT_FOUND", "Cart line not found", { lineId });
   return { ...cart, version: cart.version + 1, lines: cart.lines.filter((l) => l.id !== lineId) };
 }
 

@@ -19,15 +19,21 @@ async function fillCart(page: Page) {
 
 async function openSim(page: Page) {
   const panel = page.getByTestId("sim-panel");
-  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) await panel.locator("summary").click();
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open)))
+    await panel.locator("summary").click();
 }
 
 async function shot(page: Page, name: string) {
-  await page.screenshot({ path: `test-results/screenshots/${name}-${test.info().project.name}.png`, fullPage: true });
+  await page.screenshot({
+    path: `test-results/screenshots/${name}-${test.info().project.name}.png`,
+    fullPage: true,
+  });
 }
 
 test.describe("M2 customer flows", () => {
-  test("FLOW-001 / E2E-003: partial checkout keeps unselected lines, orders track to delivered", async ({ page }) => {
+  test("FLOW-001 / E2E-003: partial checkout keeps unselected lines, orders track to delivered", async ({
+    page,
+  }) => {
     await fillCart(page);
     await page.getByTestId("cart-link").click();
     await page.getByRole("checkbox", { name: `Include ${MIXOLOGIST} in checkout` }).uncheck();
@@ -136,7 +142,9 @@ test.describe("M2 customer flows", () => {
     await page.getByTestId("view-orders").click();
     await page.getByTestId("order-card").click();
     await page.getByTestId("order-cancel").click();
-    await expect(page.getByTestId("order-detail").locator(".bp-badge").first()).toHaveText(/Cancellation requested/);
+    await expect(page.getByTestId("order-detail").locator(".bp-badge").first()).toHaveText(
+      /Cancellation requested/
+    );
     await page.getByTestId("order-advance").click();
     await expect(page.getByTestId("order-detail").locator(".bp-badge").first()).toHaveText(/Cancelled/);
   });
@@ -187,7 +195,9 @@ test.describe("M2 customer flows", () => {
       await page.getByRole("button", { name: "Increase quantity of Reserve Tequila Añejo" }).click();
     }
     await expect(page.getByTestId("detail-qty")).toHaveText("6");
-    await expect(page.getByRole("button", { name: "Increase quantity of Reserve Tequila Añejo" })).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Increase quantity of Reserve Tequila Añejo" })
+    ).toBeDisabled();
     await page.getByTestId("detail-add").click();
     await expect(page.getByTestId("cart-count")).toHaveText("6");
   });

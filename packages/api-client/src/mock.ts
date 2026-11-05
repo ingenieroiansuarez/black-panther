@@ -120,7 +120,11 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
     const c = CATALOG.find((x) => x.id === id);
     return c ? { ...c, available: s.stock[c.id] ?? null } : undefined;
   };
-  const fail = (code: ConstructorParameters<typeof ApiError>[0], message: string, details?: Record<string, unknown>): never => {
+  const fail = (
+    code: ConstructorParameters<typeof ApiError>[0],
+    message: string,
+    details?: Record<string, unknown>
+  ): never => {
     throw new ApiError(code, message, cid(), details);
   };
 
@@ -147,7 +151,8 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
     }
   }
 
-  const getCheckoutOrFail = (id: string) => s.checkouts[id] ?? fail("RESOURCE_NOT_FOUND", "Checkout not found");
+  const getCheckoutOrFail = (id: string) =>
+    s.checkouts[id] ?? fail("RESOURCE_NOT_FOUND", "Checkout not found");
 
   function revalidate(cs: CheckoutSession): CheckoutSession {
     const lines = s.cart.lines.filter((l) => cs.selectedLineIds.includes(l.id));
@@ -173,8 +178,11 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
   const api: CustomerApi = {
     listProviders: () => call(null, () => structuredClone(PROVIDERS)),
     listCatalog: (kinds?: ItemKind[]) =>
-      call(CatalogItem.array(), () => CATALOG.filter((c) => !kinds || kinds.includes(c.kind)).map((c) => item(c.id)!)),
-    getItem: (id) => call(CatalogItem, () => item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id })),
+      call(CatalogItem.array(), () =>
+        CATALOG.filter((c) => !kinds || kinds.includes(c.kind)).map((c) => item(c.id)!)
+      ),
+    getItem: (id) =>
+      call(CatalogItem, () => item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id })),
 
     getCart: () => call(Cart, () => s.cart),
     addToCart: (itemId, quantity = 1) =>
@@ -198,7 +206,10 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
     addAddress: (input: NewAddress) =>
       call(Address, () => {
         const parsed = NewAddress.safeParse(input);
-        if (!parsed.success) fail("VALIDATION_FAILED", "Invalid address", { issues: parsed.error.issues.map((i) => i.path.join(".")) });
+        if (!parsed.success)
+          fail("VALIDATION_FAILED", "Invalid address", {
+            issues: parsed.error.issues.map((i) => i.path.join(".")),
+          });
         const a = { ...parsed.data!, id: newId() };
         s.addresses.push(a);
         return a;
@@ -210,13 +221,16 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
         const fp = JSON.stringify([req.mode, [...req.selectedLineIds].sort()]);
         const prior = s.idem[key];
         if (prior) {
-          if (prior.fp !== fp) fail("IDEMPOTENCY_CONFLICT", "Idempotency-Key reused with a different request");
+          if (prior.fp !== fp)
+            fail("IDEMPOTENCY_CONFLICT", "Idempotency-Key reused with a different request");
           return s.checkouts[prior.id]!;
         }
         if (req.cartId !== s.cart.id) fail("RESOURCE_NOT_FOUND", "Cart not found");
         if (s.faults.includes("STOCK_DROP")) {
           s.faults = s.faults.filter((f) => f !== "STOCK_DROP");
-          const victim = s.cart.lines.find((l) => req.selectedLineIds.includes(l.id) && s.stock[l.itemId] !== null);
+          const victim = s.cart.lines.find(
+            (l) => req.selectedLineIds.includes(l.id) && s.stock[l.itemId] !== null
+          );
           if (victim) s.stock[victim.itemId] = Math.max(0, victim.quantity - 1);
         }
         const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, (id) => s.stock[id] ?? null, newId);
@@ -229,7 +243,8 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       call(CheckoutSession, () => {
         const cs = getCheckoutOrFail(id);
         if (cs.state !== "REQUIRES_ACTION") fail("INVALID_TRANSITION", "Checkout has no pending issues");
-        const issue = cs.issues.find((i) => i.lineId === lineId) ?? fail("RESOURCE_NOT_FOUND", "No issue for that line");
+        const issue =
+          cs.issues.find((i) => i.lineId === lineId) ?? fail("RESOURCE_NOT_FOUND", "No issue for that line");
         let selected = cs.selectedLineIds;
         if (action === "ACCEPT_AVAILABLE" && issue.available > 0) {
           s.cart = updateLine(s.cart, lineId, { quantity: issue.available });
@@ -238,7 +253,9 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           selected = selected.filter((l) => l !== lineId);
         }
         const next = revalidate({ ...cs, selectedLineIds: selected });
-        next.retainedLineIds = s.cart.lines.filter((l) => !next.selectedLineIds.includes(l.id)).map((l) => l.id);
+        next.retainedLineIds = s.cart.lines
+          .filter((l) => !next.selectedLineIds.includes(l.id))
+          .map((l) => l.id);
         s.checkouts[id] = next;
         return next;
       }),
@@ -284,7 +301,13 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
             providerId: g.providerId,
             state: "CREATED",
             version: 1,
-            lines: lines.map((l) => ({ itemId: l.itemId, kind: l.kind, title: item(l.itemId)?.title ?? l.itemId, quantity: l.quantity, unitPrice: l.priceSnapshot })),
+            lines: lines.map((l) => ({
+              itemId: l.itemId,
+              kind: l.kind,
+              title: item(l.itemId)?.title ?? l.itemId,
+              quantity: l.quantity,
+              unitPrice: l.priceSnapshot,
+            })),
             total: g.subtotal,
             addressId: req.addressId,
             window: req.window,
@@ -314,12 +337,17 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       }),
 
     listOrders: () =>
-      call(Order.array(), () => Object.values(s.orders).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1))),
+      call(Order.array(), () =>
+        Object.values(s.orders).sort((a, b) =>
+          a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1
+        )
+      ),
     getOrder: (id) => call(Order, () => s.orders[id] ?? fail("RESOURCE_NOT_FOUND", "Order not found")),
     requestOrderCancel: (id) =>
       call(Order, () => {
         const o = s.orders[id] ?? fail("RESOURCE_NOT_FOUND", "Order not found");
-        if (!canRequestCancel(o.state)) fail("INVALID_TRANSITION", "This order can no longer be cancelled", { state: o.state });
+        if (!canRequestCancel(o.state))
+          fail("INVALID_TRANSITION", "This order can no longer be cancelled", { state: o.state });
         s.orders[id] = transitionOrder(o, "CANCEL_REQUESTED", "CUSTOMER", iso());
         return s.orders[id]!;
       }),
@@ -328,7 +356,9 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       call(EventDraft, () => {
         const tpl = input.packageId ? PACKAGE_TEMPLATES[input.packageId] : undefined;
         if (input.packageId && !tpl) fail("RESOURCE_NOT_FOUND", "Package not found");
-        const est = tpl ? estimateEventNeeds(tpl.guestCount, tpl.durationHours, ESTIMATOR_REFS, { dj: tpl.dj }) : { items: [], assumptions: [] };
+        const est = tpl
+          ? estimateEventNeeds(tpl.guestCount, tpl.durationHours, ESTIMATOR_REFS, { dj: tpl.dj })
+          : { items: [], assumptions: [] };
         const d: EventDraft = {
           id: newId(),
           schemaVersion: 1,
@@ -354,19 +384,29 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
         s.drafts[d.id] = d;
         return d;
       }),
-    getEventDraft: (id) => call(EventDraft, () => s.drafts[id] ?? fail("RESOURCE_NOT_FOUND", "Draft not found")),
+    getEventDraft: (id) =>
+      call(EventDraft, () => s.drafts[id] ?? fail("RESOURCE_NOT_FOUND", "Draft not found")),
     quoteEventDraft: (id) =>
       call<EventQuote>(null, () => {
         const d = s.drafts[id] ?? fail("RESOURCE_NOT_FOUND", "Draft not found");
         const q = quoteEvent(d.items, item);
-        if (q.unknown.length) fail("VALIDATION_FAILED", "Draft references unknown catalog items", { unknown: q.unknown });
-        return { draftId: id, lines: q.lines, total: q.total, missingFields: missingFields(d), confirmable: isConfirmable(d) };
+        if (q.unknown.length)
+          fail("VALIDATION_FAILED", "Draft references unknown catalog items", { unknown: q.unknown });
+        return {
+          draftId: id,
+          lines: q.lines,
+          total: q.total,
+          missingFields: missingFields(d),
+          confirmable: isConfirmable(d),
+        };
       }),
     draftEventFromPrompt: (prompt, locale) =>
       call(EventDraft, () => {
         if (!prompt.trim()) fail("VALIDATION_FAILED", "Prompt is empty");
         const p = parseEventPrompt(prompt.slice(0, 500), now());
-        const est = p.guestCount ? estimateEventNeeds(p.guestCount, 4, ESTIMATOR_REFS, { dj: p.wantsDj }) : { items: [], assumptions: [] };
+        const est = p.guestCount
+          ? estimateEventNeeds(p.guestCount, 4, ESTIMATOR_REFS, { dj: p.wantsDj })
+          : { items: [], assumptions: [] };
         const d: EventDraft = {
           id: newId(),
           schemaVersion: 1,
@@ -379,7 +419,11 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           venue: p.venue,
           theme: p.theme,
           items: est.items,
-          assumptions: [...est.assumptions, "estimate.duration4h", ...(p.dateTime ? ["estimate.start8pm"] : [])],
+          assumptions: [
+            ...est.assumptions,
+            "estimate.duration4h",
+            ...(p.dateTime ? ["estimate.start8pm"] : []),
+          ],
           missingFields: [],
           source: "AI",
         };
@@ -390,7 +434,8 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
     addEventDraftToCart: (id) =>
       call(Cart, () => {
         const d = s.drafts[id] ?? fail("RESOURCE_NOT_FOUND", "Draft not found");
-        if (!isConfirmable(d)) fail("VALIDATION_FAILED", "Complete the event details first", { missingFields: missingFields(d) });
+        if (!isConfirmable(d))
+          fail("VALIDATION_FAILED", "Complete the event details first", { missingFields: missingFields(d) });
         for (const it of d.items) {
           const c = item(it.referenceId) ?? fail("VALIDATION_FAILED", "Unknown item in draft");
           s.cart = addLine(s.cart, c, it.quantity, newId);
@@ -405,7 +450,17 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           for (const o of Object.values(s.orders)) {
             if (isTerminal(o.state)) continue;
             const next = nextSimulatedState(o.state);
-            if (next) s.orders[o.id] = transitionOrder(o, next, next === "CANCELLED" ? "PROVIDER" : o.state === "READY" || o.state === "FULFILLING" ? "SYSTEM" : "PROVIDER", at);
+            if (next)
+              s.orders[o.id] = transitionOrder(
+                o,
+                next,
+                next === "CANCELLED"
+                  ? "PROVIDER"
+                  : o.state === "READY" || o.state === "FULFILLING"
+                    ? "SYSTEM"
+                    : "PROVIDER",
+                at
+              );
           }
           return Object.values(s.orders);
         }),
@@ -421,4 +476,3 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
   };
   return api;
 }
-

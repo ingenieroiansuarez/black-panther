@@ -52,7 +52,11 @@ export default function OrderPage() {
             const at = reached.get(s);
             const current = s === o.state;
             return (
-              <li key={s} className={`timeline__step${at ? " is-done" : ""}${current ? " is-current" : ""}`} aria-current={current ? "step" : undefined}>
+              <li
+                key={s}
+                className={`timeline__step${at ? " is-done" : ""}${current ? " is-current" : ""}`}
+                aria-current={current ? "step" : undefined}
+              >
                 <span className="timeline__dot" aria-hidden="true" />
                 <span className="timeline__label">{t(`status.${s}`)}</span>
                 {at ? <span className="timeline__time">{dateTime(at)}</span> : null}
@@ -92,7 +96,12 @@ export default function OrderPage() {
 
       <div className="order-actions">
         {canRequestCancel(o.state) ? (
-          <Button variant="destructive" disabled={busy} onClick={() => void act(() => api.requestOrderCancel(o.id))} data-testid="order-cancel">
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => void act(() => api.requestOrderCancel(o.id))}
+            data-testid="order-cancel"
+          >
             {t("orders.requestCancel")}
           </Button>
         ) : (
@@ -103,7 +112,12 @@ export default function OrderPage() {
       <section className="panel panel--sim" aria-labelledby="sim-title">
         <h2 id="sim-title">{t("sim.title")}</h2>
         <p className="notice">{t("orders.simNotice")}</p>
-        <Button variant="secondary" disabled={busy} onClick={() => void act(() => api.sim.advanceOrders())} data-testid="order-advance">
+        <Button
+          variant="secondary"
+          disabled={busy}
+          onClick={() => void act(() => api.sim.advanceOrders())}
+          data-testid="order-advance"
+        >
           {t("orders.simAdvance")}
         </Button>
       </section>

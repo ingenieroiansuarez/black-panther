@@ -113,7 +113,8 @@ export const es: Catalog = {
   "cart.retainedNotice": "{count} línea(s) se quedan en tu carrito para después.",
   "checkout.title": "Pago",
   "checkout.issues.title": "Algunos artículos cambiaron",
-  "checkout.issues.body": "La disponibilidad cambió mientras comprabas. Elige qué hacer. Nada cambia sin tu aprobación.",
+  "checkout.issues.body":
+    "La disponibilidad cambió mientras comprabas. Elige qué hacer. Nada cambia sin tu aprobación.",
   "checkout.issues.only": "{title}: solo quedan {available} (pediste {quantity})",
   "checkout.issues.soldOut": "{title}: agotado",
   "checkout.issues.accept": "Usar {available}",
@@ -185,7 +186,8 @@ export const es: Catalog = {
   "wizard.added": "Los artículos del evento se agregaron a tu carrito",
   "wizard.noItems": "Aún no hay artículos. Recalcula según los invitados para obtener una sugerencia.",
   "wizard.fromAI": "Borrador de Panther AI. Revisa cada detalle antes de continuar.",
-  "wizard.quoteNote": "Los precios vienen del catálogo, no de la IA. La disponibilidad se revisa de nuevo al pagar.",
+  "wizard.quoteNote":
+    "Los precios vienen del catálogo, no de la IA. La disponibilidad se revisa de nuevo al pagar.",
   "wizard.mustBeFuture": "Elige una fecha futura",
   "wizard.guestRange": "Ingresa de 1 a 500 invitados",
   "estimate.bartenderRatio": "1 bartender por cada 40 invitados durante todo el evento",
@@ -214,5 +216,6 @@ export const es: Catalog = {
   "error.INVALID_TRANSITION": "Esa acción ya no está disponible.",
   "error.RESOURCE_NOT_FOUND": "No encontramos eso.",
   "error.generic": "Algo salió mal. Inténtalo de nuevo.",
+  "mobile.dateFormat": "Formato: AAAA-MM-DD HH:mm, hora de San Diego",
   "common.simulated": "Simulado",
 };

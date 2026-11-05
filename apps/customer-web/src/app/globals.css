@@ -371,8 +371,7 @@ main:focus {
   place-items: center;
   border-radius: var(--bp-radius-xl);
   background:
-    radial-gradient(circle at 30% 30%, rgba(242, 139, 189, 0.3), transparent 60%),
-    var(--bp-color-bg-surface);
+    radial-gradient(circle at 30% 30%, rgba(242, 139, 189, 0.3), transparent 60%), var(--bp-color-bg-surface);
   border: 1px solid var(--bp-color-border-default);
 }
 .detail__body {

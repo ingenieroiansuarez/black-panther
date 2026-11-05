@@ -38,7 +38,12 @@ const emptyCart = (): Cart => ({ id: id(), version: 0, lines: [] });
 
 describe("money", () => {
   it("rejects mixed currencies and floats", () => {
-    expect(() => sum([{ currency: "USD", minorUnits: 1 }, { currency: "EUR", minorUnits: 1 }])).toThrow(DomainError);
+    expect(() =>
+      sum([
+        { currency: "USD", minorUnits: 1 },
+        { currency: "EUR", minorUnits: 1 },
+      ])
+    ).toThrow(DomainError);
     expect(() => sum([{ currency: "USD", minorUnits: 1.5 }])).toThrow();
   });
 });
@@ -62,7 +67,12 @@ describe("cart", () => {
 
 describe("partial checkout (REQ-CHK-01, E2E-003)", () => {
   const a = item({ providerId: P1 });
-  const b = item({ providerId: P2, kind: "SERVICE", available: null, price: { currency: "USD", minorUnits: 7500 } });
+  const b = item({
+    providerId: P2,
+    kind: "SERVICE",
+    available: null,
+    price: { currency: "USD", minorUnits: 7500 },
+  });
   const c0 = addLine(addLine(emptyCart(), a, 2, id), b, 4, id);
   const avail = (itemId: string) => (itemId === a.id ? 10 : null);
 
@@ -77,7 +87,13 @@ describe("partial checkout (REQ-CHK-01, E2E-003)", () => {
   });
 
   it("groups combined checkout by provider", () => {
-    const s = startCheckout(c0, c0.lines.map((l) => l.id), "COMBINED", avail, id);
+    const s = startCheckout(
+      c0,
+      c0.lines.map((l) => l.id),
+      "COMBINED",
+      avail,
+      id
+    );
     expect(s.groups).toHaveLength(2);
     expect(s.total).toEqual(cartTotal(c0.lines));
   });
@@ -111,7 +127,15 @@ describe("order state machine", () => {
     providerId: P1,
     state: "CREATED",
     version: 1,
-    lines: [{ itemId: id(), kind: "PRODUCT", title: "x", quantity: 1, unitPrice: { currency: "USD", minorUnits: 1 } }],
+    lines: [
+      {
+        itemId: id(),
+        kind: "PRODUCT",
+        title: "x",
+        quantity: 1,
+        unitPrice: { currency: "USD", minorUnits: 1 },
+      },
+    ],
     total: { currency: "USD", minorUnits: 1 },
     addressId: id(),
     window: { kind: "ASAP", timeZone: "America/Los_Angeles" },
@@ -121,9 +145,17 @@ describe("order state machine", () => {
 
   it("advances along the happy path and keeps history", () => {
     let o = order;
-    for (let s = nextSimulatedState(o.state); s; s = nextSimulatedState(o.state)) o = transitionOrder(o, s, "PROVIDER", "2026-11-05T00:01:00Z");
+    for (let s = nextSimulatedState(o.state); s; s = nextSimulatedState(o.state))
+      o = transitionOrder(o, s, "PROVIDER", "2026-11-05T00:01:00Z");
     expect(o.state).toBe("FULFILLED");
-    expect(o.history.map((h) => h.state)).toEqual(["CREATED", "ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"]);
+    expect(o.history.map((h) => h.state)).toEqual([
+      "CREATED",
+      "ACCEPTED",
+      "PREPARING",
+      "READY",
+      "FULFILLING",
+      "FULFILLED",
+    ]);
     expect(o.version).toBe(6);
   });
 
@@ -138,8 +170,15 @@ describe("events", () => {
   const refs = { bartender: "b", dj: "d", sparkling: "s", ice: "i", tonic: "t", barCart: "c" };
 
   it("lists missing mandatory fields", () => {
-    expect(missingFields({ title: "", guestCount: undefined, dateTime: undefined, venue: "" })).toEqual(["title", "dateTime", "guestCount", "venue"]);
-    expect(missingFields({ title: "Party", guestCount: 30, dateTime: "2026-11-08T03:00:00Z", venue: "Roof" })).toEqual([]);
+    expect(missingFields({ title: "", guestCount: undefined, dateTime: undefined, venue: "" })).toEqual([
+      "title",
+      "dateTime",
+      "guestCount",
+      "venue",
+    ]);
+    expect(
+      missingFields({ title: "Party", guestCount: 30, dateTime: "2026-11-08T03:00:00Z", venue: "Roof" })
+    ).toEqual([]);
   });
 
   it("estimates needs deterministically", () => {
@@ -156,14 +195,24 @@ describe("events", () => {
 
   it("quotes from catalog prices and flags unknown references", () => {
     const cat = item({ id: "b" as never, price: { currency: "USD", minorUnits: 7500 } });
-    const q = quoteEvent([{ kind: "SERVICE", referenceId: "b", quantity: 4 }, { kind: "PRODUCT", referenceId: "zzz", quantity: 1 }], (x) => (x === "b" ? cat : undefined));
+    const q = quoteEvent(
+      [
+        { kind: "SERVICE", referenceId: "b", quantity: 4 },
+        { kind: "PRODUCT", referenceId: "zzz", quantity: 1 },
+      ],
+      (x) => (x === "b" ? cat : undefined)
+    );
     expect(q.total.minorUnits).toBe(30000);
     expect(q.unknown).toEqual(["zzz"]);
   });
 
   it("converts San Diego wall-clock time across DST", () => {
-    expect(zonedTimeToUtc(2026, 6, 4, 20, "America/Los_Angeles").toISOString()).toBe("2026-07-05T03:00:00.000Z");
-    expect(zonedTimeToUtc(2026, 11, 31, 20, "America/Los_Angeles").toISOString()).toBe("2027-01-01T04:00:00.000Z");
+    expect(zonedTimeToUtc(2026, 6, 4, 20, "America/Los_Angeles").toISOString()).toBe(
+      "2026-07-05T03:00:00.000Z"
+    );
+    expect(zonedTimeToUtc(2026, 11, 31, 20, "America/Los_Angeles").toISOString()).toBe(
+      "2027-01-01T04:00:00.000Z"
+    );
   });
 
   it("parses prompts in English and Spanish", () => {
@@ -174,6 +223,9 @@ describe("events", () => {
     expect(en.dateTime).toBe("2026-11-08T04:00:00.000Z");
     const es = parseEventPrompt("Boda en la playa para 120 invitados el viernes", now);
     expect(es).toMatchObject({ guestCount: 120, venue: "Beach", theme: "Wedding" });
-    expect(parseEventPrompt("something fun", now)).toMatchObject({ guestCount: undefined, dateTime: undefined });
+    expect(parseEventPrompt("something fun", now)).toMatchObject({
+      guestCount: undefined,
+      dateTime: undefined,
+    });
   });
 });

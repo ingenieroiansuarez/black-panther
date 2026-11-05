@@ -64,7 +64,10 @@ export interface QuoteLine {
 }
 
 /** Quote is always recomputed from catalog prices, never from AI output (docs/11 trust boundaries). */
-export function quoteEvent(items: readonly EventDraftItem[], catalog: (id: string) => CatalogItem | undefined) {
+export function quoteEvent(
+  items: readonly EventDraftItem[],
+  catalog: (id: string) => CatalogItem | undefined
+) {
   const lines: QuoteLine[] = [];
   const unknown: string[] = [];
   for (const it of items) {
@@ -73,7 +76,13 @@ export function quoteEvent(items: readonly EventDraftItem[], catalog: (id: strin
       unknown.push(it.referenceId);
       continue;
     }
-    lines.push({ referenceId: c.id, title: c.title, quantity: it.quantity, unitPrice: c.price, total: multiply(c.price, it.quantity) });
+    lines.push({
+      referenceId: c.id,
+      title: c.title,
+      quantity: it.quantity,
+      unitPrice: c.price,
+      total: multiply(c.price, it.quantity),
+    });
   }
   return { lines, unknown, total: sum(lines.map((l) => l.total)) };
 }
@@ -97,7 +106,13 @@ function offsetMinutes(at: Date, timeZone: string): number {
 }
 
 /** Converts a wall-clock time in `timeZone` to a UTC Date (handles DST). */
-export function zonedTimeToUtc(year: number, month0: number, day: number, hour: number, timeZone: string): Date {
+export function zonedTimeToUtc(
+  year: number,
+  month0: number,
+  day: number,
+  hour: number,
+  timeZone: string
+): Date {
   const guess = new Date(Date.UTC(year, month0, day, hour));
   const first = new Date(guess.getTime() - offsetMinutes(guess, timeZone) * 60000);
   return new Date(guess.getTime() - offsetMinutes(first, timeZone) * 60000);
@@ -125,8 +140,20 @@ export function parseEventPrompt(text: string, now: Date) {
     // Default start 20:00 local San Diego time (shown to the user as an assumption).
     dateTime = zonedTimeToUtc(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 20, LA).toISOString();
   }
-  const venue = /rooftop|azotea/.test(t) ? "Rooftop" : /backyard|patio|jard[ií]n/.test(t) ? "Backyard" : /beach|playa/.test(t) ? "Beach" : undefined;
-  const theme = /birthday|cumple/.test(t) ? "Birthday" : /wedding|boda/.test(t) ? "Wedding" : /corporate|empresa/.test(t) ? "Corporate" : undefined;
+  const venue = /rooftop|azotea/.test(t)
+    ? "Rooftop"
+    : /backyard|patio|jard[ií]n/.test(t)
+      ? "Backyard"
+      : /beach|playa/.test(t)
+        ? "Beach"
+        : undefined;
+  const theme = /birthday|cumple/.test(t)
+    ? "Birthday"
+    : /wedding|boda/.test(t)
+      ? "Wedding"
+      : /corporate|empresa/.test(t)
+        ? "Corporate"
+        : undefined;
   const wantsDj = /\bdj\b|music|m[uú]sica|dance|baile/.test(t) || theme === "Birthday" || theme === "Wedding";
   return { guestCount, dateTime, venue, theme, wantsDj };
 }

@@ -111,7 +111,9 @@ export default function CartPage() {
                     )
                   }
                   onQuantityChange={(quantity) =>
-                    void mutate(patched(line.id, { quantity }), () => api.updateCartLine(line.id, { quantity }))
+                    void mutate(patched(line.id, { quantity }), () =>
+                      api.updateCartLine(line.id, { quantity })
+                    )
                   }
                   onRemove={() => void mutate(null, () => api.removeCartLine(line.id))}
                 />

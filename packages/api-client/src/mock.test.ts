@@ -34,7 +34,10 @@ describe("mock CustomerApi", () => {
   it("E2E-002: combined multi-provider checkout splits into one order per provider", async () => {
     const api = createMockApi({ now: () => NOW });
     const cart = await filledCart(api);
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" }, "key-combined-1");
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "key-combined-1"
+    );
     expect(cs.groups).toHaveLength(3);
     const done = await api.confirmCheckout(cs.id, confirm(), "confirm-1");
     expect(done.state).toBe("COMPLETED");
@@ -47,8 +50,13 @@ describe("mock CustomerApi", () => {
     const api = createMockApi({ now: () => NOW });
     const cart = await filledCart(api);
     const pick = [cart.lines[0]!.id];
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: pick, mode: "PARTIAL" }, "key-partial-1");
-    expect(await api.createCheckout({ cartId: cart.id, selectedLineIds: pick, mode: "PARTIAL" }, "key-partial-1")).toEqual(cs);
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: pick, mode: "PARTIAL" },
+      "key-partial-1"
+    );
+    expect(
+      await api.createCheckout({ cartId: cart.id, selectedLineIds: pick, mode: "PARTIAL" }, "key-partial-1")
+    ).toEqual(cs);
     const first = await api.confirmCheckout(cs.id, confirm(), "confirm-partial");
     const retry = await api.confirmCheckout(cs.id, confirm(), "confirm-partial");
     expect(retry).toEqual(first);
@@ -60,14 +68,27 @@ describe("mock CustomerApi", () => {
   it("rejects reusing an idempotency key for a different request", async () => {
     const api = createMockApi();
     const cart = await filledCart(api);
-    await api.createCheckout({ cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "PARTIAL" }, "key-reuse-1");
-    expect(await code(api.createCheckout({ cartId: cart.id, selectedLineIds: [cart.lines[1]!.id], mode: "PARTIAL" }, "key-reuse-1"))).toBe("IDEMPOTENCY_CONFLICT");
+    await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "PARTIAL" },
+      "key-reuse-1"
+    );
+    expect(
+      await code(
+        api.createCheckout(
+          { cartId: cart.id, selectedLineIds: [cart.lines[1]!.id], mode: "PARTIAL" },
+          "key-reuse-1"
+        )
+      )
+    ).toBe("IDEMPOTENCY_CONFLICT");
   });
 
   it("E2E-010: payment decline leaves the cart intact and creates no orders", async () => {
     const api = createMockApi();
     const cart = await filledCart(api);
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" }, "key-decline-1");
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "key-decline-1"
+    );
     const out = await api.confirmCheckout(cs.id, confirm("SIM_CARD_DECLINE"), "confirm-decline");
     expect(out).toMatchObject({ state: "FAILED", failureCode: "PAYMENT_SIMULATED_DECLINE" });
     expect(await api.listOrders()).toHaveLength(0);
@@ -86,7 +107,10 @@ describe("mock CustomerApi", () => {
     const api = createMockApi();
     const cart = await filledCart(api);
     await api.sim.injectFault("STOCK_DROP");
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" }, "key-stock-1");
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "key-stock-1"
+    );
     expect(cs.state).toBe("REQUIRES_ACTION");
     const issue = cs.issues[0]!;
     expect((await api.getCart()).lines.find((l) => l.id === issue.lineId)!.quantity).toBe(2);
@@ -100,7 +124,10 @@ describe("mock CustomerApi", () => {
   it("orders advance step by step, and cancel is state-gated", async () => {
     const api = createMockApi({ now: () => NOW });
     const cart = await api.addToCart(ITEM.ice);
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" }, "key-order-1");
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" },
+      "key-order-1"
+    );
     const { orderIds } = await api.confirmCheckout(cs.id, confirm(), "confirm-order-1");
     const id = orderIds[0]!;
     for (let i = 0; i < 4; i++) await api.sim.advanceOrders();
@@ -115,10 +142,22 @@ describe("mock CustomerApi", () => {
   it("validates scheduled windows and addresses", async () => {
     const api = createMockApi({ now: () => NOW });
     const cart = await api.addToCart(ITEM.ice);
-    const cs = await api.createCheckout({ cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" }, "key-window-1");
-    const past = { ...confirm(), window: { kind: "SCHEDULED" as const, start: "2026-11-05T19:00:00Z", timeZone: "America/Los_Angeles" as const } };
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" },
+      "key-window-1"
+    );
+    const past = {
+      ...confirm(),
+      window: {
+        kind: "SCHEDULED" as const,
+        start: "2026-11-05T19:00:00Z",
+        timeZone: "America/Los_Angeles" as const,
+      },
+    };
     expect(await code(api.confirmCheckout(cs.id, past, "confirm-w1"))).toBe("VALIDATION_FAILED");
-    expect(await code(api.addAddress({ label: "x", line1: "y", city: "San Diego", postalCode: "ABC" }))).toBe("VALIDATION_FAILED");
+    expect(await code(api.addAddress({ label: "x", line1: "y", city: "San Diego", postalCode: "ABC" }))).toBe(
+      "VALIDATION_FAILED"
+    );
   });
 
   it("E2E-006 (API part): AI draft → missing fields → completed draft → quote → cart", async () => {

@@ -72,7 +72,15 @@ export function useAddToCart() {
   return { add, busy };
 }
 
-export function CatalogGrid({ kinds, limit, testId }: { kinds: CatalogItem["kind"][]; limit?: number; testId?: string }) {
+export function CatalogGrid({
+  kinds,
+  limit,
+  testId,
+}: {
+  kinds: CatalogItem["kind"][];
+  limit?: number;
+  testId?: string;
+}) {
   const { api, t, errorText } = useApp();
   const priceLabel = usePriceLabel();
   const providerName = useProviders();

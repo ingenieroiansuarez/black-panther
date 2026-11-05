@@ -25,7 +25,13 @@ export default function CheckoutPage() {
 
   const [addressId, setAddressId] = useState<string>("");
   const [showNewAddress, setShowNewAddress] = useState(false);
-  const [newAddr, setNewAddr] = useState({ label: "", line1: "", city: "San Diego", postalCode: "", deliveryNotes: "" });
+  const [newAddr, setNewAddr] = useState({
+    label: "",
+    line1: "",
+    city: "San Diego",
+    postalCode: "",
+    deliveryNotes: "",
+  });
   const [addrErrors, setAddrErrors] = useState<Record<string, string>>({});
   const [when, setWhen] = useState<"ASAP" | "SCHEDULED">("ASAP");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -71,9 +77,7 @@ export default function CheckoutPage() {
   }
 
   if (cs.state === "CANCELLED") {
-    return (
-      <EmptyState title={t("checkout.cancelled")} action={<Link href="/cart">{t("nav.cart")}</Link>} />
-    );
+    return <EmptyState title={t("checkout.cancelled")} action={<Link href="/cart">{t("nav.cart")}</Link>} />;
   }
 
   const resolve = async (lineId: string, action: "ACCEPT_AVAILABLE" | "REMOVE") => {
@@ -160,7 +164,11 @@ export default function CheckoutPage() {
       <h1>{t("checkout.title")}</h1>
 
       {cs.state === "REQUIRES_ACTION" ? (
-        <section className="panel panel--warning" aria-labelledby="issues-title" data-testid="checkout-issues">
+        <section
+          className="panel panel--warning"
+          aria-labelledby="issues-title"
+          data-testid="checkout-issues"
+        >
           <h2 id="issues-title">{t("checkout.issues.title")}</h2>
           <p>{t("checkout.issues.body")}</p>
           <ul className="issue-list">
@@ -168,7 +176,11 @@ export default function CheckoutPage() {
               <li key={i.lineId}>
                 <span>
                   {i.available > 0
-                    ? t("checkout.issues.only", { title: title(i.lineId), available: i.available, quantity: qty(i.lineId) })
+                    ? t("checkout.issues.only", {
+                        title: title(i.lineId),
+                        available: i.available,
+                        quantity: qty(i.lineId),
+                      })
                     : t("checkout.issues.soldOut", { title: title(i.lineId) })}
                 </span>
                 <span className="issue-actions">
@@ -177,7 +189,11 @@ export default function CheckoutPage() {
                       {t("checkout.issues.accept", { available: i.available })}
                     </Button>
                   ) : null}
-                  <Button variant="secondary" disabled={busy} onClick={() => void resolve(i.lineId, "REMOVE")}>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void resolve(i.lineId, "REMOVE")}
+                  >
                     {t("checkout.issues.remove")}
                   </Button>
                 </span>
@@ -190,7 +206,11 @@ export default function CheckoutPage() {
       {cs.state === "FAILED" ? (
         <section className="panel panel--danger" role="alert" data-testid="checkout-declined">
           <p>{t("checkout.declined")}</p>
-          <Button onClick={() => void retryWithNewSession()} loading={busy} loadingLabel={t("common.loading")}>
+          <Button
+            onClick={() => void retryWithNewSession()}
+            loading={busy}
+            loadingLabel={t("common.loading")}
+          >
             {t("checkout.tryAgain")}
           </Button>
         </section>
@@ -221,12 +241,44 @@ export default function CheckoutPage() {
           </fieldset>
         )}
         {showNewAddress ? (
-          <form className="address-form" onSubmit={(e) => void saveAddress(e)} noValidate data-testid="address-form">
-            <TextField label={t("checkout.address.label")} value={newAddr.label} error={addrErrors.label} onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })} />
-            <TextField label={t("checkout.address.line1")} value={newAddr.line1} error={addrErrors.line1} autoComplete="off" onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })} />
-            <TextField label={t("checkout.address.city")} value={newAddr.city} error={addrErrors.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} />
-            <TextField label={t("checkout.address.postalCode")} value={newAddr.postalCode} error={addrErrors.postalCode} inputMode="numeric" onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })} />
-            <TextField label={t("checkout.address.notes")} requirementLabel={t("form.optional")} value={newAddr.deliveryNotes} onChange={(e) => setNewAddr({ ...newAddr, deliveryNotes: e.target.value })} />
+          <form
+            className="address-form"
+            onSubmit={(e) => void saveAddress(e)}
+            noValidate
+            data-testid="address-form"
+          >
+            <TextField
+              label={t("checkout.address.label")}
+              value={newAddr.label}
+              error={addrErrors.label}
+              onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })}
+            />
+            <TextField
+              label={t("checkout.address.line1")}
+              value={newAddr.line1}
+              error={addrErrors.line1}
+              autoComplete="off"
+              onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })}
+            />
+            <TextField
+              label={t("checkout.address.city")}
+              value={newAddr.city}
+              error={addrErrors.city}
+              onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
+            />
+            <TextField
+              label={t("checkout.address.postalCode")}
+              value={newAddr.postalCode}
+              error={addrErrors.postalCode}
+              inputMode="numeric"
+              onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })}
+            />
+            <TextField
+              label={t("checkout.address.notes")}
+              requirementLabel={t("form.optional")}
+              value={newAddr.deliveryNotes}
+              onChange={(e) => setNewAddr({ ...newAddr, deliveryNotes: e.target.value })}
+            />
             <Button type="submit" variant="secondary">
               {t("checkout.address.save")}
             </Button>
@@ -247,7 +299,13 @@ export default function CheckoutPage() {
             <span>{t("checkout.schedule.asap")}</span>
           </label>
           <label className="choice">
-            <input type="radio" name="when" checked={when === "SCHEDULED"} onChange={() => setWhen("SCHEDULED")} data-testid="when-scheduled" />
+            <input
+              type="radio"
+              name="when"
+              checked={when === "SCHEDULED"}
+              onChange={() => setWhen("SCHEDULED")}
+              data-testid="when-scheduled"
+            />
             <span>{t("checkout.schedule.scheduled")}</span>
           </label>
         </fieldset>
@@ -270,7 +328,14 @@ export default function CheckoutPage() {
           <legend className="bp-visually-hidden">{t("checkout.payment.title")}</legend>
           {METHODS.map((m) => (
             <label key={m} className="choice">
-              <input type="radio" name="payment" value={m} checked={method === m} onChange={() => setMethod(m)} data-testid={`pay-${m}`} />
+              <input
+                type="radio"
+                name="payment"
+                value={m}
+                checked={method === m}
+                onChange={() => setMethod(m)}
+                data-testid={`pay-${m}`}
+              />
               <span>{t(`checkout.payment.${m}`)}</span>
             </label>
           ))}
@@ -296,7 +361,8 @@ export default function CheckoutPage() {
           <p className="notice">{t("cart.retainedNotice", { count: cs.retainedLineIds.length })}</p>
         ) : null}
         <p className="summary-total">
-          {t("checkout.summary.total")}: <strong data-testid="checkout-total">{money(cs.total.minorUnits)}</strong>
+          {t("checkout.summary.total")}:{" "}
+          <strong data-testid="checkout-total">{money(cs.total.minorUnits)}</strong>
         </p>
       </section>
 
@@ -307,7 +373,14 @@ export default function CheckoutPage() {
       ) : null}
 
       {cs.state === "AWAITING_PAYMENT" ? (
-        <Button size="lg" fullWidth loading={busy} loadingLabel={t("checkout.placing")} onClick={() => void placeOrder()} data-testid="place-order">
+        <Button
+          size="lg"
+          fullWidth
+          loading={busy}
+          loadingLabel={t("checkout.placing")}
+          onClick={() => void placeOrder()}
+          data-testid="place-order"
+        >
           {t("checkout.placeOrder")}
         </Button>
       ) : null}

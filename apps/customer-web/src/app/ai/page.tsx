@@ -2,7 +2,14 @@
 
 import type { EventDraft } from "@bp/contracts";
 import { catalogs, type MessageKey } from "@bp/i18n";
-import { AIProposalCard, Button, LoadingSkeleton, PantherMark, TextField, type ProposalState } from "@bp/ui-web";
+import {
+  AIProposalCard,
+  Button,
+  LoadingSkeleton,
+  PantherMark,
+  TextField,
+  type ProposalState,
+} from "@bp/ui-web";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -93,7 +100,11 @@ export default function AIPage() {
                 guests: draft.guestCount ?? t("ai.draft.unknown"),
                 when: draft.dateTime ? dateTime(draft.dateTime) : t("ai.draft.unknown"),
               })}
-              items={draft.items.map((i, n) => ({ id: `${i.referenceId}-${n}`, label: title(i.referenceId), detail: `× ${i.quantity}` }))}
+              items={draft.items.map((i, n) => ({
+                id: `${i.referenceId}-${n}`,
+                label: title(i.referenceId),
+                detail: `× ${i.quantity}`,
+              }))}
               assumptionsTitle={t("ai.proposal.assumptions")}
               assumptions={[
                 ...draft.assumptions.map((a) => (a in catalogs.en ? t(a as MessageKey) : a)),

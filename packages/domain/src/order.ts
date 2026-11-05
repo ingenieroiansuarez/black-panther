@@ -17,11 +17,23 @@ export const ORDER_TRANSITIONS: Record<OrderState, readonly OrderState[]> = {
 };
 
 /** Happy-path order the simulator advances through. */
-export const ORDER_PROGRESS: readonly OrderState[] = ["CREATED", "ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"];
+export const ORDER_PROGRESS: readonly OrderState[] = [
+  "CREATED",
+  "ACCEPTED",
+  "PREPARING",
+  "READY",
+  "FULFILLING",
+  "FULFILLED",
+];
 
 export const isTerminal = (s: OrderState) => ORDER_TRANSITIONS[s].length === 0;
 
-export function transitionOrder(order: Order, to: OrderState, actor: OrderTransition["actor"], at: string): Order {
+export function transitionOrder(
+  order: Order,
+  to: OrderState,
+  actor: OrderTransition["actor"],
+  at: string
+): Order {
   if (!ORDER_TRANSITIONS[order.state].includes(to)) {
     throw new DomainError("INVALID_TRANSITION", `Order cannot go from ${order.state} to ${to}`, {
       from: order.state,
@@ -29,7 +41,12 @@ export function transitionOrder(order: Order, to: OrderState, actor: OrderTransi
       allowedActions: ORDER_TRANSITIONS[order.state],
     });
   }
-  return { ...order, state: to, version: order.version + 1, history: [...order.history, { state: to, at, actor }] };
+  return {
+    ...order,
+    state: to,
+    version: order.version + 1,
+    history: [...order.history, { state: to, at, actor }],
+  };
 }
 
 /** Customer may request cancellation only before the order is ready (state-gated actions, REQ-ORD-01). */

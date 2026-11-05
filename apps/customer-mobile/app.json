@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Black Panther (prototype)",
+    "slug": "black-panther-customer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0A0D",
+    "platforms": ["ios", "android", "web"],
+    "ios": { "bundleIdentifier": "dev.prototype.blackpanther.customer", "supportsTablet": false },
+    "android": { "package": "dev.prototype.blackpanther.customer" },
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

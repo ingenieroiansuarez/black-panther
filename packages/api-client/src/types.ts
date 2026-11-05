@@ -58,7 +58,11 @@ export interface CustomerApi {
   createCheckout(req: CreateCheckoutSession, idempotencyKey: string): Promise<CheckoutSession>;
   getCheckout(id: string): Promise<CheckoutSession>;
   /** Customer explicitly accepts the available quantity, or removes the line, then the session revalidates. */
-  resolveCheckoutIssue(id: string, lineId: string, action: "ACCEPT_AVAILABLE" | "REMOVE"): Promise<CheckoutSession>;
+  resolveCheckoutIssue(
+    id: string,
+    lineId: string,
+    action: "ACCEPT_AVAILABLE" | "REMOVE"
+  ): Promise<CheckoutSession>;
   confirmCheckout(id: string, req: ConfirmCheckout, idempotencyKey: string): Promise<CheckoutSession>;
   cancelCheckout(id: string): Promise<CheckoutSession>;
 
