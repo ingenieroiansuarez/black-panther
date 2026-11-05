@@ -1,0 +1,121 @@
+{
+  "package": "BLACK_PANTHER_ENGINEERING_HANDOFF_V1",
+  "version": "1.0",
+  "files": [
+    {
+      "path": "CLAUDE.md",
+      "bytes": 3365,
+      "sha256": "32208767962c10f28aa03978d21a2a884ddc08d9aee026fe59d942bf772b1981"
+    },
+    {
+      "path": "PROMPTS/01_CLAUDE_START.md",
+      "bytes": 2476,
+      "sha256": "4e29794c7ee52d9bb293d448ba6fc532b744213d2f88d1aa562ffdfaba45701c"
+    },
+    {
+      "path": "PROMPTS/02_NEXT_MILESTONES.md",
+      "bytes": 1223,
+      "sha256": "69b4629725dbbd8646e57dc70a48c92fcb68a7527502e4aad680da5d76adf50a"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2353,
+      "sha256": "56a505a2a443fd22a794d6f6790c2d895407173c1e90a03c0c268dd44f111536"
+    },
+    {
+      "path": "contracts/event-envelope.schema.json",
+      "bytes": 968,
+      "sha256": "3a8d793b0861efabc77804d4a84c98b4736d08ed6dae4de5e1dc414dd53d0c1b"
+    },
+    {
+      "path": "contracts/openapi.yaml",
+      "bytes": 5904,
+      "sha256": "093b9b82f096a1bab7b8c3d577c7606f951b2d6ae4526e334557bb7fd6b67dcb"
+    },
+    {
+      "path": "docs/00_MASTER_INDEX.md",
+      "bytes": 2619,
+      "sha256": "f0993ea454716312a374ee00d4031c470277637ba76adcb2ca86c5fb3164e75f"
+    },
+    {
+      "path": "docs/01_PRODUCT_VISION.md",
+      "bytes": 2939,
+      "sha256": "147b34f500305754084ca388b3835e40ee61a89fe0bfd9fe6e3493d643dfa940"
+    },
+    {
+      "path": "docs/02_REQUIREMENTS.md",
+      "bytes": 4654,
+      "sha256": "5e20f5dcc680ba8441ede0251390a31cf09b6f0187d61e2bab5952e306c9a792"
+    },
+    {
+      "path": "docs/03_ARCHITECTURE.md",
+      "bytes": 3673,
+      "sha256": "eb66e4e4dfb29b737e1067feebabe2515798ef0a833349f0d48f6ac2f532abd2"
+    },
+    {
+      "path": "docs/04_DOMAIN_MODEL.md",
+      "bytes": 4235,
+      "sha256": "0e3673a3c7dec38883c76ec5c1d476f981dde610e28711c258a3e4015de253a7"
+    },
+    {
+      "path": "docs/05_STATE_MACHINES.md",
+      "bytes": 4193,
+      "sha256": "3638aed1e9dd4f85f79d05ce6ee6cb81c9707f79f1f7260ebd6dbeb27061b60b"
+    },
+    {
+      "path": "docs/06_API_CONTRACTS.md",
+      "bytes": 4482,
+      "sha256": "ab7892c06cf6fbe1195f18e99a8663a86585aa8b1bf754018ac832ade7559bff"
+    },
+    {
+      "path": "docs/07_SCREEN_INVENTORY.md",
+      "bytes": 19358,
+      "sha256": "eeb92b6c8300b5cc0b2661b5ed1f2db036bc67d0235fb1f3135d7a7cb26c8437"
+    },
+    {
+      "path": "docs/08_DESIGN_SYSTEM.md",
+      "bytes": 3976,
+      "sha256": "03cdef14ee1ed385d728f9de326e067ce292ea8913838887e6025b61aa108da7"
+    },
+    {
+      "path": "docs/09_USER_FLOWS.md",
+      "bytes": 3829,
+      "sha256": "003fd3af8210ba371870fc50e407a9c563bdcf90eed4f0a4d4e62a693d753dc2"
+    },
+    {
+      "path": "docs/10_SIMULATOR.md",
+      "bytes": 4432,
+      "sha256": "2d443c4d70e2131fca657cad131b0327d57d62d3f65f45a88c343136e63562b0"
+    },
+    {
+      "path": "docs/11_AI_ARCHITECTURE.md",
+      "bytes": 3769,
+      "sha256": "3efceefacef15d041da6c04ac00fa10cb182f65e2942255f6d0e12504326f8c0"
+    },
+    {
+      "path": "docs/12_SECURITY.md",
+      "bytes": 3437,
+      "sha256": "d1b0d4cea8ea8a43db3a927471e54bae94e74b4575546537d4db6a276127eace"
+    },
+    {
+      "path": "docs/13_TESTING.md",
+      "bytes": 3273,
+      "sha256": "a0f87b02bf645d0042ebe1e57eeccf6312beb31bdc89c0d593b1e9ad8b7f97bd"
+    },
+    {
+      "path": "docs/14_ROADMAP.md",
+      "bytes": 3044,
+      "sha256": "940d0f4e63675dc5a4731f1a6dcda06b8027ba6304173572b1c4effdcf634da6"
+    },
+    {
+      "path": "docs/15_ADRS.md",
+      "bytes": 3243,
+      "sha256": "b3612349ca02b6fcdf658a11fb227eec4bba8915589f4cd1d95abcd7adde151a"
+    },
+    {
+      "path": "docs/16_TRACEABILITY_SEED.md",
+      "bytes": 691,
+      "sha256": "7b3b63ce823b6b8f8dea0e1ae61181fb39aa3ac995b96f3f4ca1109416b300c3"
+    }
+  ]
+}

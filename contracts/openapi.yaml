@@ -1,0 +1,189 @@
+openapi: 3.1.0
+info:
+  title: Black Panther Prototype Contract Seed
+  version: 0.1.0
+  description: Partial seed only; expand to full API before production backend.
+servers:
+  - url: http://localhost:4100/v1
+paths:
+  /catalog/items:
+    get:
+      operationId: listCatalogItems
+      parameters:
+        - in: query
+          name: kind
+          schema: { $ref: '#/components/schemas/ItemKind' }
+      responses:
+        '200':
+          description: Items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CatalogItem' }
+  /cart:
+    get:
+      operationId: getCart
+      responses:
+        '200':
+          description: Current cart
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Cart' }
+  /checkout/sessions:
+    post:
+      operationId: createCheckoutSession
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCheckoutSession' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CheckoutSession' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /events:
+    post:
+      operationId: createEventDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventDraft' }
+      responses:
+        '201':
+          description: Event draft created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventDraft' }
+  /sim/reset:
+    post:
+      operationId: resetSimulation
+      description: Development/test only; never expose in production.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scenarioId, seed]
+              properties:
+                scenarioId: { type: string }
+                seed: { type: integer }
+      responses:
+        '200': { description: Reset completed }
+components:
+  responses:
+    Conflict:
+      description: State conflict
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    ItemKind:
+      type: string
+      enum: [PRODUCT, SERVICE, RENTAL, PACKAGE, CUSTOM]
+    CatalogItem:
+      type: object
+      required: [id, kind, title, providerId]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/ItemKind' }
+        title: { type: string }
+        providerId: { type: string, format: uuid }
+        imageUrl: { type: string, format: uri }
+    Money:
+      type: object
+      required: [currency, minorUnits]
+      properties:
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        minorUnits: { type: integer, format: int64 }
+    CartLine:
+      type: object
+      required: [id, itemId, kind, providerId, quantity]
+      properties:
+        id: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/ItemKind' }
+        providerId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1 }
+        priceSnapshot: { $ref: '#/components/schemas/Money' }
+    Cart:
+      type: object
+      required: [id, version, lines]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 0 }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/CartLine' }
+    CreateCheckoutSession:
+      type: object
+      required: [cartId, selectedLineIds, mode]
+      properties:
+        cartId: { type: string, format: uuid }
+        selectedLineIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        mode: { type: string, enum: [COMBINED, PARTIAL] }
+    CheckoutSession:
+      type: object
+      required: [id, state, selectedLineIds, retainedLineIds]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [DRAFT, VALIDATING, REQUIRES_ACTION, AWAITING_PAYMENT, PROCESSING, COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED] }
+        selectedLineIds:
+          type: array
+          items: { type: string, format: uuid }
+        retainedLineIds:
+          type: array
+          items: { type: string, format: uuid }
+    EventDraft:
+      type: object
+      required: [title, timeZone, guestCount]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        timeZone: { type: string, example: America/Los_Angeles }
+        guestCount: { type: integer, minimum: 1 }
+        startAt: { type: string, format: date-time }
+        assumptions:
+          type: array
+          items: { type: string }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, correlationId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            correlationId: { type: string }
