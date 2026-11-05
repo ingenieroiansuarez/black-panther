@@ -149,3 +149,40 @@ describe("admin screens (M5.3b)", () => {
     expect(await screen.findAllByTestId("view-forbidden")).toHaveLength(5);
   });
 });
+
+describe("admin reuse of provider views (review fix)", () => {
+  it("platform roles see orders and bookings without provider-only controls", async () => {
+    const { BookingsView, PartnerOrderDetailView } = await import("./index");
+    const api = world();
+    await api.ops(ACTOR.orgAdmin).sim.placeDemoOrder("BARTENDER");
+    await api.addToCart(ITEM.sparkling, 1);
+    const cart = await api.getCart();
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "ro-create"
+    );
+    const done = await api.confirmCheckout(
+      cs.id,
+      {
+        addressId: SEED_ADDRESSES[0]!.id,
+        window: { kind: "ASAP", timeZone: "America/Los_Angeles" },
+        paymentMethod: "SIM_CARD_OK",
+      },
+      "ro-confirm"
+    );
+    mount(
+      api,
+      [ACTOR.orgAdmin],
+      <>
+        <BookingsView />
+        <PartnerOrderDetailView id={done.orderIds[0]!} backHref="/orders" />
+      </>
+    );
+    expect(await screen.findByTestId("order-detail")).toBeInTheDocument();
+    expect(screen.queryByTestId("order-accept")).toBeNull();
+    expect(screen.queryByTestId("order-reject")).toBeNull();
+    expect((await screen.findAllByTestId(/^booking-/)).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("bk-accept")).toBeNull();
+    expect(screen.queryByTestId("bk-decline")).toBeNull();
+  });
+});

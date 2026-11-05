@@ -124,6 +124,9 @@ export function PartnerOrderCard({
   const L = useOpsLink();
   const pending = subs.find((x) => x.state === "AWAITING_APPROVAL");
   const canReport = can(actor, "substitution.propose") && SHORTAGE_STATES.includes(o.state) && !pending;
+  // Platform roles see orders read-only; the adapter refuses them regardless (docs/12).
+  const canAccept = can(actor, "order.accept");
+  const canPrepare = can(actor, "order.prepare");
   const [shortage, setShortage] = useState<OrderLine | null>(null);
   const { run, busy } = useCommand();
   const [rejecting, setRejecting] = useState(false);
@@ -199,7 +202,7 @@ export function PartnerOrderCard({
       {o.state === "CANCEL_REQUESTED" ? <p className="ops-warning">{t("ops.orders.cancelPending")}</p> : null}
 
       <div className="ops-actions">
-        {o.state === "CREATED" && !rejecting ? (
+        {canAccept && o.state === "CREATED" && !rejecting ? (
           <>
             <Button
               loading={busy === key("accept")}
@@ -213,7 +216,7 @@ export function PartnerOrderCard({
             </Button>
           </>
         ) : null}
-        {o.state === "ACCEPTED" && !pending ? (
+        {canPrepare && o.state === "ACCEPTED" && !pending ? (
           <Button
             loading={busy === key("prep")}
             onClick={() => void run(key("prep"), () => ops.startPreparing(o.id, o.version))}
@@ -222,7 +225,7 @@ export function PartnerOrderCard({
             {t("ops.orders.prepare")}
           </Button>
         ) : null}
-        {o.state === "PREPARING" && !pending ? (
+        {canPrepare && o.state === "PREPARING" && !pending ? (
           <Button
             loading={busy === key("ready")}
             onClick={() => void run(key("ready"), () => ops.markReady(o.id, o.version))}
@@ -231,7 +234,7 @@ export function PartnerOrderCard({
             {t("ops.orders.ready")}
           </Button>
         ) : null}
-        {o.state === "CANCEL_REQUESTED" ? (
+        {canAccept && o.state === "CANCEL_REQUESTED" ? (
           <>
             <Button
               variant="destructive"

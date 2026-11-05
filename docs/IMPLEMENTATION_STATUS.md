@@ -51,7 +51,7 @@
 | `pnpm format` / `format:check` | pass |
 | `pnpm lint` | 17/17 tasks pass |
 | `pnpm typecheck` | 17/17 tasks pass |
-| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 55, simulator-api 8, simulator-sdk 6, ops-web 22, customer-web 2, customer-mobile 11, driver-mobile 4 |
+| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 55, simulator-api 8, simulator-sdk 6, ops-web 23, customer-web 2, customer-mobile 11, driver-mobile 4 |
 | `pnpm build` | 6/6 pass |
 | `pnpm test:e2e` | 84 passed: customer-web 38, customer-mobile 2, partners-web 14, professionals-web 8, admin-web 8 (4 new), driver-mobile 2 (1 new), **cross-app 12** (2 new), each cross-app test ending with replay parity |
 
