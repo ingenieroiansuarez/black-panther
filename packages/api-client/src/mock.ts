@@ -252,7 +252,11 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           s.cart = removeLine(s.cart, lineId);
           selected = selected.filter((l) => l !== lineId);
         }
-        const next = revalidate({ ...cs, selectedLineIds: selected });
+        // Removing the last selected line ends the session. It keeps its original selection
+        // (the contract requires at least one id) so the record shows what was abandoned.
+        const next: CheckoutSession = selected.length
+          ? revalidate({ ...cs, selectedLineIds: selected })
+          : { ...cs, state: "CANCELLED", issues: [], groups: [], total: { ...cs.total, minorUnits: 0 } };
         next.retainedLineIds = s.cart.lines
           .filter((l) => !next.selectedLineIds.includes(l.id))
           .map((l) => l.id);
@@ -270,6 +274,10 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           return s.checkouts[id]!; // retry returns the same result, never duplicate orders
         }
         let cs = getCheckoutOrFail(id);
+        // Only an open session can be confirmed; revalidation must never reopen a terminal one.
+        if (cs.state !== "AWAITING_PAYMENT" && cs.state !== "REQUIRES_ACTION") {
+          fail("INVALID_TRANSITION", `Checkout is ${cs.state}`, { allowedActions: [] });
+        }
         if (!s.addresses.some((a) => a.id === req.addressId)) fail("VALIDATION_FAILED", "Unknown address");
         if (req.window.kind === "SCHEDULED" && (!req.window.start || new Date(req.window.start) <= now())) {
           fail("VALIDATION_FAILED", "Scheduled time must be in the future");
