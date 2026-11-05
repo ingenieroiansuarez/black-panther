@@ -38,7 +38,7 @@ jobs:
           include-hidden-files: true
 
   e2e:
-    name: Playwright smoke (customer-web, customer-mobile web build)
+    name: Playwright smoke (customer, partners, professionals, control center, driver web builds)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -49,7 +49,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @bp/customer-web --filter @bp/customer-mobile build
+      - run: pnpm --filter @bp/customer-web --filter @bp/customer-mobile --filter @bp/partners-web --filter @bp/professionals-web --filter @bp/admin-web --filter @bp/driver-mobile build
       - run: pnpm --filter @bp/customer-web exec playwright install --with-deps chromium
       - run: pnpm test:e2e
         env:
@@ -63,4 +63,8 @@ jobs:
             apps/customer-web/test-results
             apps/customer-mobile/playwright-report
             apps/customer-mobile/test-results
+            apps/partners-web/test-results
+            apps/professionals-web/test-results
+            apps/admin-web/test-results
+            apps/driver-mobile/test-results
           retention-days: 7

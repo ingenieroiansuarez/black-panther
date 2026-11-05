@@ -176,6 +176,51 @@ components:
         assumptions:
           type: array
           items: { type: string }
+    DeliveryState:
+      type: string
+      enum: [CREATED, UNASSIGNED, ASSIGNED, AT_PICKUP, PICKED_UP, IN_TRANSIT, AT_DROPOFF, DELIVERED, DELIVERY_FAILED, RETURNING, RETURNED]
+    Delivery:
+      type: object
+      required: [id, orderId, providerId, state, version, driverId, dropoff, itemCount, assignments, evidence, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        providerId: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/DeliveryState' }
+        version: { type: integer, minimum: 1 }
+        driverId: { type: [string, 'null'], format: uuid }
+        dropoff:
+          type: object
+          required: [line1, city, postalCode]
+          properties:
+            line1: { type: string }
+            city: { type: string }
+            postalCode: { type: string, pattern: '^\\d{5}$' }
+            deliveryNotes: { type: string }
+        itemCount: { type: integer, minimum: 1 }
+        assignments: { type: array, items: { type: object } }
+        evidence: { type: array, items: { type: object } }
+        failureReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BookingState:
+      type: string
+      enum: [REQUESTED, PENDING_ACCEPTANCE, CONFIRMED, DECLINED, EXPIRED, CHECKED_IN, IN_PROGRESS, COMPLETED, CANCELLED, DISPUTED]
+    AuditEvent:
+      type: object
+      required: [eventId, sequence, aggregateType, aggregateId, aggregateVersion, eventType, actorId, organizationId, occurredAt, correlationId, payload]
+      properties:
+        eventId: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1 }
+        aggregateType: { type: string, enum: [ORDER, DELIVERY, BOOKING, INVENTORY, SIMULATION] }
+        aggregateId: { type: string }
+        aggregateVersion: { type: integer, minimum: 0 }
+        eventType: { type: string }
+        actorId: { type: string, format: uuid }
+        organizationId: { type: [string, 'null'], format: uuid }
+        occurredAt: { type: string, format: date-time }
+        correlationId: { type: string }
+        payload: { type: object }
     ErrorEnvelope:
       type: object
       required: [error]

@@ -1,38 +1,42 @@
 # Implementation status
 
-**Milestone:** M2, customer vertical slice (web + mobile) on shared contracts and a seeded simulator adapter.
-**Gate requested:** G2 (customer flows reviewed on web and mobile). M3 does not start until this gate is accepted.
-**Date:** 2026-11-05. M0/M1 merged in PR #1. Nothing from M3–M6 was implemented.
+**Milestone:** M3, operations surfaces: Partners, Professionals, Control Center and Driver, with permission-aware demo actors and an event journal.
+**Gate requested:** G3 (operations views and storyboard reviewed). M4 (shared `simulator-api`) does not start until this gate is accepted.
+**Date:** 2026-11-05. M0/M1 (PR #1), M2 (PR #2) and M2 review fixes (PR #3) are merged. The M2 report is in git history (`docs/IMPLEMENTATION_STATUS.md` at PR #3).
 
 ## 1. Scope (from `PROMPTS/02_NEXT_MILESTONES.md`)
 
-"Cover browse, mixed cart, partial checkout, AI event draft, event wizard, order tracking. Provide screenshot matrix and Playwright/mobile smoke evidence. Do not integrate live payment."
+"Implement Driver, Partners, Professionals and Control Center key views with permission-aware demo actors and event-driven state. Every view must handle loading/error/empty and concurrency. Show cross-app storyboard."
 
-| Flow | Web | Mobile | Evidence |
-|---|---|---|---|
-| Browse + item detail (availability, qty capped at stock) | ✓ | ✓ | `flows.spec.ts` "item detail…", `app.test.tsx` "item detail…" |
-| Mixed cart (product + service + package lines, provider groups) | ✓ | ✓ | FLOW-001 on both |
-| Partial checkout (unticked lines stay in cart) | ✓ | ✓ | FLOW-001 / E2E-003 on both |
-| Stock drops mid-checkout → customer must choose | ✓ | ✓ | "stock drops…" on both |
-| Simulated payment decline → nothing changes → retry | ✓ | ✓ | E2E-010 on both |
-| Injected timeout → error, no state change → retry | ✓ | ✓ | E2E-010 timeout on both |
-| Address add + ZIP validation | ✓ | seeded addresses only | web FLOW-001 |
-| ASAP / scheduled time with future-time validation | ✓ | ✓ (text entry, ADR-016) | FLOW-001 on both |
-| Order tracking timeline to Delivered; state-gated cancel | ✓ | ✓ | FLOW-001, "order cancellation…" |
-| Event package → 3-step planner → quote → cart | ✓ | ✓ | FLOW-002 / E2E-006 on both ($1,156.00) |
-| Panther AI draft → explicit approval → planner, cart untouched | ✓ | ✓ | FLOW-003 on both |
-| EN/ES | ✓ | ✓ | smoke tests on both |
+| Requirement | Where | Evidence |
+|---|---|---|
+| Partners: accept / reject with reason / prepare / ready / cancellation decisions | `apps/partners-web` `/` | partners e2e "empty queue…", "rejection needs a reason…"; ops-web test 1–2 |
+| Partners: inventory with validation and versioned saves | `apps/partners-web` `/inventory` | partners e2e "inventory…"; ops-web "inventory…" |
+| Professionals: manual confirmation, double-booking refusal, decline reason, check-in → complete, expiry on virtual clock | `apps/professionals-web` | pros e2e (2 tests); api-client E2E-005 |
+| Control Center: overview + exceptions, dispatch (offer, reassign, history, driver availability), all orders, event journal | `apps/admin-web` | admin e2e storyboard; api-client E2E-008 |
+| Driver: availability, offers accept/decline, pickup check note, transit, **simulated** recipient check, exception report, return, history | `apps/driver-mobile` | driver vitest (3), driver Playwright on Metro web build |
+| Permission-aware actors | adapter `authorize()` + actor switcher in every app | api-client "enforces roles, tenant boundaries…"; partners e2e (Harbor vs Gaslamp); admin e2e (Support read-only); driver vitest (Driver B can't see A's offer) |
+| Event-driven state | append-only journal, docs/05 event shape, monotonic sequence, correlation id per command | api-client E2E-001 journal assertions; admin e2e journal page |
+| Loading / error / empty / retry | `QueryState` (web) and `ErrorState` (mobile) on every view | ops-web "journal… retry"; driver vitest "errors offer retry"; partners e2e timeout |
+| Concurrency | every command sends the version it read; stale writes get `VERSION_CONFLICT` and the view refreshes | ops-web test 1 (two tabs); api-client version tests |
+| Cross-app storyboard | simulation console "Run other actors' next step" (ADR-017) | admin e2e "cross-app storyboard: order → partner prep → dispatch → driver → delivered"; api-client FLOW-005 |
 
 ## 2. What was built
 
 | Area | Files | Notes |
 |---|---|---|
-| Contracts | `packages/contracts/src/*` | Zod schemas mirroring `contracts/openapi.yaml`, parity test (ADR-014) |
-| Domain | `packages/domain/src/*` | integer money, cart ops, partial checkout state machine, order lifecycle, event estimator + quote, deterministic prompt parser, DST-correct San Diego time helpers |
-| API client | `packages/api-client/src/*` | `CustomerApi` interface + deterministic mock: seed data, latency, idempotency, rollback on error, fault injection, virtual provider steps (ADR-015) |
-| i18n | `packages/i18n/src/locales/*` | ~110 new EN/ES keys for checkout, orders, planner, estimator assumptions, errors, simulation |
-| Customer web | `apps/customer-web/src/app/**` | item detail, cart, `/checkout/[id]`, `/orders`, `/orders/[id]`, `/events`, `/events/new`, `/ai`, simulation panel |
-| Customer mobile | `apps/customer-mobile/**` | Expo SDK 54 app, 10 screens, tab + stack navigation, same API/domain/i18n (ADR-016) |
+| Contracts | `packages/contracts/src/index.ts`, `contracts/openapi.yaml` | Role, Actor, Delivery (+ assignment history, evidence, drop-off snapshot), Booking, InventoryPosition, AuditEvent; parity test extended |
+| Domain | `packages/domain/src/ops.ts` | delivery and booking transition tables (docs/05), `findBookingConflict`, `ROLE_ACTIONS`, `authorize`, `assertVersion` |
+| API client | `packages/api-client/src/{mock,types,seed,simulate}.ts` | `MockApi.ops(actorId)` per demo actor over the same state; virtual clock; audit journal; `stepOtherActors` storyboard driver |
+| Ops web kit | `packages/ops-web` (new) | provider, shell (actor switcher, simulation console, toast), views, shared CSS (ADR-018) |
+| Partners portal | `apps/partners-web` (Next 15) | orders, inventory |
+| Professionals portal | `apps/professionals-web` (Next 15) | bookings |
+| Control Center | `apps/admin-web` (Next 15) | overview, dispatch, orders, journal |
+| Driver app | `apps/driver-mobile` (Expo SDK 54) | work + history tabs, simulation tools |
+| i18n | `packages/i18n/src/locales/{en,es}.ts` | ~175 new EN/ES keys (roles, states, ops, driver) |
+| CI | `.github/workflows/ci.yml`, root `test:e2e` | e2e job builds and runs all six apps |
+
+Demo actors (fictional, docs/10): Customer A, Partner Store 1 · Harbor Cellars, Partner Store 2 · Gaslamp Mixers, Independent Bartender 1, Driver A, Driver B, Dispatcher, Support Agent, Org Admin.
 
 ## 3. Commands executed and results (local, Node 22, pnpm 10.28)
 
@@ -40,52 +44,50 @@
 |---|---|
 | `pnpm install` | pass |
 | `pnpm format:check` | pass |
-| `pnpm lint` | 9/9 tasks pass |
-| `pnpm typecheck` | 9/9 tasks pass |
-| `pnpm test` | 9/9 tasks pass: design-tokens 23, i18n 11, ui-web 16, ui-mobile 8, contracts 4, domain 15, api-client 11, customer-web 2, customer-mobile 8 |
-| `pnpm build` | pass (Next.js production build + Expo Metro web export) |
-| `customer-web`: `playwright test` (Pixel 7 + Desktop Chrome) | 32 passed (8 M1 smoke + 8 M2 flows, × 2 viewports) |
-| `customer-mobile`: `playwright test` (iPhone 14 size, Metro web bundle) | 2 passed |
+| `pnpm lint` | 14/14 tasks pass |
+| `pnpm typecheck` | 14/14 tasks pass |
+| `pnpm test` | 11/11 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 20, contracts 5, api-client 21, ops-web 7, customer-web 2, customer-mobile 8, driver-mobile 3 |
+| `pnpm build` | 6/6 pass (4 Next.js builds, 2 Expo Metro web exports) |
+| `CI=1 pnpm test:e2e` | 51 passed: customer-web 32, customer-mobile 2, partners-web 8, professionals-web 4, admin-web 4, driver-mobile 1 |
 
-## 4. Screenshot matrix (`docs/screenshots/m2/`)
+## 4. Screenshot matrix (`docs/screenshots/m3/`)
 
-| Screen | Web phone (Pixel 7) | Web desktop | Mobile app (iPhone 14 size) |
-|---|---|---|---|
-| Home | `web-home-mobile.png` | `web-home-desktop.png` | `app-home.png` |
-| Services browse | | | `app-services.png` |
-| Cart, partial selection | `web-cart-partial-mobile.png` | `web-cart-partial-desktop.png` | `app-cart-partial.png` |
-| Checkout | `web-checkout-mobile.png` | `web-checkout-desktop.png` | `app-checkout.png` |
-| Stock-change issue | `web-checkout-issue-mobile.png` | `web-checkout-issue-desktop.png` | (covered by test) |
-| Order placed | `web-checkout-success-mobile.png` | `web-checkout-success-desktop.png` | `app-checkout-success.png` |
-| Order tracking | `web-order-tracking-mobile.png` | `web-order-tracking-desktop.png` | `app-order-tracking.png` |
-| Planner resources | `web-wizard-resources-mobile.png` | `web-wizard-resources-desktop.png` | `app-wizard-resources.png` |
-| Planner quote | `web-wizard-quote-mobile.png` | `web-wizard-quote-desktop.png` | `app-wizard-quote.png` |
-| AI proposal | `web-ai-proposal-mobile.png` | `web-ai-proposal-desktop.png` | `app-ai-proposal.png` |
-
-Web shots are full-page captures, so the fixed bottom tab bar appears mid-page in tall screens; in the browser it stays pinned to the viewport.
+| Screen | Phone (Pixel 7 / iPhone 14) | Desktop |
+|---|---|---|
+| Partners: new order | `partners-new-order-mobile.png` | `partners-new-order-desktop.png` |
+| Partners: ready, waiting for driver | `partners-ready-mobile.png` | `partners-ready-desktop.png` |
+| Partners: inventory | `partners-inventory-mobile.png` | `partners-inventory-desktop.png` |
+| Professionals: two requests | `pros-requests-mobile.png` | `pros-requests-desktop.png` |
+| Professionals: job in progress | `pros-in-progress-mobile.png` | `pros-in-progress-desktop.png` |
+| Control Center: overview | `admin-overview-mobile.png` | `admin-overview-desktop.png` |
+| Control Center: dispatch | `admin-dispatch-mobile.png` | `admin-dispatch-desktop.png` |
+| Control Center: event journal | `admin-journal-mobile.png` | `admin-journal-desktop.png` |
+| Driver: offer / pickup check / recipient check / history | `driver-offer.png`, `driver-pickup.png`, `driver-verify.png`, `driver-history.png` | n/a |
 
 ## 5. Demo
 
 ```bash
 pnpm install
-pnpm --filter @bp/customer-web dev        # http://localhost:3000
-pnpm --filter @bp/customer-mobile start   # Expo dev server; press w for web or scan with Expo Go
+pnpm --filter @bp/admin-web dev           # Control Center  http://localhost:3003
+pnpm --filter @bp/partners-web dev        # Partner Portal  http://localhost:3001
+pnpm --filter @bp/professionals-web dev   # Professionals   http://localhost:3002
+pnpm --filter @bp/driver-mobile start     # Expo; press w for web
 ```
 
-Try on web: add rosé, ice and the mixologist, untick the mixologist in the cart, check out 2 selected, add a test address (try ZIP "12" first), schedule a past time (rejected) then a future one, place the order, open Orders and press "Simulate next step" until Delivered. Use "Simulation tools" (bottom of each page) to fail the next request or drop stock before checkout. Pick "Test card that is declined" to see the decline path.
+Storyboard in the Control Center: "Place demo delivery order", then "Run other actors' next step" until both deliveries wait for a driver; open Dispatch and send an offer to Driver A; keep running other actors' steps until it shows Delivered; open Event journal to see every step in order. Switch to Support Agent to see dispatch read-only. "Fail next request" makes the next call time out with no state change.
+
+In any other portal the console plays the roles that portal does not own, so a partner can watch dispatch and drivers act on its order, and the driver app can receive an offer.
 
 ## 6. Known gaps
 
-- **Mobile verification is web-rendered.** The Expo app is tested through react-native-web and its Metro web export. No iOS/Android simulator, device, Expo Go or screen-reader run was possible in this environment (ADR-016).
-- Mobile has no address-add form, no simulation panel (faults are injected in tests only) and keeps state in memory.
-- Of the 35 customer-mobile views in `docs/07_SCREEN_INVENTORY.md`, M2 covers the browse → cart → checkout → tracking → events → AI path (about 15 views). Onboarding, sign-in/OTP, location permission, search, maps, chat, substitutions, event workspace/tasks/revisions, wallet, notifications and profile are not built.
-- No auth or authorization yet: the mock acts as a single fictional customer. Server-side authorization arrives with `simulator-api` (M4).
-- Panther AI is a deterministic rule-based parser, not an LLM (by design for M2).
-- Palette and mascot remain placeholders (approved direction for M2, final art pending).
-- Automated axe checks on full pages and manual VoiceOver/TalkBack/NVDA passes are still open.
-- Spanish copy needs native review.
+- **No cross-app shared state yet.** Each portal runs its own simulated world (ADR-017); the storyboard is shown inside each app by simulating the other actors through their own permissions. Real cross-app sync, event replay and server-side authorization come with `simulator-api` in M4.
+- Driver app verification is web-rendered (react-native-web + Metro web export). No device, simulator or screen-reader run (ADR-016). No maps, routing, push notifications or photo evidence; evidence is text notes only.
+- Demo actor switching stands in for sign-in; there is no identity provider.
+- Screen inventory coverage is partial: these are the key operational views, not all of `docs/07_SCREEN_INVENTORY.md` (e.g. partner catalog editing, payouts, reports, support case tools, admin configuration, professional profile/availability calendar are not built).
+- Customer apps do not yet show driver progress from the ops world (different worlds until M4).
+- Automated axe checks on full pages and manual assistive-technology passes are still open. Spanish copy needs native review.
 
 ## 7. Next gate
 
-1. Review the flows (demo steps above or the screenshot matrix) and ADR-014…016 → closes G2.
-2. Then M3 per `docs/14_ROADMAP.md`.
+1. Review the portals (demo steps or screenshot matrix) and ADR-017/018 → closes G3.
+2. Then M4: `simulator-api` with shared server-side state, virtual clock, deterministic seeds and event replay, replacing the per-app mock worlds.

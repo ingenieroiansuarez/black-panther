@@ -239,3 +239,133 @@ export const ErrorEnvelope = z.object({
   }),
 });
 export type ErrorEnvelope = z.infer<typeof ErrorEnvelope>;
+
+/* ---------- M3 operations (docs/04, docs/05) ---------- */
+
+export const Role = z.enum([
+  "CUSTOMER",
+  "PARTNER_STAFF",
+  "PROFESSIONAL",
+  "DRIVER",
+  "DISPATCHER",
+  "SUPPORT_AGENT",
+  "ORG_ADMIN",
+]);
+export type Role = z.infer<typeof Role>;
+
+/** A fictional demo identity with one membership (docs/10 "Demo actors"). */
+export const Actor = z.object({
+  id: Uuid,
+  name: z.string(),
+  role: Role,
+  /** Organization the membership is scoped to; null for platform roles and customers. */
+  organizationId: Uuid.nullable(),
+});
+export type Actor = z.infer<typeof Actor>;
+
+export const DeliveryState = z.enum([
+  "CREATED",
+  "UNASSIGNED",
+  "ASSIGNED",
+  "AT_PICKUP",
+  "PICKED_UP",
+  "IN_TRANSIT",
+  "AT_DROPOFF",
+  "DELIVERED",
+  "DELIVERY_FAILED",
+  "RETURNING",
+  "RETURNED",
+]);
+export type DeliveryState = z.infer<typeof DeliveryState>;
+
+export const Assignment = z.object({
+  id: Uuid,
+  driverId: Uuid,
+  revision: z.number().int().min(1),
+  status: z.enum(["OFFERED", "ACCEPTED", "DECLINED", "REVOKED"]),
+  at: Timestamp,
+  byActorId: Uuid,
+});
+export type Assignment = z.infer<typeof Assignment>;
+
+export const DeliveryEvidence = z.object({
+  kind: z.enum(["PICKUP", "DROPOFF", "EXCEPTION"]),
+  note: z.string().max(280),
+  /** Result of the simulated verification adapter at drop-off; never a real ID check. */
+  verification: z.enum(["SIM_PASSED", "SIM_FAILED", "NOT_REQUIRED"]).optional(),
+  at: Timestamp,
+});
+export type DeliveryEvidence = z.infer<typeof DeliveryEvidence>;
+
+export const Delivery = z.object({
+  id: Uuid,
+  orderId: Uuid,
+  providerId: Uuid,
+  state: DeliveryState,
+  version: z.number().int().min(1),
+  driverId: Uuid.nullable(),
+  /** Job snapshot for the driver: drop-off address and unit count only (no customer identity). */
+  dropoff: Address.pick({ line1: true, city: true, postalCode: true, deliveryNotes: true }),
+  itemCount: z.number().int().min(1),
+  assignments: z.array(Assignment),
+  evidence: z.array(DeliveryEvidence),
+  failureReason: z.string().optional(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Delivery = z.infer<typeof Delivery>;
+
+export const BookingState = z.enum([
+  "REQUESTED",
+  "PENDING_ACCEPTANCE",
+  "CONFIRMED",
+  "DECLINED",
+  "EXPIRED",
+  "CHECKED_IN",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "DISPUTED",
+]);
+export type BookingState = z.infer<typeof BookingState>;
+
+export const Booking = z.object({
+  id: Uuid,
+  orderId: Uuid,
+  providerId: Uuid,
+  itemId: Uuid,
+  title: z.string(),
+  hours: z.number().int().min(1),
+  start: Timestamp,
+  end: Timestamp,
+  state: BookingState,
+  version: z.number().int().min(1),
+  declineReason: z.string().optional(),
+  createdAt: Timestamp,
+});
+export type Booking = z.infer<typeof Booking>;
+
+export const InventoryPosition = z.object({
+  itemId: Uuid,
+  providerId: Uuid,
+  title: z.string(),
+  onHand: z.number().int().min(0),
+  version: z.number().int().min(1),
+});
+export type InventoryPosition = z.infer<typeof InventoryPosition>;
+
+/** Transition event shape from docs/05 ("Transition event shape"). */
+export const AuditEvent = z.object({
+  eventId: Uuid,
+  sequence: z.number().int().min(1),
+  aggregateType: z.enum(["ORDER", "DELIVERY", "BOOKING", "INVENTORY", "SIMULATION"]),
+  aggregateId: z.string(),
+  aggregateVersion: z.number().int().min(0),
+  eventType: z.string(),
+  actorId: Uuid,
+  organizationId: Uuid.nullable(),
+  occurredAt: Timestamp,
+  correlationId: z.string(),
+  payload: z.record(z.unknown()),
+});
+export type AuditEvent = z.infer<typeof AuditEvent>;

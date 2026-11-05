@@ -1,0 +1,42 @@
+{
+  "name": "@bp/driver-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "web": "expo start --web",
+    "build": "expo export --platform web --output-dir dist",
+    "lint": "eslint src e2e index.ts playwright.config.ts scripts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@bp/api-client": "workspace:*",
+    "@bp/contracts": "workspace:*",
+    "@bp/design-tokens": "workspace:*",
+    "@bp/i18n": "workspace:*",
+    "@bp/ui-mobile": "workspace:*",
+    "@expo/metro-runtime": "~6.1.2",
+    "expo": "~54.0.38",
+    "expo-status-bar": "~3.0.9",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-web": "^0.21.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.26.0",
+    "@playwright/test": "1.63.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/react": "~19.1.8",
+    "@types/react-dom": "~19.1.6",
+    "@vitejs/plugin-react": "^4.5.2",
+    "babel-preset-expo": "~54.0.12",
+    "jsdom": "^26.1.0",
+    "vitest": "^3.2.4"
+  }
+}

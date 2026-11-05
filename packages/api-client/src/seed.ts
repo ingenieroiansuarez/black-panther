@@ -1,4 +1,4 @@
-import type { Address, CatalogItem, Provider } from "@bp/contracts";
+import type { Actor, Address, CatalogItem, Provider } from "@bp/contracts";
 
 /**
  * Deterministic FICTIONAL seed. Providers, people, places and products are invented;
@@ -177,3 +177,38 @@ export const PACKAGE_TEMPLATES: Record<
   [ITEM.rooftop]: { guestCount: 30, durationHours: 4, dj: true, venue: "Rooftop", title: "Rooftop Night" },
   [ITEM.dinner]: { guestCount: 12, durationHours: 3, dj: false, title: "Intimate Dinner" },
 };
+
+/** Fictional demo actors from docs/10 "Demo actors". Ids are fixed so tests and links stay stable. */
+export const ACTOR = {
+  customerA: "e0000000-0000-4000-8000-000000000001",
+  partnerHarbor: "e0000000-0000-4000-8000-000000000002",
+  partnerGaslamp: "e0000000-0000-4000-8000-000000000003",
+  bartender1: "e0000000-0000-4000-8000-000000000004",
+  driverA: "e0000000-0000-4000-8000-000000000005",
+  driverB: "e0000000-0000-4000-8000-000000000006",
+  dispatcher: "e0000000-0000-4000-8000-000000000007",
+  support: "e0000000-0000-4000-8000-000000000008",
+  orgAdmin: "e0000000-0000-4000-8000-000000000009",
+} as const;
+
+export const ACTORS: Actor[] = [
+  { id: ACTOR.customerA, name: "Customer A", role: "CUSTOMER", organizationId: null },
+  {
+    id: ACTOR.partnerHarbor,
+    name: "Partner Store 1 · Harbor Cellars",
+    role: "PARTNER_STAFF",
+    organizationId: harbor,
+  },
+  {
+    id: ACTOR.partnerGaslamp,
+    name: "Partner Store 2 · Gaslamp Mixers",
+    role: "PARTNER_STAFF",
+    organizationId: gaslamp,
+  },
+  { id: ACTOR.bartender1, name: "Independent Bartender 1", role: "PROFESSIONAL", organizationId: bartender },
+  { id: ACTOR.driverA, name: "Driver A", role: "DRIVER", organizationId: null },
+  { id: ACTOR.driverB, name: "Driver B", role: "DRIVER", organizationId: null },
+  { id: ACTOR.dispatcher, name: "Dispatcher", role: "DISPATCHER", organizationId: null },
+  { id: ACTOR.support, name: "Support Agent", role: "SUPPORT_AGENT", organizationId: null },
+  { id: ACTOR.orgAdmin, name: "Org Admin", role: "ORG_ADMIN", organizationId: null },
+];

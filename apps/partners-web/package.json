@@ -1,0 +1,32 @@
+{
+  "name": "@bp/partners-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "lint": "eslint src e2e",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@bp/api-client": "workspace:*",
+    "@bp/contracts": "workspace:*",
+    "@bp/design-tokens": "workspace:*",
+    "@bp/domain": "workspace:*",
+    "@bp/i18n": "workspace:*",
+    "@bp/ops-web": "workspace:*",
+    "@bp/ui-web": "workspace:*",
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6"
+  }
+}

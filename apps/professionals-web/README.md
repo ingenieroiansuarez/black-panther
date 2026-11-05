@@ -1,6 +1,5 @@
-# professionals-web
+# professionals-web (M3 prototype)
 
-Not implemented yet. Planned for milestone **M3**.
+Professional Portal for **Independent Bartender 1** (manual confirmation). Answer booking requests (accept, or decline with a reason; the adapter refuses double-booking), then check in, start and complete confirmed jobs. Unanswered requests expire when the virtual clock passes their start.
 
-Specification: `docs/07_SCREEN_INVENTORY.md (professionals-web, 25 views)`.
-Do not add code here until the previous milestone gate is accepted (see `docs/14_ROADMAP.md`).
+All data is simulated (ADR-017). `pnpm dev` (port 3002), `pnpm build && pnpm test:e2e` (port 3400).
