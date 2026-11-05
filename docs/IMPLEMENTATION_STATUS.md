@@ -42,7 +42,7 @@ No dead controls: every button either navigates, mutates visible state (cart cou
 | ↳ `@bp/ui-web` tests | 16 passed (behaviour + axe-core checks, focus trap) |
 | ↳ `@bp/ui-mobile` tests | 8 passed (via react-native-web) |
 | ↳ `@bp/customer-web` unit tests | 6 passed (cart reducer invariants) |
-| `pnpm test:e2e` (Playwright, Pixel 7 + Desktop Chrome) | 14 passed (7 scenarios × 2 viewports) |
+| `pnpm test:e2e` (Playwright, Pixel 7 + Desktop Chrome) | 16 passed (8 scenarios × 2 viewports) |
 
 CI has not run yet on GitHub at the time of writing; see the pull request checks.
 

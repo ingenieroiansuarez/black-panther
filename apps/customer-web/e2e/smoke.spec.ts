@@ -46,6 +46,14 @@ test.describe("customer-web smoke (M1)", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
   });
 
+  test("demo cart survives a page reload", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Add Sparkling Rosé, 750 ml to cart" }).click();
+    await expect(page.getByTestId("cart-count")).toHaveText("1");
+    await page.reload();
+    await expect(page.getByTestId("cart-count")).toHaveText("1");
+  });
+
   test("Panther AI validates input, drafts a proposal and needs explicit approval", async ({ page }) => {
     await page.goto("/ai");
     await page.getByTestId("ai-submit").click();

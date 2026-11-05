@@ -60,7 +60,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   const [cart, dispatch] = useReducer(cartReducer, emptyCart);
   const [toast, setToast] = useState<string | null>(null);
-  const hydrated = useRef(false);
+  // State (not a ref) so persistence only runs after the restored cart has rendered;
+  // otherwise Strict Mode's effect replay can overwrite storage with the empty initial cart.
+  const [hydrated, setHydrated] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -75,12 +77,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         /* ignore corrupt demo state */
       }
     }
-    hydrated.current = true;
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
-    if (hydrated.current) safeSet(() => sessionStorage, CART_KEY, JSON.stringify(cart));
-  }, [cart]);
+    if (hydrated) safeSet(() => sessionStorage, CART_KEY, JSON.stringify(cart));
+  }, [hydrated, cart]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
