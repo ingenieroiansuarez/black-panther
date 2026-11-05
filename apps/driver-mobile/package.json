@@ -16,6 +16,7 @@
     "@bp/api-client": "workspace:*",
     "@bp/contracts": "workspace:*",
     "@bp/design-tokens": "workspace:*",
+    "@bp/domain": "workspace:*",
     "@bp/i18n": "workspace:*",
     "@bp/simulator-sdk": "workspace:*",
     "@bp/ui-mobile": "workspace:*",

@@ -3,7 +3,7 @@
 import { ACTORS } from "@bp/api-client";
 import { StatusBadge } from "@bp/ui-web";
 import { useOps, useOpsQuery } from "../provider";
-import { QueryState } from "../shell";
+import { QueryState, useOpsLink } from "../shell";
 import { deliveryTone } from "./dispatch";
 import { orderTone, shortId } from "./orders";
 
@@ -12,6 +12,7 @@ const actorName = (id: string) => ACTORS.find((a) => a.id === id)?.name ?? id;
 /** Control Center overview: queue counts and anything that needs a human. */
 export function OverviewView() {
   const { t } = useOps();
+  const L = useOpsLink();
   const q = useOpsQuery(async (ops) => {
     const [orders, deliveries, bookings] = await Promise.all([
       ops.listOrders(),
@@ -61,14 +62,18 @@ export function OverviewView() {
                   <ul className="ops-list">
                     {exDeliveries.map((d) => (
                       <li key={d.id}>
-                        {t("ops.col.order")} {shortId(d.orderId)}{" "}
+                        <L href={`/orders/${d.orderId}`}>
+                          {t("ops.col.order")} {shortId(d.orderId)}
+                        </L>{" "}
                         <StatusBadge tone={deliveryTone(d.state)} label={t(`delivery.${d.state}`)} />{" "}
                         {d.failureReason ?? ""}
                       </li>
                     ))}
                     {exOrders.map((o) => (
                       <li key={o.id}>
-                        {t("ops.col.order")} {shortId(o.id)}{" "}
+                        <L href={`/orders/${o.id}`}>
+                          {t("ops.col.order")} {shortId(o.id)}
+                        </L>{" "}
                         <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
                       </li>
                     ))}

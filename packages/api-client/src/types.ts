@@ -251,6 +251,8 @@ export interface OpsApi {
 
   /** Members of the caller's organization (just the caller for platform roles). */
   listTeam(): Promise<Actor[]>;
+  /** Every demo actor and provider organization (directory.read: Org Admin, Support). Names only, no contact data. */
+  listDirectory(): Promise<{ actors: Actor[]; providers: Provider[] }>;
   /** The caller's organization's listings, including ones switched off (all for platform roles with catalog.read). */
   listListings(): Promise<CatalogListing[]>;
   /** Price and visibility of an own listing; carts keep the price shown when the item was added. */

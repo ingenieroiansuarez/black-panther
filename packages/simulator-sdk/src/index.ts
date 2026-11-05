@@ -179,3 +179,44 @@ export const isSharedApi = (api: unknown): api is SharedApi =>
   !!api &&
   typeof (api as SharedApi).subscribe === "function" &&
   typeof (api as SharedApi).baseUrl === "string";
+
+export interface ScenarioInfo {
+  id: string;
+  title: string;
+  status: "AVAILABLE" | "PENDING";
+  reason?: string;
+}
+
+export interface ScenarioRun {
+  scenarioId: string;
+  title: string;
+  status: "PASSED" | "FAILED" | "PENDING";
+  checks: { label: string; ok: boolean; detail?: string }[];
+  replay?: { matchesLive: boolean };
+}
+
+async function control<T>(api: SharedApi, actorId: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${api.baseUrl}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-demo-actor": actorId,
+      "x-simulation-id": api.simulationId,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json()) as {
+    data?: T;
+    error?: { code: ErrorCode; message: string; correlationId: string };
+  };
+  if (json.error) throw new ApiError(json.error.code, json.error.message, json.error.correlationId);
+  return json.data as T;
+}
+
+/** The storyboard scenarios the shared simulator can run (docs/10 "Scenario runner"). */
+export const listScenarios = (api: SharedApi, actorId: string) =>
+  control<ScenarioInfo[]>(api, actorId, "/v1/sim/scenarios");
+
+/** Resets the shared world to the scenario's seed and runs it; needs sim.control (Org Admin). */
+export const runScenario = (api: SharedApi, actorId: string, id: string) =>
+  control<ScenarioRun>(api, actorId, `/v1/sim/scenarios/${encodeURIComponent(id)}/run`, { seed: 1 });

@@ -233,6 +233,9 @@ importers:
       '@bp/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@bp/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@bp/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

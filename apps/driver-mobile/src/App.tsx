@@ -1,5 +1,7 @@
 import { PROVIDERS, stepOtherActors, type MockApi } from "@bp/api-client";
 import type { Delivery, DeliveryState } from "@bp/contracts";
+import { ROLE_ACTIONS } from "@bp/domain";
+import type { MessageKey } from "@bp/i18n";
 import {
   Button,
   EmptyState,
@@ -305,9 +307,26 @@ function HistoryScreen() {
   if (q.error) return <ErrorState error={q.error} />;
   if (!q.data) return <LoadingSkeleton label={t("common.loading")} lines={3} />;
   const done = q.data.filter((d) => d.driverId === driver.id && FINISHED.includes(d.state));
-  if (done.length === 0) return <EmptyState title={t("driver.noHistory")} />;
+  const delivered = done.filter((d) => d.state === "DELIVERED").length;
+  // SCR-DR-017: counts only. Pay rates are a business decision outside the prototype.
+  const summary = (
+    <Card testID="earnings">
+      <Text style={st.cardTitle}>{t("driver.summary")}</Text>
+      <P testID="summary-delivered">{t("driver.summaryDelivered", { count: delivered })}</P>
+      <P testID="summary-returned">{t("driver.summaryReturned", { count: done.length - delivered })}</P>
+      <P muted>{t("driver.earningsNote")}</P>
+    </Card>
+  );
+  if (done.length === 0)
+    return (
+      <>
+        {summary}
+        <EmptyState title={t("driver.noHistory")} />
+      </>
+    );
   return (
     <>
+      {summary}
       <H2>{t("driver.history")}</H2>
       {done.map((d) => (
         <Card key={d.id} testID="history-item">
@@ -316,6 +335,41 @@ function HistoryScreen() {
           {d.failureReason ? <P muted>{d.failureReason}</P> : null}
         </Card>
       ))}
+    </>
+  );
+}
+
+/** SCR-DR-020 profile and settings, SCR-DR-019 help. */
+function ProfileScreen() {
+  const { t, driver, locale, setLocale } = useDriver();
+  const q = useDriverQuery((o) => o.myStatus());
+  if (q.error) return <ErrorState error={q.error} />;
+  if (!q.data) return <LoadingSkeleton label={t("common.loading")} lines={3} />;
+  return (
+    <>
+      <H2>{t("driver.profile")}</H2>
+      <Card testID="profile">
+        <Text style={st.cardTitle}>{driver.name}</Text>
+        <P>{t(`role.${driver.role}`)}</P>
+        <P testID="profile-status">{t(q.data.online ? "driver.statusOnline" : "driver.statusOffline")}</P>
+        <Button
+          variant="secondary"
+          label={t("driver.languageSwitch", { language: locale === "en" ? "Español" : "English" })}
+          onPress={() => setLocale(locale === "en" ? "es" : "en")}
+          testID="profile-language"
+        />
+      </Card>
+      <Card testID="profile-permissions">
+        <Text style={st.cardTitle}>{t("driver.permissions")}</Text>
+        {ROLE_ACTIONS[driver.role].map((a) => (
+          <P key={a}>{t(`ops.action.${a.replace(".", "_")}` as MessageKey)}</P>
+        ))}
+      </Card>
+      <Card testID="profile-help">
+        <Text style={st.cardTitle}>{t("driver.help")}</Text>
+        <P>{t("driver.helpJob")}</P>
+        <P muted>{t("driver.helpAccount")}</P>
+      </Card>
     </>
   );
 }
@@ -383,6 +437,7 @@ function Shell() {
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "work", label: t("driver.tab.work") },
     { id: "history", label: t("driver.tab.history") },
+    { id: "profile", label: t("driver.tab.profile") },
   ];
   return (
     <View style={st.root}>
@@ -418,7 +473,7 @@ function Shell() {
         </View>
       </View>
       <ScrollView style={st.body} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
-        {tab === "work" ? <WorkScreen /> : <HistoryScreen />}
+        {tab === "work" ? <WorkScreen /> : tab === "history" ? <HistoryScreen /> : <ProfileScreen />}
         <SimTools />
       </ScrollView>
       {toast ? (

@@ -606,7 +606,7 @@ export const Notification = z.object({
   sequence: z.number().int().min(1),
   /** i18n key suffix under `notify.` */
   type: z.string(),
-  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET", "BOOKING"]),
+  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET", "BOOKING", "DELIVERY"]),
   aggregateId: Uuid,
   /** App-relative link to the record, e.g. `/orders/{id}`. */
   href: z.string(),

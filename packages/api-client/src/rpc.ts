@@ -105,6 +105,7 @@ export const OPS_METHODS = [
   "resolveTicket",
   "listAudit",
   "listTeam",
+  "listDirectory",
   "listListings",
   "updateListing",
   "listNotifications",
@@ -160,6 +161,7 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   "listAudit",
   "clock",
   "listTeam",
+  "listDirectory",
   "listListings",
 ]);
 

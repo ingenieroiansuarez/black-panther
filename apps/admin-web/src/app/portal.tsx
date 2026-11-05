@@ -11,11 +11,21 @@ const ACTOR_IDS: string[] = [ACTOR.dispatcher, ACTOR.support, ACTOR.orgAdmin];
 const OWN_ROLES = ["DISPATCHER"] as const;
 const NAV: NavItem[] = [
   { href: "/", labelKey: "ops.nav.overview" },
+  { href: "/notifications", labelKey: "ops.nav.notifications" },
   { href: "/dispatch", labelKey: "ops.nav.dispatch" },
+  { href: "/drivers", labelKey: "ops.nav.drivers" },
   { href: "/orders", labelKey: "ops.nav.orders" },
+  { href: "/bookings", labelKey: "ops.nav.bookings" },
   { href: "/events", labelKey: "ops.nav.events" },
   { href: "/support", labelKey: "ops.nav.support" },
+  { href: "/partners", labelKey: "ops.nav.partners" },
+  { href: "/catalog", labelKey: "ops.nav.catalog" },
+  { href: "/users", labelKey: "ops.nav.users" },
+  { href: "/metrics", labelKey: "ops.nav.metrics" },
+  { href: "/scenarios", labelKey: "ops.nav.scenarios" },
+  { href: "/system", labelKey: "ops.nav.system" },
   { href: "/journal", labelKey: "ops.nav.journal" },
+  { href: "/profile", labelKey: "ops.nav.profile" },
 ];
 const NextLink: LinkComponent = (props) => <Link {...props} />;
 

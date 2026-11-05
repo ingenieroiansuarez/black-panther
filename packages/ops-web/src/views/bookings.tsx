@@ -1,6 +1,7 @@
 "use client";
 
 import type { Booking, BookingState } from "@bp/contracts";
+import { can } from "@bp/domain";
 import { Button, EmptyState, StatusBadge, TextField, type StatusTone } from "@bp/ui-web";
 import { useState } from "react";
 import { useCommand, useOps, useOpsQuery } from "../provider";
@@ -86,7 +87,10 @@ function Group({
 }
 
 export function BookingCard({ booking: b }: { booking: Booking }) {
-  const { t, ops, dateTime } = useOps();
+  const { t, ops, dateTime, actor } = useOps();
+  // Platform roles see bookings read-only; the adapter refuses them regardless (docs/12).
+  const canDecide = can(actor, "booking.decide");
+  const canWork = can(actor, "booking.work");
   const L = useOpsLink();
   const { run, busy } = useCommand();
   const [declining, setDeclining] = useState(false);
@@ -123,7 +127,7 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
       </p>
       {b.declineReason ? <p className="ops-muted">{b.declineReason}</p> : null}
       <div className="ops-actions">
-        {b.state === "PENDING_ACCEPTANCE" && !declining ? (
+        {canDecide && b.state === "PENDING_ACCEPTANCE" && !declining ? (
           <>
             {act("accept", t("ops.bookings.accept"), () => ops.acceptBooking(b.id, b.version))}
             <Button variant="secondary" onClick={() => setDeclining(true)} data-testid="bk-decline">
@@ -131,17 +135,17 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
             </Button>
           </>
         ) : null}
-        {b.state === "CONFIRMED"
+        {canWork && b.state === "CONFIRMED"
           ? act("checkin", t("ops.bookings.checkIn"), () => ops.checkInBooking(b.id, b.version))
           : null}
-        {b.state === "CHECKED_IN"
+        {canWork && b.state === "CHECKED_IN"
           ? act("start", t("ops.bookings.start"), () => ops.startBooking(b.id, b.version))
           : null}
-        {b.state === "IN_PROGRESS"
+        {canWork && b.state === "IN_PROGRESS"
           ? act("complete", t("ops.bookings.complete"), () => ops.completeBooking(b.id, b.version))
           : null}
       </div>
-      {declining && b.state === "PENDING_ACCEPTANCE" ? (
+      {canDecide && declining && b.state === "PENDING_ACCEPTANCE" ? (
         <form
           className="ops-inline-form"
           onSubmit={(e) => {
@@ -183,14 +187,14 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
 }
 
 /** SCR-PR-009/010/017: one booking with accept/decline and check-in, start and complete. */
-export function BookingDetailView({ id }: { id: string }) {
+export function BookingDetailView({ id, backHref = "/" }: { id: string; backHref?: string }) {
   const { t, dateTime } = useOps();
   const L = useOpsLink();
   const q = useOpsQuery(async (ops) => (await ops.listBookings()).find((b) => b.id === id) ?? null);
   return (
     <section aria-labelledby="bd-title" className="ops-view">
       <p>
-        <L href="/">{t("ops.bookings.back")}</L>
+        <L href={backHref}>{t("ops.bookings.back")}</L>
       </p>
       <h1 id="bd-title">{t("ops.bookings.detail", { id: shortId(id) })}</h1>
       <QueryState

@@ -17,3 +17,4 @@ export * from "./views/control";
 export * from "./views/events";
 export * from "./views/support";
 export * from "./views/provider";
+export * from "./views/admin";

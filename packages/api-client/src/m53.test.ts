@@ -130,7 +130,7 @@ describe("provider notifications and team (SCR-PA-020/022, SCR-PR-022/024)", () 
 
     feed = await w.harbor.markNotificationsRead(feed.items[0]!.sequence);
     expect(feed.unread).toBe(0);
-    expect(await code(w.dispatcher.listNotifications())).toBe("FORBIDDEN_SCOPE");
+    expect(await code(w.api.ops(ACTOR.driverA).listNotifications())).toBe("FORBIDDEN_SCOPE");
   });
 
   it("team lists only the caller's organization", async () => {
