@@ -13,7 +13,10 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@bp/api-client": "workspace:*",
+    "@bp/contracts": "workspace:*",
     "@bp/design-tokens": "workspace:*",
+    "@bp/domain": "workspace:*",
     "@bp/i18n": "workspace:*",
     "@bp/ui-web": "workspace:*",
     "next": "^15.5.0",

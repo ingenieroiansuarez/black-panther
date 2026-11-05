@@ -1,0 +1,228 @@
+import type { CatalogItem, OrderState } from "@bp/contracts";
+import { Button, EmptyState, theme, type StatusTone } from "@bp/ui-mobile";
+import type { ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useApp, useAsync } from "./state";
+
+const { color, spacing, typography, radius, minTapTarget } = theme;
+
+export function Screen({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <ScrollView
+      style={s.screen}
+      contentContainerStyle={s.screenContent}
+      testID={testID}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+export const H1 = ({ children }: { children: ReactNode }) => (
+  <Text style={s.h1} accessibilityRole="header">
+    {children}
+  </Text>
+);
+export const H2 = ({ children }: { children: ReactNode }) => (
+  <Text style={s.h2} accessibilityRole="header">
+    {children}
+  </Text>
+);
+export const P = ({ children, testID }: { children: ReactNode; testID?: string }) => (
+  <Text style={s.p} testID={testID}>
+    {children}
+  </Text>
+);
+export const Notice = ({ children }: { children: ReactNode }) => <Text style={s.notice}>{children}</Text>;
+export const Strong = ({ children, testID }: { children: ReactNode; testID?: string }) => (
+  <Text style={s.strong} testID={testID}>
+    {children}
+  </Text>
+);
+
+export function Panel({
+  tone,
+  children,
+  testID,
+  alert,
+}: {
+  tone?: "warning" | "danger" | "success";
+  children: ReactNode;
+  testID?: string;
+  alert?: boolean;
+}) {
+  const border =
+    tone === "warning"
+      ? color.status.warning
+      : tone === "danger"
+        ? color.status.danger
+        : tone === "success"
+          ? color.status.success
+          : color.border.default;
+  return (
+    <View
+      style={[s.panel, { borderColor: border }]}
+      testID={testID}
+      accessibilityRole={alert ? "alert" : undefined}
+      accessibilityLiveRegion={alert ? "polite" : undefined}
+    >
+      {children}
+    </View>
+  );
+}
+
+export const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>;
+
+/** Single choice inside a group; RN has no native radio, so role + checked state are explicit. */
+export function Radio({
+  label,
+  checked,
+  onPress,
+  testID,
+}: {
+  label: string;
+  checked: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked }}
+      aria-checked={checked}
+      accessibilityLabel={label}
+      style={s.choice}
+    >
+      <View style={[s.radio, checked && s.radioOn]} />
+      <Text style={s.p}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Checkbox({
+  label,
+  checked,
+  onPress,
+  testID,
+}: {
+  label: string;
+  checked: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      aria-checked={checked}
+      accessibilityLabel={label}
+      style={s.box}
+    >
+      <Text style={[s.boxMark, checked && s.boxMarkOn]} importantForAccessibility="no">
+        {checked ? "✓" : ""}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useApp();
+  return (
+    <View accessibilityRole="alert" testID="error-state">
+      <EmptyState
+        title={t("common.error.title")}
+        body={message}
+        action={
+          onRetry ? <Button variant="secondary" label={t("common.retry")} onPress={onRetry} /> : undefined
+        }
+      />
+    </View>
+  );
+}
+
+export function usePriceLabel() {
+  const { t, money } = useApp();
+  return (item: Pick<CatalogItem, "price" | "priceUnit">) => {
+    const price = money(item.price.minorUnits);
+    return item.priceUnit === "HOUR"
+      ? t("catalog.perHour", { price })
+      : item.priceUnit === "FROM"
+        ? t("catalog.from", { price })
+        : price;
+  };
+}
+
+export function useProviders() {
+  const { api } = useApp();
+  const { data } = useAsync(() => api.listProviders(), [api]);
+  return (id: string) => data?.find((p) => p.id === id)?.name ?? "";
+}
+
+export const orderTone = (st: OrderState): StatusTone =>
+  st === "FULFILLED"
+    ? "success"
+    : st === "CANCELLED" || st === "REJECTED" || st === "FULFILLMENT_FAILED"
+      ? "danger"
+      : st === "CANCEL_REQUESTED" || st === "CANCEL_DENIED"
+        ? "warning"
+        : "info";
+
+export const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.bg.canvas },
+  screenContent: { padding: spacing(4), paddingBottom: spacing(10), gap: spacing(3) },
+  h1: { color: color.text.primary, fontSize: typography.size.xl, fontWeight: "700" },
+  h2: { color: color.text.primary, fontSize: typography.size.lg, fontWeight: "700", marginTop: spacing(2) },
+  p: {
+    color: color.text.primary,
+    fontSize: typography.size.md,
+    lineHeight: typography.size.md * 1.5,
+    flexShrink: 1,
+  },
+  notice: { color: color.text.secondary, fontSize: typography.size.sm, lineHeight: typography.size.sm * 1.5 },
+  strong: { color: color.text.accent, fontSize: typography.size.lg, fontWeight: "700" },
+  panel: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing(4),
+    gap: spacing(2),
+    backgroundColor: color.bg.surface,
+  },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing(2), flexWrap: "wrap" },
+  choice: { flexDirection: "row", alignItems: "center", gap: spacing(3), minHeight: minTapTarget },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: color.text.secondary },
+  radioOn: { borderColor: color.brand.pink, backgroundColor: color.brand.pink },
+  box: { width: minTapTarget, height: minTapTarget, alignItems: "center", justifyContent: "center" },
+  boxMark: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.sm,
+    borderWidth: 2,
+    borderColor: color.text.secondary,
+    color: color.text.onBrand,
+    textAlign: "center",
+    fontWeight: "700",
+  },
+  boxMarkOn: { backgroundColor: color.brand.pink, borderColor: color.brand.pink },
+  card: {
+    backgroundColor: color.bg.surface,
+    borderRadius: radius.lg,
+    padding: spacing(4),
+    gap: spacing(1),
+    borderWidth: 1,
+    borderColor: color.border.default,
+  },
+  cardTitle: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700" },
+  link: {
+    color: color.brand.pink,
+    fontSize: typography.size.md,
+    fontWeight: "700",
+    minHeight: minTapTarget,
+    textAlignVertical: "center",
+    paddingVertical: spacing(3),
+  },
+});

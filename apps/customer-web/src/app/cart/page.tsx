@@ -1,15 +1,26 @@
 "use client";
 
-import { Button, CartLine, EmptyState, Modal, PantherMark } from "@bp/ui-web";
+import { cartTotal, groupByProvider, lineTotal, updateLine } from "@bp/domain";
+import { Button, CartLine, EmptyState, LoadingSkeleton, PantherMark } from "@bp/ui-web";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { newIdempotencyKey } from "@/lib/api";
 import { useApp } from "@/lib/app-state";
-import { groupByProvider, lineTotalMinor, subtotalMinor } from "@/lib/cart";
-import { findItem, providers } from "@/lib/fixtures";
+import { useProviders } from "@/lib/catalog-view";
+import { useAsync } from "@/lib/use-async";
 
 export default function CartPage() {
-  const { t, money, cart, dispatch } = useApp();
-  const [noticeOpen, setNoticeOpen] = useState(false);
+  const { api, t, money, cart, setCart, refreshCart, errorText, showToast } = useApp();
+  const router = useRouter();
+  const providerName = useProviders();
+  const { data: catalog } = useAsync(() => api.listCatalog(), [api]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // One key per checkout intent; reused if the user retries after a failure (idempotent).
+  const checkoutKey = useRef<string | null>(null);
+
+  if (!cart) return <LoadingSkeleton label={t("common.loading")} lines={4} />;
 
   if (cart.lines.length === 0) {
     return (
@@ -23,68 +34,115 @@ export default function CartPage() {
     );
   }
 
-  const groups = [...groupByProvider(cart).entries()];
-  const selectedCount = cart.lines.filter((l) => l.selected).length;
+  const title = (itemId: string) => catalog?.find((c) => c.id === itemId)?.title ?? "…";
+  const selected = cart.lines.filter((l) => l.selected);
+  /** Applies the change locally first (optimistic), then reconciles with the API or reverts. */
+  const mutate = async (
+    optimistic: NonNullable<typeof cart> | null,
+    fn: () => Promise<NonNullable<typeof cart>>
+  ) => {
+    checkoutKey.current = null;
+    if (optimistic) setCart(optimistic);
+    try {
+      setCart(await fn());
+    } catch (e) {
+      showToast(errorText(e));
+      await refreshCart();
+    }
+  };
+  const patched = (lineId: string, patch: { quantity?: number; selected?: boolean }) => {
+    try {
+      return updateLine(cart, lineId, patch);
+    } catch {
+      return null;
+    }
+  };
+
+  const checkout = async () => {
+    setPending(true);
+    setError(null);
+    checkoutKey.current ??= newIdempotencyKey("checkout");
+    try {
+      const cs = await api.createCheckout(
+        {
+          cartId: cart.id,
+          selectedLineIds: selected.map((l) => l.id),
+          mode: selected.length === cart.lines.length ? "COMBINED" : "PARTIAL",
+        },
+        checkoutKey.current
+      );
+      router.push(`/checkout/${cs.id}`);
+    } catch (e) {
+      setError(errorText(e));
+      setPending(false);
+    }
+  };
 
   return (
     <>
       <h1>{t("cart.title")}</h1>
-      {groups.map(([providerId, lines]) => (
+      <p className="notice">{t("cart.selectHint")}</p>
+      {[...groupByProvider(cart.lines).entries()].map(([providerId, lines]) => (
         <section key={providerId} className="cart-group" aria-labelledby={`grp-${providerId}`}>
-          <h2 id={`grp-${providerId}`}>{providers[providerId]?.name}</h2>
+          <h2 id={`grp-${providerId}`}>{providerName(providerId)}</h2>
           <ul className="cart-lines">
             {lines.map((line) => {
-              const title = findItem(line.itemId)?.title ?? line.itemId;
+              const name = title(line.itemId);
               return (
                 <CartLine
                   key={line.id}
                   testId={`cart-line-${line.itemId}`}
-                  title={title}
-                  providerLabel={providers[line.providerId]?.name ?? ""}
+                  title={name}
+                  providerLabel={providerName(line.providerId)}
                   kindLabel={t(`catalog.kind.${line.kind}`)}
                   quantity={line.quantity}
-                  totalLabel={money(lineTotalMinor(line))}
+                  totalLabel={money(lineTotal(line).minorUnits)}
                   labels={{
                     quantity: t("cart.quantity"),
-                    increase: t("cart.increase", { title }),
-                    decrease: t("cart.decrease", { title }),
-                    remove: t("cart.remove", { title }),
-                    select: t("cart.select", { title }),
+                    increase: t("cart.increase", { title: name }),
+                    decrease: t("cart.decrease", { title: name }),
+                    remove: t("cart.remove", { title: name }),
+                    select: t("cart.select", { title: name }),
                   }}
                   selected={line.selected}
-                  onSelectedChange={(selected) => dispatch({ type: "select", lineId: line.id, selected })}
-                  onQuantityChange={(quantity) =>
-                    dispatch({ type: "setQuantity", lineId: line.id, quantity })
+                  onSelectedChange={(sel) =>
+                    void mutate(patched(line.id, { selected: sel }), () =>
+                      api.updateCartLine(line.id, { selected: sel })
+                    )
                   }
-                  onRemove={() => dispatch({ type: "remove", lineId: line.id })}
+                  onQuantityChange={(quantity) =>
+                    void mutate(patched(line.id, { quantity }), () =>
+                      api.updateCartLine(line.id, { quantity })
+                    )
+                  }
+                  onRemove={() => void mutate(null, () => api.removeCartLine(line.id))}
                 />
               );
             })}
           </ul>
         </section>
       ))}
+      {error ? (
+        <p role="alert" className="form-error" data-testid="cart-error">
+          {error}
+        </p>
+      ) : null}
       <div className="cart-summary">
         <span>
           {t("cart.subtotal")}:{" "}
-          <strong data-testid="cart-subtotal">{money(subtotalMinor(cart, true))}</strong>
+          <strong data-testid="cart-subtotal">{money(cartTotal(selected).minorUnits)}</strong>
         </span>
         <Button
           size="lg"
-          disabled={selectedCount === 0}
-          onClick={() => setNoticeOpen(true)}
+          disabled={selected.length === 0}
+          loading={pending}
+          loadingLabel={t("common.loading")}
+          onClick={() => void checkout()}
           data-testid="checkout"
         >
-          {t("cart.checkout")}
+          {t("cart.checkoutSelected", { count: selected.length })}
         </Button>
       </div>
-      <Modal
-        open={noticeOpen}
-        title={t("cart.checkoutTitle")}
-        closeLabel={t("modal.close")}
-        onClose={() => setNoticeOpen(false)}
-      >
-        <p>{t("cart.checkoutNotice")}</p>
-      </Modal>
     </>
   );
 }
