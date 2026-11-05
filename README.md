@@ -1,25 +1,38 @@
-# Black Panther — Engineering Handoff V1
+# Black Panther
 
-**Status:** Approved for prototype implementation, NOT production launch. **Target market:** San Diego, California. **Product:** premium beverage delivery, professional services and full-service private events. **Brand:** Black Panther; central character is a **pink panther**, with deep black, pink and gold visual identity. **Language:** English first with extensible i18n; no hardcoded copy. **Scope exclusion:** budgets, business-model decisions, legal conclusions and supplier sourcing. Integrations that depend on operational approvals must be abstracted behind policies and adapters.
+Prototype monorepo for Black Panther: premium beverage delivery, professional services and private events in San Diego.
 
-## Non-negotiable engineering principles
-- Design system before product interfaces; high-fidelity interactive prototypes before production backend.
-- One identity, scoped multi-role permissions, multi-organization support.
-- Unified cart supports product, service, rental, package and custom quote lines; combined and partial checkout.
-- AI suggests and drafts; deterministic domain services validate; user approves sensitive actions and substitutions.
-- Simulated multi-user cross-app interactions must use shared server-side state, virtual clock, deterministic seeds and event replay.
-- All domain commands must be authorized, idempotent where applicable, validated and auditable.
-- Define states, invariants, concurrency and failure paths; never assume happy path only.
-- Mobile-first customer UX, accessible responsive web portals; no fake 'working' controls.
-- Prototype payments, wallet and age verification are simulated, never real transfers or collection of sensitive identity documents.
+> **Prototype only.** All data, payments, deliveries, AI suggestions and age checks are simulated. See `CLAUDE.md` for the engineering contract and `docs/00_MASTER_INDEX.md` for the full specification.
 
-## Reading order
-1. `CLAUDE.md` and `docs/00_MASTER_INDEX.md`
-2. `docs/01_PRODUCT_VISION.md` → `docs/02_REQUIREMENTS.md`
-3. `docs/03_ARCHITECTURE.md` → `docs/04_DOMAIN_MODEL.md` → `docs/05_STATE_MACHINES.md`
-4. `docs/06_API_CONTRACTS.md` and `contracts/openapi.yaml`
-5. `docs/07_SCREEN_INVENTORY.md`, `docs/08_DESIGN_SYSTEM.md`, `docs/09_USER_FLOWS.md`
-6. `docs/10_SIMULATOR.md`, `docs/11_AI_ARCHITECTURE.md`, `docs/12_SECURITY.md`, `docs/13_TESTING.md`, `docs/14_ROADMAP.md`, `docs/15_ADRS.md`
-7. `PROMPTS/01_CLAUDE_START.md`
+## Quick start
 
-**Deliverable definition:** The first execution should implement only Foundation milestone and a reviewable customer app vertical slice, while keeping all other applications specified.
+```bash
+corepack enable          # uses pnpm 10 from package.json
+pnpm install
+pnpm --filter @bp/customer-web dev   # http://localhost:3000
+```
+
+## Commands
+
+| Command                             | What it does                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `pnpm lint`                         | ESLint across all workspaces                                                 |
+| `pnpm typecheck`                    | TypeScript `--noEmit` across all workspaces                                  |
+| `pnpm test`                         | Vitest unit/component tests                                                  |
+| `pnpm build`                        | Production build of `customer-web`                                           |
+| `pnpm test:e2e`                     | Playwright smoke tests (run `pnpm build` first; installs no browsers itself) |
+| `pnpm format` / `pnpm format:check` | Prettier                                                                     |
+
+## Layout
+
+```
+apps/customer-web        Next.js customer web (M1 home + entry points)
+apps/*                   Other apps: specified, not yet implemented (see each README)
+packages/design-tokens   Semantic tokens, CSS variables, WCAG contrast checks
+packages/i18n            Message catalogs (English seed, Spanish sample) and translator
+packages/ui-web          Accessible React components + styles
+packages/ui-mobile       React Native components (tested via react-native-web)
+docs/ contracts/ PROMPTS/  Engineering handoff V1 (source of truth)
+```
+
+Current milestone status: [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
