@@ -29,6 +29,22 @@ export const CUSTOMER_METHODS = [
   "quoteEventDraft",
   "draftEventFromPrompt",
   "addEventDraftToCart",
+  "listSubstitutions",
+  "decideSubstitution",
+  "listEvents",
+  "getEvent",
+  "listEventRevisions",
+  "proposeEventRevision",
+  "withdrawEventRevision",
+  "rebaseEventRevision",
+  "setEventTask",
+  "listTickets",
+  "getTicket",
+  "openTicket",
+  "replyTicket",
+  "markTicketSolved",
+  "closeTicket",
+  "reopenTicket",
 ] as const satisfies readonly (keyof Omit<CustomerApi, "sim">)[];
 export const CUSTOMER_SIM_METHODS = [
   "advanceOrders",
@@ -67,6 +83,17 @@ export const OPS_METHODS = [
   "reportException",
   "startReturn",
   "confirmReturned",
+  "listSubstitutions",
+  "reportShortage",
+  "listEvents",
+  "listEventRevisions",
+  "decideEventRevision",
+  "advanceEvent",
+  "listTickets",
+  "getTicket",
+  "assignTicket",
+  "replyTicket",
+  "resolveTicket",
   "listAudit",
 ] as const satisfies readonly (keyof Omit<OpsApi, "sim">)[];
 export const OPS_SIM_METHODS = [
@@ -89,6 +116,12 @@ export type RpcFacet = "customer" | "customer.sim" | "ops" | "ops.sim";
 
 /** Queries that never change state, unless a pending fault is consumed by them. */
 export const READ_METHODS: ReadonlySet<string> = new Set([
+  "listSubstitutions",
+  "listEvents",
+  "getEvent",
+  "listEventRevisions",
+  "listTickets",
+  "getTicket",
   "listProviders",
   "listCatalog",
   "getItem",

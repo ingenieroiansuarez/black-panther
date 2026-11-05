@@ -19,6 +19,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: "/events", label: t("nav.events") },
     { href: "/ai", label: t("nav.ai") },
     { href: "/orders", label: t("nav.orders") },
+    { href: "/support", label: t("nav.support") },
   ];
   return (
     <>

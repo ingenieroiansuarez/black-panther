@@ -97,7 +97,14 @@ export type OpsAction =
   | "delivery.work"
   | "driver.availability"
   | "audit.read"
-  | "sim.control";
+  | "sim.control"
+  | "substitution.propose"
+  | "event.read"
+  | "event.approve"
+  | "event.operate"
+  | "ticket.read"
+  | "ticket.work"
+  | "ticket.resolve";
 
 export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
   CUSTOMER: [],
@@ -108,11 +115,21 @@ export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
     "inventory.read",
     "inventory.adjust",
     "delivery.read",
+    "substitution.propose",
   ],
   PROFESSIONAL: ["order.read", "booking.read", "booking.decide", "booking.work"],
   DRIVER: ["delivery.read", "delivery.work", "driver.availability"],
   DISPATCHER: ["order.read", "delivery.read", "delivery.assign", "booking.read", "audit.read"],
-  SUPPORT_AGENT: ["order.read", "delivery.read", "booking.read", "audit.read"],
+  SUPPORT_AGENT: [
+    "order.read",
+    "delivery.read",
+    "booking.read",
+    "audit.read",
+    "event.read",
+    "ticket.read",
+    "ticket.work",
+    "ticket.resolve",
+  ],
   ORG_ADMIN: [
     "order.read",
     "delivery.read",
@@ -121,6 +138,12 @@ export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
     "inventory.read",
     "audit.read",
     "sim.control",
+    "event.read",
+    "event.approve",
+    "event.operate",
+    "ticket.read",
+    "ticket.work",
+    "ticket.resolve",
   ],
 };
 

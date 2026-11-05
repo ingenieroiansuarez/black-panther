@@ -162,7 +162,37 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: "E2E-004",
     title: "Out-of-stock → AI substitute proposal → approval → recalculation",
-    pending: "Substitution proposals are not modelled yet (planned with M5 screen coverage).",
+    run: async (api) => {
+      const { checks, check } = checker();
+      const done = await deliveryOrder(api);
+      const orders = await Promise.all(done.orderIds.map((id) => api.getOrder(id)));
+      const rose = orders.find((o) => o.lines.some((l) => l.itemId === ITEM.sparkling))!;
+      const harbor = api.ops(ACTOR.partnerHarbor);
+      await harbor.acceptOrder(rose.id);
+      const sub = await harbor.reportShortage(rose.id, ITEM.sparkling, "Shelf count was wrong");
+      check("Panther AI proposes the similar same-provider item", sub.proposedItemId, ITEM.cava);
+      check(
+        "nothing changes before the customer answers",
+        (await api.getOrder(rose.id)).lines[0]!.itemId,
+        ITEM.sparkling
+      );
+      check(
+        "order cannot be prepared while waiting",
+        await codeOf(harbor.startPreparing(rose.id)),
+        "SUBSTITUTION_APPROVAL_REQUIRED"
+      );
+      check(
+        "another partner cannot propose on this order",
+        await codeOf(api.ops(ACTOR.partnerGaslamp).reportShortage(rose.id, ITEM.sparkling, "x")),
+        "FORBIDDEN_SCOPE"
+      );
+      await api.decideSubstitution(sub.id, true, sub.version);
+      const after = await api.getOrder(rose.id);
+      check("approved line is swapped", after.lines[0]!.itemId, ITEM.cava);
+      check("total is recalculated", after.total.minorUnits, 2 * 2800);
+      check("order can move on", (await harbor.startPreparing(rose.id)).state, "PREPARING");
+      return checks;
+    },
   },
   {
     id: "E2E-005",
@@ -222,7 +252,64 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: "E2E-007",
     title: "Event revision conflict → approval → audit",
-    pending: "Event workspace revisions are not modelled yet.",
+    run: async (api) => {
+      const { checks, check } = checker();
+      const draft = await api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+      const cart = await api.addEventDraftToCart(draft.id);
+      const cs = await api.createCheckout(
+        { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+        "scn-007-cs"
+      );
+      await api.confirmCheckout(cs.id, confirm(), "scn-007-confirm");
+      const [event] = await api.listEvents();
+      check("checkout opens the event workspace", event?.version, 1);
+      const admin = api.ops(ACTOR.orgAdmin);
+      await admin.advanceEvent(event!.id, "PREPARING");
+      await admin.advanceEvent(event!.id, "LIVE");
+      const d = event!.details;
+      const r1 = await api.proposeEventRevision(event!.id, {
+        baseVersion: 1,
+        details: { ...d, guestCount: d.guestCount + 10 },
+        note: "Ten more guests",
+      });
+      const r2 = await api.proposeEventRevision(event!.id, {
+        baseVersion: 1,
+        details: { ...d, durationHours: d.durationHours + 1 },
+        note: "One more hour",
+      });
+      check(
+        "first approval applies on the LIVE event",
+        (await admin.decideEventRevision(r1.id, true, "")).state,
+        "APPLIED"
+      );
+      check(
+        "second on the old base conflicts",
+        (await admin.decideEventRevision(r2.id, true, "")).state,
+        "CONFLICT"
+      );
+      check(
+        "support cannot approve revisions",
+        await codeOf(api.ops(ACTOR.support).decideEventRevision(r2.id, true, "")),
+        "FORBIDDEN_SCOPE"
+      );
+      const rebased = await api.rebaseEventRevision(r2.id);
+      await admin.decideEventRevision(rebased.id, true, "Fine by venue");
+      const final = await api.getEvent(event!.id);
+      check(
+        "both changes survive the rebase",
+        [final.details.guestCount, final.details.durationHours, final.version],
+        [d.guestCount + 10, d.durationHours + 1, 3]
+      );
+      const journal = (await admin.listAudit(500)).map((e) => e.eventType);
+      check(
+        "audit trail has proposal, conflict and application",
+        ["event.revision.proposed", "event.revision.conflict", "event.revision.applied"].every((t) =>
+          journal.includes(t)
+        ),
+        true
+      );
+      return checks;
+    },
   },
   {
     id: "E2E-008",
@@ -266,7 +353,61 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: "E2E-009",
     title: "AI support → human ticket → authorized resolution",
-    pending: "Support tickets and messaging are not modelled yet.",
+    run: async (api) => {
+      const { checks, check } = checker();
+      const done = await deliveryOrder(api);
+      const order = await api.getOrder(done.orderIds[0]!);
+      const t = await api.openTicket({
+        orderId: order.id,
+        message: "One bottle is missing from my delivery",
+      });
+      check(
+        "Panther AI triages and hands off",
+        [t.state, t.category, t.ai.requiresHuman],
+        ["TRIAGED", "MISSING_ITEM", true]
+      );
+      const support = api.ops(ACTOR.support);
+      check(
+        "partners cannot read support tickets",
+        await codeOf(api.ops(ACTOR.partnerHarbor).listTickets()),
+        "FORBIDDEN_SCOPE"
+      );
+      check(
+        "an unassigned agent cannot resolve",
+        await codeOf(support.resolveTicket(t.id, { action: "CREDIT", amountMinor: 100, note: "x" })),
+        "FORBIDDEN_SCOPE"
+      );
+      await support.assignTicket(t.id);
+      await support.replyTicket(t.id, "Sorry about that. Which item is missing?", true);
+      check(
+        "customer reply returns it to the agent",
+        (await api.replyTicket(t.id, "The rosé")).state,
+        "ASSIGNED"
+      );
+      check(
+        "credit above the order total is refused",
+        await codeOf(
+          support.resolveTicket(t.id, {
+            action: "CREDIT",
+            amountMinor: order.total.minorUnits + 1,
+            note: "x",
+          })
+        ),
+        "FORBIDDEN_SCOPE"
+      );
+      const resolved = await support.resolveTicket(t.id, {
+        action: "CREDIT",
+        amountMinor: 3200,
+        note: "One bottle",
+      });
+      check(
+        "authorized simulated credit resolves the ticket",
+        [resolved.state, resolved.resolution?.amount?.minorUnits],
+        ["RESOLVED", 3200]
+      );
+      check("customer closes it", (await api.closeTicket(t.id)).state, "CLOSED");
+      return checks;
+    },
   },
   {
     id: "E2E-010",

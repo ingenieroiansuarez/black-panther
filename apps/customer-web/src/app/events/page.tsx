@@ -1,6 +1,6 @@
 "use client";
 
-import { ProductCard } from "@bp/ui-web";
+import { ProductCard, StatusBadge } from "@bp/ui-web";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/app-state";
@@ -8,7 +8,8 @@ import { ErrorState, GridSkeleton, usePriceLabel, useProviders } from "@/lib/cat
 import { useAsync } from "@/lib/use-async";
 
 export default function EventsPage() {
-  const { api, t, errorText } = useApp();
+  const { api, t, errorText, dateTime, live } = useApp();
+  const mine = useAsync(() => api.listEvents(), [api, live]);
   const router = useRouter();
   const priceLabel = usePriceLabel();
   const providerName = useProviders();
@@ -17,6 +18,28 @@ export default function EventsPage() {
     <>
       <h1>{t("events.title")}</h1>
       <p className="lede">{t("events.body")}</p>
+      {mine.error ? (
+        <ErrorState message={errorText(mine.error)} onRetry={mine.reload} />
+      ) : mine.data?.length ? (
+        <section aria-labelledby="your-events">
+          <h2 id="your-events">{t("event.yours")}</h2>
+          <ul className="card-list" data-testid="my-events">
+            {mine.data.map((e) => (
+              <li key={e.id}>
+                <Link href={`/events/${e.id}`} className="card-link" data-testid="my-event">
+                  <span className="card-link__head">
+                    <strong>{e.details.title}</strong>
+                    <StatusBadge tone="info" label={t(`eventState.${e.state}`)} />
+                  </span>
+                  <span className="muted">
+                    {dateTime(e.details.dateTime)} · {t("event.version", { version: e.version })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <p className="row-links">
         <Link href="/events/new" data-testid="event-scratch">
           {t("events.startScratch")}

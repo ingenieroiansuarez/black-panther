@@ -12,8 +12,15 @@ import type {
   ConfirmCheckout,
   CreateCheckoutSession,
   ErrorCode,
+  EventDetails,
   EventDraft,
+  EventRecord,
+  EventRevision,
+  EventState,
   ItemKind,
+  ResolutionAction,
+  Substitution,
+  SupportTicket,
   NewAddress,
   Order,
   Provider,
@@ -87,6 +94,36 @@ export interface CustomerApi {
   /** Adds the quoted draft items to the cart. Requires the draft to be confirmable. */
   addEventDraftToCart(id: string): Promise<Cart>;
 
+  /* ---------- M5: substitutions, event workspace, support ---------- */
+
+  /** Substitutions on the customer's orders, newest first. */
+  listSubstitutions(): Promise<Substitution[]>;
+  /** Approve (revalidates stock and price, then swaps the line) or remove the item. Never silent. */
+  decideSubstitution(id: string, approve: boolean, expectedVersion?: number): Promise<Substitution>;
+
+  listEvents(): Promise<EventRecord[]>;
+  getEvent(id: string): Promise<EventRecord>;
+  listEventRevisions(eventId: string): Promise<EventRevision[]>;
+  /** Proposes replacement details against the version the organizer last saw (invariant 4). */
+  proposeEventRevision(
+    eventId: string,
+    input: { baseVersion: number; details: EventDetails; note: string }
+  ): Promise<EventRevision>;
+  withdrawEventRevision(id: string): Promise<EventRevision>;
+  /** Re-proposes a CONFLICT revision on the current version, keeping only the fields it changed. */
+  rebaseEventRevision(id: string): Promise<EventRevision>;
+  setEventTask(eventId: string, taskId: string, done: boolean): Promise<EventRecord>;
+
+  listTickets(): Promise<SupportTicket[]>;
+  getTicket(id: string): Promise<SupportTicket>;
+  /** Panther AI triages the message; it can share status but never moves money or goods. */
+  openTicket(input: { orderId: string | null; message: string }): Promise<SupportTicket>;
+  replyTicket(id: string, message: string): Promise<SupportTicket>;
+  /** The AI answer solved it. */
+  markTicketSolved(id: string): Promise<SupportTicket>;
+  closeTicket(id: string): Promise<SupportTicket>;
+  reopenTicket(id: string, message: string): Promise<SupportTicket>;
+
   sim: {
     /** Advances every open order one step along its lifecycle (virtual provider/driver actions). */
     advanceOrders(): Promise<Order[]>;
@@ -152,6 +189,41 @@ export interface OpsApi {
   reportException(id: string, reason: string, expectedVersion?: number): Promise<Delivery>;
   startReturn(id: string, expectedVersion?: number): Promise<Delivery>;
   confirmReturned(id: string, expectedVersion?: number): Promise<Delivery>;
+
+  /* ---------- M5 ---------- */
+
+  /** Substitutions on this actor's organization's orders (all for platform roles). */
+  listSubstitutions(): Promise<Substitution[]>;
+  /** Partner reports a line it cannot fill; Panther AI proposes an alternative for the customer. */
+  reportShortage(
+    orderId: string,
+    itemId: string,
+    reason: string,
+    expectedVersion?: number
+  ): Promise<Substitution>;
+
+  listEvents(): Promise<EventRecord[]>;
+  /** Revisions across events, newest first. */
+  listEventRevisions(): Promise<EventRevision[]>;
+  /** Approval applies atomically if the base version is still current; otherwise CONFLICT. */
+  decideEventRevision(id: string, approve: boolean, note: string): Promise<EventRevision>;
+  advanceEvent(id: string, to: EventState): Promise<EventRecord>;
+
+  listTickets(): Promise<SupportTicket[]>;
+  getTicket(id: string): Promise<SupportTicket>;
+  assignTicket(id: string, expectedVersion?: number): Promise<SupportTicket>;
+  replyTicket(
+    id: string,
+    message: string,
+    waitForCustomer: boolean,
+    expectedVersion?: number
+  ): Promise<SupportTicket>;
+  /** CREDIT is simulated and capped at the order total; only roles with ticket.resolve may issue it. */
+  resolveTicket(
+    id: string,
+    resolution: { action: ResolutionAction; amountMinor?: number; note: string },
+    expectedVersion?: number
+  ): Promise<SupportTicket>;
 
   /** Ordered event journal (newest first), visible to dispatch, support and admins. */
   listAudit(limit?: number): Promise<AuditEvent[]>;

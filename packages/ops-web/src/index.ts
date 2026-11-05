@@ -13,3 +13,5 @@ export * from "./views/inventory";
 export * from "./views/bookings";
 export * from "./views/dispatch";
 export * from "./views/control";
+export * from "./views/events";
+export * from "./views/support";

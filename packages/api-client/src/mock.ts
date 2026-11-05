@@ -8,9 +8,15 @@ import {
   CheckoutSession,
   ConfirmCheckout,
   CreateCheckoutSession,
+  EventDetails,
   EventDraft,
+  EventRecord,
+  EventRevision,
   Delivery,
   InventoryPosition,
+  Substitution,
+  SupportTicket,
+  TicketMessage,
   NewAddress,
   Order,
   type ItemKind,
@@ -44,6 +50,19 @@ import {
   findBookingConflict,
   can,
   type OpsAction,
+  multiply,
+  sum,
+  SUBSTITUTION_TTL_MINUTES,
+  assertSubstitutionTransition,
+  suggestSubstitute,
+  EVENT_TASK_KEYS,
+  acceptsRevisions,
+  assertEventTransition,
+  assertRevisionTransition,
+  revisionImpact,
+  assertTicketTransition,
+  triageSupportMessage,
+  assertCreditWithinOrder,
 } from "@bp/domain";
 import type { z } from "zod";
 import {
@@ -55,6 +74,7 @@ import {
   PACKAGE_TEMPLATES,
   PROVIDERS,
   SEED_ADDRESSES,
+  SIMILAR_ITEMS,
 } from "./seed";
 import {
   ApiError,
@@ -84,7 +104,7 @@ export interface MockApiOptions {
 }
 
 interface State {
-  v: 4;
+  v: 5;
   counter: number;
   stock: Record<string, number | null>;
   cart: Cart;
@@ -102,7 +122,25 @@ interface State {
   driversOnline: Record<string, boolean>;
   audit: AuditEvent[];
   clockOffsetMinutes: number;
+  /* M5 */
+  substitutions: Record<string, Substitution>;
+  events: Record<string, EventRecord>;
+  revisions: Record<string, EventRevision>;
+  /** Details each revision was proposed against, for field-level rebase. */
+  revisionBases: Record<string, EventDetails>;
+  /** Cart line id -> event draft it came from, so checkout can open the event workspace. */
+  draftLines: Record<string, string>;
+  tickets: Record<string, SupportTicket>;
 }
+
+const M5_EMPTY = () => ({
+  substitutions: {},
+  events: {},
+  revisions: {},
+  revisionBases: {},
+  draftLines: {},
+  tickets: {},
+});
 
 function uuidFrom(seed: number, n: number): string {
   const hex = (seed * 1_000_003 + n).toString(16).padStart(12, "0").slice(-12);
@@ -111,7 +149,7 @@ function uuidFrom(seed: number, n: number): string {
 
 function initialState(seed: number): State {
   return {
-    v: 4,
+    v: 5,
     counter: 0,
     stock: Object.fromEntries(CATALOG.map((c) => [c.id, c.available])),
     cart: { id: uuidFrom(seed, 0), version: 0, lines: [] },
@@ -127,6 +165,7 @@ function initialState(seed: number): State {
     driversOnline: { [ACTOR.driverA]: true, [ACTOR.driverB]: false },
     audit: [],
     clockOffsetMinutes: 0,
+    ...M5_EMPTY(),
   };
 }
 
@@ -148,8 +187,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     try {
       const raw = opts.storage?.load();
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as State;
-      return parsed?.v === 4 ? parsed : null;
+      const parsed = JSON.parse(raw) as
+        State | (Omit<State, "v" | keyof ReturnType<typeof M5_EMPTY>> & { v: 4 });
+      // v4 worlds (M2-M4) gain empty M5 collections, so saved demo and simulator state keeps loading.
+      if (parsed?.v === 4) return { ...parsed, v: 5, ...M5_EMPTY() };
+      return parsed?.v === 5 ? parsed : null;
     } catch {
       return null;
     }
@@ -315,6 +357,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       const o = s.orders[id]!;
       s.orders[id] = transitionOrder(o, to, who, iso());
       record(actor, "ORDER", id, s.orders[id]!.version, `order.${to.toLowerCase()}`);
+      // An order that ends (rejected or cancelled) has nothing left to substitute.
+      if (to === "REJECTED" || to === "CANCELLED") {
+        const pending = pendingSubFor(id);
+        if (pending) setSub(actor, pending, "EXPIRED", { decidedAt: iso() });
+      }
     }
     return s.orders[id]!;
   }
@@ -359,6 +406,216 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     else if (b.state === "CHECKED_IN") setBooking(SYSTEM_ACTOR, b, "IN_PROGRESS");
     else if (b.state === "IN_PROGRESS") setBooking(SYSTEM_ACTOR, b, "COMPLETED");
   }
+
+  /* ---------- M5 helpers: substitutions, events, tickets ---------- */
+
+  const orderTotal = (lines: Order["lines"]) => sum(lines.map((l) => multiply(l.unitPrice, l.quantity)));
+  const pendingSubFor = (orderId: string) =>
+    Object.values(s.substitutions).find((x) => x.orderId === orderId && x.state === "AWAITING_APPROVAL");
+
+  function setSub(a: Actor, x: Substitution, to: Substitution["state"], extra: Partial<Substitution> = {}) {
+    assertSubstitutionTransition(x.state, to);
+    const next = Substitution.parse({ ...x, ...extra, state: to, version: x.version + 1 });
+    s.substitutions[x.id] = next;
+    record(a, "SUBSTITUTION", x.id, next.version, `substitution.${to.toLowerCase()}`, { orderId: x.orderId });
+    return next;
+  }
+
+  /** Removes a line the customer did not accept; an order left empty is cancelled with a simulated refund. */
+  function removeOrderLine(a: Actor, x: Substitution) {
+    const o = s.orders[x.orderId]!;
+    // Defensive: an order that already ended is never modified (its proposal is retired with it).
+    if (["REJECTED", "CANCELLED", "FULFILLED", "FULFILLMENT_FAILED"].includes(o.state)) return;
+    const refund = multiply(x.originalUnitPrice, x.quantity);
+    const lines = o.lines.filter((l) => l.itemId !== x.originalItemId);
+    if (!lines.length) {
+      moveOrder(
+        o.id,
+        o.state === "CANCEL_REQUESTED" ? ["CANCELLED"] : ["CANCEL_REQUESTED", "CANCELLED"],
+        "SYSTEM",
+        a
+      );
+    } else {
+      s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
+      record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.line_removed", { itemId: x.originalItemId });
+    }
+    record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.refund_simulated", {
+      minorUnits: refund.minorUnits,
+      currency: refund.currency,
+    });
+  }
+
+  /** Proposals past their deadline expire and the item comes off the order (never silently swapped). */
+  function expireSubstitutions(a: Actor = SYSTEM_ACTOR) {
+    for (const x of Object.values(s.substitutions)) {
+      if (x.state === "AWAITING_APPROVAL" && Date.parse(x.expiresAt) <= now().getTime()) {
+        setSub(a, x, "EXPIRED", { decidedAt: iso() });
+        removeOrderLine(a, x);
+      }
+    }
+  }
+
+  const newestFirstAt = (x: { createdAt: string; id: string }, y: { createdAt: string; id: string }) =>
+    x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : x.id < y.id ? 1 : -1;
+
+  /** Opens an event workspace for each event draft whose lines were just committed (FLOW-002). */
+  function openEventsFor(committedLineIds: readonly string[], orderByLine: ReadonlyMap<string, string>) {
+    const drafts = new Map<string, Set<string>>();
+    for (const lineId of committedLineIds) {
+      const draftId = s.draftLines[lineId];
+      if (!draftId) continue;
+      if (!drafts.has(draftId)) drafts.set(draftId, new Set());
+      const orderId = orderByLine.get(lineId);
+      if (orderId) drafts.get(draftId)!.add(orderId);
+      delete s.draftLines[lineId];
+    }
+    for (const [draftId, orderIds] of drafts) {
+      const d = s.drafts[draftId];
+      const existing = Object.values(s.events).find((e) => e.draftId === draftId);
+      if (existing) {
+        // A later partial checkout of the same draft: link its orders (details and version unchanged).
+        const added = [...orderIds].filter((x) => !existing.orderIds.includes(x));
+        if (added.length) {
+          s.events[existing.id] = EventRecord.parse({
+            ...existing,
+            orderIds: [...existing.orderIds, ...added].sort(),
+            updatedAt: iso(),
+          });
+          record(CUSTOMER, "EVENT", existing.id, existing.version, "event.orders_linked", {
+            orderIds: added,
+          });
+        }
+        continue;
+      }
+      if (!d) continue;
+      if (!d.dateTime || !d.guestCount || !d.venue || !d.title) continue;
+      const details = EventDetails.parse({
+        title: d.title,
+        dateTime: d.dateTime,
+        durationHours: d.durationHours,
+        guestCount: d.guestCount,
+        venue: d.venue,
+        items: d.items,
+      });
+      const e: EventRecord = EventRecord.parse({
+        id: newId(),
+        ownerId: CUSTOMER.id,
+        draftId,
+        orderIds: [...orderIds].sort(),
+        state: "CONFIRMED",
+        version: 1,
+        details,
+        quoteTotal: quoteEvent(details.items, item).total,
+        tasks: EVENT_TASK_KEYS.map((key) => ({ id: newId(), key, done: false })),
+        createdAt: iso(),
+        updatedAt: iso(),
+      });
+      s.events[e.id] = e;
+      record(CUSTOMER, "EVENT", e.id, 1, "event.confirmed", { draftId, orderIds: e.orderIds });
+    }
+  }
+
+  const ownEvent = (id: string) => {
+    const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+    if (e.ownerId !== CUSTOMER.id) fail("FORBIDDEN_SCOPE", "Only the organizer can change this event");
+    return e;
+  };
+
+  function setRevision(
+    a: Actor,
+    r: EventRevision,
+    to: EventRevision["state"],
+    extra: Partial<EventRevision> = {}
+  ) {
+    assertRevisionTransition(r.state, to);
+    const next = EventRevision.parse({ ...r, ...extra, state: to });
+    s.revisions[r.id] = next;
+    record(a, "EVENT_REVISION", r.id, s.events[r.eventId]!.version, `event.revision.${to.toLowerCase()}`, {
+      eventId: r.eventId,
+    });
+    return next;
+  }
+
+  /** Validates proposed details and opens a revision in review with its impact analysis. */
+  function proposeRevision(
+    e: EventRecord,
+    baseVersion: number,
+    input: EventDetails,
+    note: string,
+    rebasedFrom?: string
+  ) {
+    if (!acceptsRevisions(e.state))
+      fail("INVALID_TRANSITION", `A ${e.state} event cannot be revised`, { allowedActions: [] });
+    assertVersion(e.version, baseVersion);
+    const parsed = EventDetails.safeParse(input);
+    if (!parsed.success)
+      fail("VALIDATION_FAILED", "Invalid event details", {
+        issues: parsed.error.issues.map((i) => i.path.join(".")),
+      });
+    const details = parsed.data!;
+    // Only rescheduling must point to the future; a live event keeps its (past) start time.
+    if (details.dateTime !== e.details.dateTime && Date.parse(details.dateTime) <= now().getTime())
+      fail("VALIDATION_FAILED", "Event time must be in the future");
+    if (JSON.stringify(details) === JSON.stringify(e.details)) fail("VALIDATION_FAILED", "Nothing changed");
+    const r: EventRevision = EventRevision.parse({
+      id: newId(),
+      eventId: e.id,
+      baseVersion,
+      state: "PROPOSED",
+      proposedBy: CUSTOMER.id,
+      details,
+      impact: revisionImpact(e.details, details, item),
+      note: note.trim().slice(0, 280),
+      ...(rebasedFrom ? { rebasedFrom } : {}),
+      createdAt: iso(),
+    });
+    s.revisions[r.id] = r;
+    s.revisionBases[r.id] = structuredClone(e.details);
+    record(CUSTOMER, "EVENT_REVISION", r.id, e.version, "event.revision.proposed", { eventId: e.id });
+    return setRevision(CUSTOMER, r, "REVIEWING");
+  }
+
+  const tmsg = (
+    author: TicketMessage["author"],
+    authorId: string | null,
+    body: string,
+    keyed = false,
+    params?: Record<string, string>
+  ): TicketMessage => ({
+    id: newId(),
+    author,
+    authorId,
+    body,
+    keyed,
+    ...(params ? { params } : {}),
+    at: iso(),
+  });
+
+  function setTicket(
+    a: Actor,
+    t: SupportTicket,
+    to: SupportTicket["state"] | null,
+    extra: Partial<SupportTicket> = {},
+    eventType?: string
+  ) {
+    if (to && to !== t.state) assertTicketTransition(t.state, to);
+    const next = SupportTicket.parse({
+      ...t,
+      ...extra,
+      state: to ?? t.state,
+      version: t.version + 1,
+      updatedAt: iso(),
+    });
+    s.tickets[t.id] = next;
+    record(a, "TICKET", t.id, next.version, eventType ?? `ticket.${(to ?? t.state).toLowerCase()}`);
+    return next;
+  }
+
+  const cleanMessage = (m: string) => {
+    const v = m.trim();
+    if (!v) fail("VALIDATION_FAILED", "Write a message first");
+    return v.slice(0, 1000);
+  };
 
   const api: CustomerApi = {
     listProviders: () => call(null, () => structuredClone(PROVIDERS)),
@@ -482,6 +739,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         }
         const at = iso();
         const orderIds: string[] = [];
+        const orderByLine = new Map<string, string>();
         for (const g of cs.groups) {
           const lines = s.cart.lines.filter((l) => g.lineIds.includes(l.id));
           for (const l of lines) {
@@ -509,9 +767,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           };
           s.orders[order.id] = Order.parse(order);
           orderIds.push(order.id);
+          for (const l of lines) orderByLine.set(l.id, order.id);
           onOrderCreated(s.orders[order.id]!);
         }
         s.cart = removeCommitted(s.cart, cs.selectedLineIds);
+        openEventsFor(cs.selectedLineIds, orderByLine);
         cs = {
           ...cs,
           state: cs.mode === "PARTIAL" && s.cart.lines.length > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED",
@@ -640,8 +900,204 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         for (const it of d.items) {
           const c = item(it.referenceId) ?? fail("VALIDATION_FAILED", "Unknown item in draft");
           s.cart = addLine(s.cart, c, it.quantity, newId);
+          const line = s.cart.lines.find((l) => l.itemId === it.referenceId);
+          if (line) s.draftLines[line.id] = d.id;
         }
         return s.cart;
+      }),
+
+    listSubstitutions: () =>
+      call(Substitution.array(), () => Object.values(s.substitutions).sort(newestFirstAt)),
+    decideSubstitution: (id, approve, v) =>
+      call(Substitution, () => {
+        const x = s.substitutions[id] ?? fail("RESOURCE_NOT_FOUND", "Substitution not found");
+        assertVersion(x.version, v);
+        if (x.state === "AWAITING_APPROVAL" && Date.parse(x.expiresAt) <= now().getTime()) {
+          expireSubstitutions(CUSTOMER);
+          return s.substitutions[id]!;
+        }
+        if (x.state !== "AWAITING_APPROVAL")
+          fail("INVALID_TRANSITION", `This proposal is already ${x.state}`, { allowedActions: [] });
+        if (!approve) {
+          const next = setSub(CUSTOMER, x, "REJECTED", { decidedAt: iso() });
+          removeOrderLine(CUSTOMER, x);
+          return next;
+        }
+        if (!x.proposedItemId)
+          fail("VALIDATION_FAILED", "There is no alternative to approve; remove the item");
+        // Approval revalidates price and stock, then applies only if both still hold (docs/05).
+        const alt = item(x.proposedItemId!) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+        if (alt.price.minorUnits !== x.proposedUnitPrice!.minorUnits)
+          fail("AVAILABILITY_CHANGED", "The alternative's price changed", { itemId: alt.id });
+        if (alt.available !== null && alt.available < x.quantity)
+          fail("AVAILABILITY_CHANGED", "The alternative is no longer in stock", { itemId: alt.id });
+        if (alt.available !== null) setStock(alt.id, alt.available - x.quantity);
+        const o = s.orders[x.orderId]!;
+        // One line per item: if the order already has the replacement, add to that line.
+        const existing = o.lines.find((l) => l.itemId === alt.id);
+        const lines = existing
+          ? o.lines
+              .filter((l) => l.itemId !== x.originalItemId)
+              .map((l) => (l.itemId === alt.id ? { ...l, quantity: l.quantity + x.quantity } : l))
+          : o.lines.map((l) =>
+              l.itemId === x.originalItemId
+                ? { ...l, itemId: alt.id, title: alt.title, unitPrice: alt.price }
+                : l
+            );
+        s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
+        record(CUSTOMER, "ORDER", o.id, s.orders[o.id]!.version, "order.line_substituted", {
+          from: x.originalItemId,
+          to: alt.id,
+        });
+        return setSub(CUSTOMER, x, "APPROVED", { decidedAt: iso() });
+      }),
+
+    listEvents: () =>
+      call(EventRecord.array(), () =>
+        Object.values(s.events)
+          .filter((e) => e.ownerId === CUSTOMER.id)
+          .sort(newestFirstAt)
+      ),
+    getEvent: (id) =>
+      call(EventRecord, () => {
+        const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+        if (e.ownerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Event not found");
+        return e;
+      }),
+    listEventRevisions: (eventId) =>
+      call(EventRevision.array(), () => {
+        const e = s.events[eventId] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+        if (e.ownerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Event not found");
+        return Object.values(s.revisions)
+          .filter((r) => r.eventId === eventId)
+          .sort(newestFirstAt);
+      }),
+    proposeEventRevision: (eventId, input) =>
+      call(EventRevision, () =>
+        proposeRevision(ownEvent(eventId), input.baseVersion, input.details, input.note)
+      ),
+    withdrawEventRevision: (id) =>
+      call(EventRevision, () => {
+        const r = s.revisions[id] ?? fail("RESOURCE_NOT_FOUND", "Revision not found");
+        ownEvent(r.eventId);
+        return setRevision(CUSTOMER, r, "WITHDRAWN");
+      }),
+    rebaseEventRevision: (id) =>
+      call(EventRevision, () => {
+        const r = s.revisions[id] ?? fail("RESOURCE_NOT_FOUND", "Revision not found");
+        const e = ownEvent(r.eventId);
+        if (r.state !== "CONFLICT") fail("INVALID_TRANSITION", "Only a conflicted revision can be rebased");
+        if (Object.values(s.revisions).some((x) => x.rebasedFrom === id))
+          fail("VALIDATION_FAILED", "This revision was already rebased");
+        // Field-level three-way merge: keep only what this revision changed from its own base.
+        const base = s.revisionBases[id] ?? e.details;
+        const merged = { ...e.details };
+        for (const k of Object.keys(merged) as (keyof EventDetails)[])
+          if (JSON.stringify(r.details[k]) !== JSON.stringify(base[k]))
+            (merged as Record<string, unknown>)[k] = structuredClone(r.details[k]);
+        return proposeRevision(e, e.version, merged, r.note, id);
+      }),
+    setEventTask: (eventId, taskId, done) =>
+      call(EventRecord, () => {
+        const e = ownEvent(eventId);
+        if (!e.tasks.some((t) => t.id === taskId)) fail("RESOURCE_NOT_FOUND", "Task not found");
+        // Checklist ticks do not change the event version, so they never conflict with revisions.
+        const tasks = e.tasks.map((t) => {
+          if (t.id !== taskId) return t;
+          const rest = { id: t.id, key: t.key };
+          return done ? { ...rest, done: true, doneAt: iso() } : { ...rest, done: false };
+        });
+        s.events[eventId] = EventRecord.parse({ ...e, tasks, updatedAt: iso() });
+        record(CUSTOMER, "EVENT", eventId, e.version, done ? "event.task_done" : "event.task_reopened", {
+          taskId,
+        });
+        return s.events[eventId]!;
+      }),
+
+    listTickets: () =>
+      call(SupportTicket.array(), () =>
+        Object.values(s.tickets)
+          .filter((t) => t.customerId === CUSTOMER.id)
+          .sort(newestFirstAt)
+      ),
+    getTicket: (id) =>
+      call(SupportTicket, () => {
+        const t = s.tickets[id];
+        if (!t || t.customerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Ticket not found");
+        return t!;
+      }),
+    openTicket: (input) =>
+      call(SupportTicket, () => {
+        const body = cleanMessage(input.message);
+        const order = input.orderId
+          ? (s.orders[input.orderId] ?? fail("RESOURCE_NOT_FOUND", "Order not found"))
+          : null;
+        const ai = triageSupportMessage(body);
+        const t = SupportTicket.parse({
+          id: newId(),
+          customerId: CUSTOMER.id,
+          orderId: order?.id ?? null,
+          category: ai.category,
+          state: "OPEN",
+          version: 1,
+          assigneeId: null,
+          ai,
+          messages: [tmsg("CUSTOMER", CUSTOMER.id, body)],
+          resolution: null,
+          createdAt: iso(),
+          updatedAt: iso(),
+        });
+        s.tickets[t.id] = t;
+        record(CUSTOMER, "TICKET", t.id, 1, "ticket.opened", { orderId: t.orderId, category: ai.category });
+        const reply =
+          ai.suggestion === "SHARE_STATUS"
+            ? order
+              ? tmsg("AI", null, "support.ai.status", true, { state: order.state })
+              : tmsg("AI", null, "support.ai.statusNoOrder", true)
+            : tmsg("AI", null, "support.ai.handoff", true, { category: ai.category });
+        return setTicket(SYSTEM_ACTOR, t, "TRIAGED", { messages: [...t.messages, reply] });
+      }),
+    replyTicket: (id, message) =>
+      call(SupportTicket, () => {
+        const t = s.tickets[id];
+        if (!t || t.customerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Ticket not found");
+        if (["RESOLVED", "CLOSED"].includes(t!.state))
+          fail("INVALID_TRANSITION", "Reopen the request to add a message", { allowedActions: ["REOPEN"] });
+        const messages = [...t!.messages, tmsg("CUSTOMER", CUSTOMER.id, cleanMessage(message))];
+        return setTicket(
+          CUSTOMER,
+          t!,
+          t!.state === "WAITING_CUSTOMER" ? "ASSIGNED" : null,
+          { messages },
+          "ticket.customer_replied"
+        );
+      }),
+    markTicketSolved: (id) =>
+      call(SupportTicket, () => {
+        const t = s.tickets[id];
+        if (!t || t.customerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Ticket not found");
+        return setTicket(CUSTOMER, t!, "RESOLVED", {
+          resolution: {
+            action: "NO_ACTION",
+            amount: null,
+            note: "Solved by Panther AI",
+            byActorId: CUSTOMER.id,
+            at: iso(),
+          },
+        });
+      }),
+    closeTicket: (id) =>
+      call(SupportTicket, () => {
+        const t = s.tickets[id];
+        if (!t || t.customerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Ticket not found");
+        return setTicket(CUSTOMER, t!, "CLOSED");
+      }),
+    reopenTicket: (id, message) =>
+      call(SupportTicket, () => {
+        const t = s.tickets[id];
+        if (!t || t.customerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Ticket not found");
+        const messages = [...t!.messages, tmsg("CUSTOMER", CUSTOMER.id, cleanMessage(message))];
+        return setTicket(CUSTOMER, t!, "REOPENED", { messages, assigneeId: null });
       }),
 
     sim: {
@@ -650,8 +1106,9 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           const at = iso();
           for (const o of Object.values(s.orders)) {
             if (isTerminal(o.state)) continue;
-            // Deliveries are worked in the operations apps (M3), never by this shortcut.
-            if (deliveryOf(o.id)) continue;
+            // Deliveries are worked in the operations apps (M3), never by this shortcut, and an
+            // order waiting on a substitution decision waits for the customer.
+            if (deliveryOf(o.id) || pendingSubFor(o.id)) continue;
             const bs = bookingsOf(o.id);
             if (bs.length && o.state !== "CANCEL_REQUESTED") {
               // Until the apps share state (M4), the customer apps' simulator plays the professional.
@@ -726,6 +1183,25 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       }
       assertVersion(d.version, expected);
       return d;
+    };
+    /** An order cannot move on while the customer still has to answer a substitution (REQ-SUB-01). */
+    const blockOnSubstitution = (a: Actor, orderId: string) => {
+      expireSubstitutions(a);
+      if (pendingSubFor(orderId))
+        fail("SUBSTITUTION_APPROVAL_REQUIRED", "Waiting for the customer to answer a substitution", {
+          substitutionId: pendingSubFor(orderId)!.id,
+        });
+    };
+    const ticketFor = (a: Actor, id: string, action: OpsAction, expected?: number) => {
+      guard(a, action);
+      const t = s.tickets[id] ?? fail("RESOURCE_NOT_FOUND", "Ticket not found");
+      assertVersion(t.version, expected);
+      return t;
+    };
+    /** Only the assigned agent works a ticket; an Org Admin may step in. */
+    const assignedTo = (a: Actor, t: SupportTicket) => {
+      if (t.assigneeId !== a.id && a.role !== "ORG_ADMIN")
+        fail("FORBIDDEN_SCOPE", "Assign the ticket to yourself first");
     };
     const pendingOffer = (d: Delivery) => {
       const last = d.assignments[d.assignments.length - 1];
@@ -807,11 +1283,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       startPreparing: (id, v) =>
         cmd(Order, (a) => {
           orderFor(a, id, "order.prepare", v);
+          blockOnSubstitution(a, id);
           return moveOrder(id, ["PREPARING"], "PROVIDER", a);
         }),
       markReady: (id, v) =>
         cmd(Order, (a) => {
           const o = orderFor(a, id, "order.prepare", v);
+          blockOnSubstitution(a, id);
           moveOrder(id, ["READY"], "PROVIDER", a);
           if (needsDelivery(o)) {
             const d: Delivery = {
@@ -1076,6 +1554,184 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           return next;
         }),
 
+      listSubstitutions: () =>
+        cmd(Substitution.array(), (a) => {
+          guard(a, "order.read");
+          const all = Object.values(s.substitutions).sort(newestFirstAt);
+          return a.organizationId && a.role !== "DRIVER"
+            ? all.filter((x) => x.providerId === a.organizationId)
+            : all;
+        }),
+      reportShortage: (orderId, itemId, reason, v) =>
+        cmd(Substitution, (a) => {
+          const o = orderFor(a, orderId, "substitution.propose", v);
+          if (!["CREATED", "ACCEPTED", "PREPARING"].includes(o.state))
+            fail("INVALID_TRANSITION", `A ${o.state} order cannot change its items`, { allowedActions: [] });
+          const line =
+            o.lines.find((l) => l.itemId === itemId) ??
+            fail("RESOURCE_NOT_FOUND", "Item is not on this order");
+          if (line.kind !== "PRODUCT" && line.kind !== "RENTAL")
+            fail("VALIDATION_FAILED", "Only stocked items can be substituted");
+          if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
+          if (pendingSubFor(orderId))
+            fail("VALIDATION_FAILED", "This order already has a substitution waiting");
+          // The shelf is empty: the item's stock drops to zero so nobody else is sold it.
+          setStock(itemId, 0);
+          const original = item(itemId)!;
+          const pick = suggestSubstitute(
+            original,
+            line.quantity,
+            CATALOG.map((x) => item(x.id)!),
+            SIMILAR_ITEMS
+          );
+          const x: Substitution = Substitution.parse({
+            id: newId(),
+            orderId,
+            providerId: o.providerId,
+            originalItemId: itemId,
+            originalTitle: line.title,
+            originalUnitPrice: line.unitPrice,
+            quantity: line.quantity,
+            proposedItemId: pick.item?.id ?? null,
+            proposedTitle: pick.item?.title ?? null,
+            proposedUnitPrice: pick.item?.price ?? null,
+            rationale: pick.rationale,
+            reason: reason.trim().slice(0, 280),
+            state: "DETECTED",
+            version: 1,
+            createdAt: iso(),
+            expiresAt: new Date(now().getTime() + SUBSTITUTION_TTL_MINUTES * 60_000).toISOString(),
+          });
+          s.substitutions[x.id] = x;
+          record(a, "SUBSTITUTION", x.id, 1, "substitution.detected", { orderId, itemId });
+          return setSub(SYSTEM_ACTOR, setSub(SYSTEM_ACTOR, x, "PROPOSED"), "AWAITING_APPROVAL");
+        }),
+
+      listEvents: () =>
+        cmd(EventRecord.array(), (a) => {
+          guard(a, "event.read");
+          return Object.values(s.events).sort(newestFirstAt);
+        }),
+      listEventRevisions: () =>
+        cmd(EventRevision.array(), (a) => {
+          guard(a, "event.read");
+          return Object.values(s.revisions).sort(newestFirstAt);
+        }),
+      decideEventRevision: (id, approve, note) =>
+        cmd(EventRevision, (a) => {
+          guard(a, "event.approve");
+          const r = s.revisions[id] ?? fail("RESOURCE_NOT_FOUND", "Revision not found");
+          const e = s.events[r.eventId]!;
+          if (r.state !== "REVIEWING")
+            fail("INVALID_TRANSITION", `Revision is ${r.state}`, { allowedActions: [] });
+          const decisionNote = note.trim().slice(0, 280);
+          const decided = { decidedBy: a.id, decidedAt: iso(), ...(decisionNote ? { decisionNote } : {}) };
+          if (!approve) {
+            if (!decisionNote) fail("VALIDATION_FAILED", "A reason is required");
+            return setRevision(a, r, "REJECTED", decided);
+          }
+          if (!acceptsRevisions(e.state))
+            fail("INVALID_TRANSITION", `A ${e.state} event cannot be revised`, { allowedActions: [] });
+          // Invariant 4: a revision applies only on the version it was proposed against.
+          if (r.baseVersion !== e.version)
+            return setRevision(a, r, "CONFLICT", { ...decided, decisionNote: decisionNote || undefined });
+          setRevision(a, r, "APPROVED", decided);
+          const version = e.version + 1;
+          s.events[e.id] = EventRecord.parse({
+            ...e,
+            details: structuredClone(r.details),
+            version,
+            quoteTotal: quoteEvent(r.details.items, item).total,
+            updatedAt: iso(),
+          });
+          record(a, "EVENT", e.id, version, "event.updated", { revisionId: r.id });
+          if (r.impact.affectedProviderIds.length)
+            record(a, "EVENT", e.id, version, "event.providers_notified", {
+              providerIds: r.impact.affectedProviderIds,
+            });
+          return setRevision(a, s.revisions[id]!, "APPLIED", { appliedVersion: version });
+        }),
+      advanceEvent: (id, to) =>
+        cmd(EventRecord, (a) => {
+          guard(a, "event.operate");
+          const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+          assertEventTransition(e.state, to);
+          s.events[id] = EventRecord.parse({ ...e, state: to, updatedAt: iso() });
+          record(a, "EVENT", id, e.version, `event.${to.toLowerCase()}`);
+          // Revisions still in review on a finished event can no longer apply.
+          if (to === "COMPLETED" || to === "CANCELLED")
+            for (const r of Object.values(s.revisions))
+              if (r.eventId === id && r.state === "REVIEWING") setRevision(a, r, "WITHDRAWN");
+          return s.events[id]!;
+        }),
+
+      listTickets: () =>
+        cmd(SupportTicket.array(), (a) => {
+          guard(a, "ticket.read");
+          return Object.values(s.tickets).sort(newestFirstAt);
+        }),
+      getTicket: (id) => cmd(SupportTicket, (a) => ticketFor(a, id, "ticket.read")),
+      assignTicket: (id, v) =>
+        cmd(SupportTicket, (a) => {
+          const t = ticketFor(a, id, "ticket.work", v);
+          if (t.assigneeId === a.id) fail("VALIDATION_FAILED", "Already assigned to you");
+          const to = t.state === "TRIAGED" || t.state === "REOPENED" ? "ASSIGNED" : null;
+          if (!to && !["ASSIGNED", "WAITING_CUSTOMER", "WAITING_PROVIDER"].includes(t.state))
+            fail("INVALID_TRANSITION", `A ${t.state} ticket cannot be assigned`, { allowedActions: [] });
+          return setTicket(a, t, to, { assigneeId: a.id }, "ticket.assigned");
+        }),
+      replyTicket: (id, message, waitForCustomer, v) =>
+        cmd(SupportTicket, (a) => {
+          const t = ticketFor(a, id, "ticket.work", v);
+          assignedTo(a, t);
+          if (!["ASSIGNED", "WAITING_CUSTOMER", "WAITING_PROVIDER"].includes(t.state))
+            fail("INVALID_TRANSITION", `A ${t.state} ticket cannot take replies`, { allowedActions: [] });
+          const messages = [...t.messages, tmsg("AGENT", a.id, cleanMessage(message))];
+          return setTicket(
+            a,
+            t,
+            waitForCustomer ? "WAITING_CUSTOMER" : t.state === "ASSIGNED" ? null : "ASSIGNED",
+            { messages },
+            "ticket.agent_replied"
+          );
+        }),
+      resolveTicket: (id, res, v) =>
+        cmd(SupportTicket, (a) => {
+          const t = ticketFor(a, id, "ticket.resolve", v);
+          assignedTo(a, t);
+          const note = res.note.trim();
+          if (!note) fail("VALIDATION_FAILED", "A resolution note is required");
+          let amount: { currency: string; minorUnits: number } | null = null;
+          if (res.action !== "NO_ACTION") {
+            const o = t.orderId ? s.orders[t.orderId] : undefined;
+            if (!o) fail("VALIDATION_FAILED", "This action needs a linked order");
+            if (res.action === "CREDIT") {
+              assertCreditWithinOrder(res.amountMinor ?? 0, o!.total.minorUnits);
+              amount = { currency: o!.total.currency, minorUnits: res.amountMinor! };
+            }
+          }
+          const next = setTicket(a, t, "RESOLVED", {
+            resolution: { action: res.action, amount, note: note.slice(0, 280), byActorId: a.id, at: iso() },
+            messages: [
+              ...t.messages,
+              tmsg(
+                "SYSTEM",
+                null,
+                `support.resolved.${res.action}`,
+                true,
+                amount ? { minorUnits: String(amount.minorUnits) } : undefined
+              ),
+            ],
+          });
+          if (amount)
+            record(a, "TICKET", id, next.version, "ticket.credit_simulated", {
+              orderId: t.orderId,
+              minorUnits: amount.minorUnits,
+              currency: amount.currency,
+            });
+          return next;
+        }),
+
       listAudit: (limit = 100) =>
         cmd(AuditEvent.array(), (a) => {
           guard(a, "audit.read");
@@ -1097,6 +1753,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
                 syncOrderWithBookings(SYSTEM_ACTOR, b.orderId);
               }
             }
+            expireSubstitutions();
             return { offsetMinutes: s.clockOffsetMinutes, now: iso() };
           }),
         placeDemoOrder: (kind) =>

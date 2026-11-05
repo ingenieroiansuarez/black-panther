@@ -39,6 +39,7 @@ export const ITEM = {
   tonic: "c0000000-0000-4000-8000-000000000103",
   ice: "c0000000-0000-4000-8000-000000000104",
   champagne: "c0000000-0000-4000-8000-000000000105",
+  cava: "c0000000-0000-4000-8000-000000000106",
   bartender: "c0000000-0000-4000-8000-000000000201",
   dj: "c0000000-0000-4000-8000-000000000202",
   barCart: "c0000000-0000-4000-8000-000000000301",
@@ -98,6 +99,16 @@ export const CATALOG: CatalogItem[] = [
     available: 0,
   },
   {
+    id: ITEM.cava,
+    kind: "PRODUCT",
+    title: "Brut Cava, 750 ml",
+    description: "Crisp traditional-method sparkling wine.",
+    providerId: harbor,
+    price: usd(2800),
+    priceUnit: "UNIT",
+    available: 24,
+  },
+  {
     id: ITEM.bartender,
     kind: "SERVICE",
     title: "Mixologist, hourly",
@@ -148,6 +159,16 @@ export const CATALOG: CatalogItem[] = [
     available: null,
   },
 ];
+
+/**
+ * Curated "similar item" lists for the substitution suggester (Panther AI stand-in). Fictional and
+ * deterministic; the suggester still checks provider, kind and live stock.
+ */
+export const SIMILAR_ITEMS: Record<string, readonly string[]> = {
+  [ITEM.sparkling]: [ITEM.cava, ITEM.champagne],
+  [ITEM.champagne]: [ITEM.cava, ITEM.sparkling],
+  [ITEM.cava]: [ITEM.sparkling, ITEM.champagne],
+};
 
 export const SEED_ADDRESSES: Address[] = [
   {
