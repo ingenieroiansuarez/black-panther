@@ -297,6 +297,12 @@ export function WizardScreen({ packageId, draftId }: { packageId?: string; draft
             <Strong testID="wz-total">{money(quote.total.minorUnits)}</Strong>
           </Row>
           <Notice>{t("wizard.quoteNote")}</Notice>
+          {quote.overLimit.length ? (
+            <StatusBadge
+              tone="warning"
+              label={t("wizard.overLimit", { items: quote.overLimit.map(title).join(", ") })}
+            />
+          ) : null}
           {quote.missingFields.length ? (
             <StatusBadge
               tone="warning"

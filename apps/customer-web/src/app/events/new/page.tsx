@@ -320,6 +320,12 @@ function EventWizard() {
             </tfoot>
           </table>
           <p className="notice">{t("wizard.quoteNote")}</p>
+          {quote.overLimit.length ? (
+            <StatusBadge
+              tone="warning"
+              label={t("wizard.overLimit", { items: quote.overLimit.map(title).join(", ") })}
+            />
+          ) : null}
           {quote.missingFields.length ? (
             <StatusBadge
               tone="warning"

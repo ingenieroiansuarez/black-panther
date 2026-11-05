@@ -218,6 +218,7 @@ export const en = {
   "error.RESOURCE_NOT_FOUND": "We couldn't find that.",
   "error.generic": "Something went wrong. Please try again.",
   "mobile.dateFormat": "Format: YYYY-MM-DD HH:mm, San Diego time",
+  "wizard.overLimit": "{items}: more than 99 per order. Lower the quantity in the previous step.",
   "common.simulated": "Simulated",
 } as const;
 

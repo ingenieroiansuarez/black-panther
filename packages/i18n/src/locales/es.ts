@@ -217,5 +217,6 @@ export const es: Catalog = {
   "error.RESOURCE_NOT_FOUND": "No encontramos eso.",
   "error.generic": "Algo salió mal. Inténtalo de nuevo.",
   "mobile.dateFormat": "Formato: AAAA-MM-DD HH:mm, hora de San Diego",
+  "wizard.overLimit": "{items}: más de 99 por pedido. Reduce la cantidad en el paso anterior.",
   "common.simulated": "Simulado",
 };
