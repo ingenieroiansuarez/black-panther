@@ -2,66 +2,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddressInfo } from "node:net";
 import { ACTOR, ITEM, SEED_ADDRESSES } from "@bp/api-client";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SCENARIOS } from "./scenarios";
-import { createSimServer } from "./server";
-
-const servers: { close: () => void }[] = [];
-afterEach(() => {
-  while (servers.length) servers.pop()!.close();
-});
-
-async function start(dbPath?: string) {
-  const sim = createSimServer({ dbPath });
-  await new Promise<void>((r) => sim.server.listen(0, r));
-  const base = `http://127.0.0.1:${(sim.server.address() as AddressInfo).port}`;
-  servers.push({
-    close: () => {
-      sim.server.closeAllConnections();
-      sim.server.close();
-      sim.store.close();
-    },
-  });
-  const rpc = async (
-    actor: string,
-    facet: string,
-    method: string,
-    args: unknown[] = [],
-    headers: Record<string, string> = {}
-  ) => {
-    const res = await fetch(`${base}/v1/rpc`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-demo-actor": actor, ...headers },
-      body: JSON.stringify({ facet, method, args }),
-    });
-    return {
-      status: res.status,
-      replayed: res.headers.get("idempotent-replayed") === "true",
-      body: (await res.json()) as { data?: any; error?: { code: string } },
-    };
-  };
-  const post = async (path: string, actor: string, body: unknown = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-demo-actor": actor },
-      body: JSON.stringify(body),
-    });
-    return { status: res.status, body: (await res.json()) as { data?: any; error?: { code: string } } };
-  };
-  const get = async (path: string, actor: string) => {
-    const res = await fetch(`${base}${path}`, { headers: { "x-demo-actor": actor } });
-    return { status: res.status, body: (await res.json()) as { data?: any; error?: { code: string } } };
-  };
-  return { base, rpc, post, get, sim };
-}
-
-const confirm = {
-  addressId: SEED_ADDRESSES[0]!.id,
-  window: { kind: "ASAP", timeZone: "America/Los_Angeles" },
-  paymentMethod: "SIM_CARD_OK",
-};
+import { confirm, servers, start } from "./testing";
 
 describe("simulator-api", () => {
   it("serves the shared world over HTTP with server-side identity and tenant checks", async () => {
@@ -251,5 +195,59 @@ describe("simulator-api", () => {
     const a = (await s.post("/v1/sim/scenarios/E2E-001/run", ACTOR.orgAdmin)).body.data.state.stateHash;
     const b = (await s.post("/v1/sim/scenarios/E2E-001/run", ACTOR.orgAdmin)).body.data.state.stateHash;
     expect(a).toBe(b);
+  });
+
+  it("traces every call with its correlation id, flow and journal events, and never personal data (M5.4)", async () => {
+    const s = await start();
+    await s.post("/v1/sim/reset", ACTOR.orgAdmin, {});
+    await s.rpc(ACTOR.customerA, "customer", "addToCart", [ITEM.sparkling, 1]);
+    const cart = (await s.rpc(ACTOR.customerA, "customer", "getCart")).body.data;
+    const cs = await s.rpc(ACTOR.customerA, "customer", "createCheckout", [
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l: { id: string }) => l.id), mode: "COMBINED" },
+      "obs-checkout-0001",
+    ]);
+    const done = await s.rpc(ACTOR.customerA, "customer", "confirmCheckout", [
+      cs.body.data.id,
+      confirm,
+      "obs-confirm-0001",
+    ]);
+    const orderId = done.body.data.orderIds[0];
+    const secret = "My door code is 4321, call Jane Doe at 555-0100";
+    await s.rpc(ACTOR.customerA, "customer", "openTicket", [{ orderId, message: secret }]);
+    const denied = await s.rpc(ACTOR.partnerGaslamp, "ops", "acceptOrder", [orderId]);
+    expect(denied.status).toBe(403);
+
+    const traces = (await s.get("/v1/sim/traces?limit=50", ACTOR.orgAdmin)).body.data as any[];
+    const refused = traces.find((t) => t.traceId === denied.correlationId);
+    expect(refused).toMatchObject({
+      name: "ops.acceptOrder",
+      flow: "order",
+      actorRole: "PARTNER_STAFF",
+      outcome: "FORBIDDEN_SCOPE",
+      journal: null,
+    });
+    const confirmSpan = traces.find((t) => t.traceId === done.correlationId);
+    expect(confirmSpan).toMatchObject({ name: "customer.confirmCheckout", flow: "checkout", outcome: "OK" });
+    expect(confirmSpan.journal.types).toContain("order.created");
+    expect(traces.find((t) => t.name === "customer.openTicket")).toMatchObject({ flow: "support" });
+
+    // No arguments, messages, names or addresses ever reach a span.
+    const all = JSON.stringify(traces);
+    for (const leak of [
+      "4321",
+      "Jane Doe",
+      "555-0100",
+      SEED_ADDRESSES[0]!.line1,
+      "Customer A",
+      ACTOR.customerA,
+    ])
+      expect(all).not.toContain(leak);
+
+    const metrics = (await s.get("/v1/sim/metrics", ACTOR.orgAdmin)).body.data;
+    const checkout = metrics.byFlow.find((f: any) => f.key === "checkout");
+    expect(checkout.calls).toBeGreaterThanOrEqual(3);
+    expect(metrics.byMethod.find((m: any) => m.key === "ops.acceptOrder")).toMatchObject({ errors: 1 });
+    expect((await s.get("/v1/sim/traces", ACTOR.partnerHarbor)).status).toBe(403);
+    expect((await s.get("/v1/sim/metrics", ACTOR.customerA)).status).toBe(403);
   });
 });

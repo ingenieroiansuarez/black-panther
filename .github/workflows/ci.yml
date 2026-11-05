@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   checks:
-    name: Format, lint, typecheck, unit tests, build
+    name: Format, lint, typecheck, audit, unit, contract and security tests, build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -28,7 +28,12 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      # High and critical advisories in shipped dependencies fail the build. Accepted exceptions are
+      # listed with their reason in package.json (pnpm.auditConfig) and ADR-024.
+      - run: pnpm audit:deps
       - run: pnpm test
+      - run: pnpm test:contract
+      - run: pnpm test:security
       - run: pnpm build
       - uses: actions/upload-artifact@v4
         with:
@@ -38,7 +43,7 @@ jobs:
           include-hidden-files: true
 
   e2e:
-    name: Playwright (per-app smoke and cross-app shared simulator)
+    name: Playwright (per-app smoke, cross-app shared simulator, accessibility)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,3 +75,14 @@ jobs:
             tests/e2e/playwright-report
             tests/e2e/test-results
           retention-days: 7
+      # Accessibility and observability evidence: every screen scanned with its findings, and the
+      # simulator's per-flow metrics and recent trace spans.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m5-evidence
+          path: |
+            tests/e2e/test-results/a11y-summary.json
+            tests/e2e/test-results/sim-traces.json
+          if-no-files-found: warn
+          retention-days: 30

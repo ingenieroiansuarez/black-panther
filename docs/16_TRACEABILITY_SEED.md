@@ -12,3 +12,5 @@
 | REQ-SIM-01 | SCR-AD-026..030 | Simulation | E2E-010 |
 
 Expand to full mapping during M0; no requirement may be accepted without a test.
+
+The full mapping is `docs/17_TRACEABILITY_MATRIX.md` (M5.4).

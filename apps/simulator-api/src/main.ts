@@ -1,10 +1,12 @@
 /* Entry point: `pnpm --filter @bp/simulator-api start`. Dev/test only (docs/10). */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { createSimServer } from "./server";
+import { assertNotProduction, createSimServer } from "./server";
 
-if (process.env.NODE_ENV === "production") {
-  console.error("simulator-api is a development and test tool and never runs in production.");
+try {
+  assertNotProduction();
+} catch (e) {
+  console.error((e as Error).message);
   process.exit(1);
 }
 

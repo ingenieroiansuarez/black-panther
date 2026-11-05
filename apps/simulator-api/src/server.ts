@@ -15,6 +15,34 @@ export interface SimServerOptions {
 
 const SIM_ID = /^[a-z0-9-]{1,40}$/;
 const MAX_BODY = 1_000_000;
+/** Deepest nesting any RPC argument needs (an event draft is about four levels). */
+const MAX_ARG_DEPTH = 12;
+
+/** A client error whose message is safe to echo; any other failure answers with a generic message. */
+class BadRequest extends Error {
+  constructor(
+    message: string,
+    readonly closeConnection = false
+  ) {
+    super(message);
+  }
+}
+
+function depthOf(v: unknown, limit: number, depth = 0): number {
+  if (depth > limit || v === null || typeof v !== "object") return depth;
+  let max = depth;
+  for (const child of Object.values(v)) {
+    max = Math.max(max, depthOf(child, limit, depth + 1));
+    if (max > limit) break;
+  }
+  return max;
+}
+
+/** The simulator is a development and test tool (docs/10); it must never serve real traffic. */
+export function assertNotProduction(env: Record<string, string | undefined> = process.env) {
+  if (env.NODE_ENV === "production")
+    throw new Error("simulator-api is a development and test tool and never runs in production.");
+}
 const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 
 /** Loopback client over one world: scenario steps go through the same path as HTTP calls. */
@@ -68,6 +96,7 @@ export function createSimServer(opts: SimServerOptions = {}): {
   store: Store;
   world: (id: string) => World;
 } {
+  assertNotProduction();
   const store = new Store(opts.dbPath ?? ":memory:");
   const worlds = new Map<string, World>();
   const worldFor = (id: string) => {
@@ -84,6 +113,7 @@ export function createSimServer(opts: SimServerOptions = {}): {
     res.writeHead(r.status, {
       "content-type": "application/json",
       ...(r.replayed ? { "idempotent-replayed": "true" } : {}),
+      ...(r.correlationId ? { "x-correlation-id": r.correlationId } : {}),
     });
     res.end(JSON.stringify(r.body));
   };
@@ -92,16 +122,24 @@ export function createSimServer(opts: SimServerOptions = {}): {
     send(res, errorBody(code, message, "sim-http"));
 
   async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+    // The rest of an oversized body is never read, so that connection is closed after the answer.
+    const tooLarge = new BadRequest("Body too large", true);
+    if (Number(req.headers["content-length"] ?? 0) > MAX_BODY) throw tooLarge;
     let size = 0;
     const chunks: Buffer[] = [];
     for await (const c of req) {
       size += (c as Buffer).length;
-      if (size > MAX_BODY) throw new Error("Body too large");
+      if (size > MAX_BODY) throw tooLarge;
       chunks.push(c as Buffer);
     }
     if (!chunks.length) return {};
-    const v = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Body must be a JSON object");
+    let v: unknown;
+    try {
+      v = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      throw new BadRequest("Body must be valid JSON");
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new BadRequest("Body must be a JSON object");
     return v as Record<string, unknown>;
   }
 
@@ -115,7 +153,7 @@ export function createSimServer(opts: SimServerOptions = {}): {
         "content-type, idempotency-key, x-demo-actor, x-simulation-id, x-correlation-id"
       );
       res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
-      res.setHeader("access-control-expose-headers", "idempotent-replayed");
+      res.setHeader("access-control-expose-headers", "idempotent-replayed, x-correlation-id");
     }
     if (req.method === "OPTIONS") return void res.writeHead(204).end();
 
@@ -151,11 +189,14 @@ export function createSimServer(opts: SimServerOptions = {}): {
         const args = body.args ?? [];
         if (
           typeof method !== "string" ||
-          !(facet in METHODS_BY_FACET) ||
+          typeof facet !== "string" ||
+          !Object.hasOwn(METHODS_BY_FACET, facet) ||
           !Array.isArray(args) ||
           args.length > 6
         )
           return err(res, "VALIDATION_FAILED", "Expected { facet, method, args[] }");
+        if (depthOf(args, MAX_ARG_DEPTH) > MAX_ARG_DEPTH)
+          return err(res, "VALIDATION_FAILED", "Arguments are nested too deeply");
         const key = req.headers["idempotency-key"];
         if (key !== undefined && (typeof key !== "string" || key.length > 120))
           return err(res, "VALIDATION_FAILED", "Invalid Idempotency-Key");
@@ -184,6 +225,12 @@ export function createSimServer(opts: SimServerOptions = {}): {
             Number.isFinite(limit) ? limit : 200
           );
           return ok(res, { events, nextCursor: events.at(-1)?.sequence ?? cursor });
+        }
+        if (req.method === "GET" && (path === "/v1/sim/traces" || path === "/v1/sim/metrics")) {
+          if (!can(actor, "audit.read")) return err(res, "FORBIDDEN_SCOPE", "Traces need audit.read");
+          if (path === "/v1/sim/metrics") return ok(res, world.metrics());
+          const limit = Number(url.searchParams.get("limit") ?? 100);
+          return ok(res, world.traces(Number.isInteger(limit) ? limit : 100));
         }
         if (!control) return err(res, "FORBIDDEN_SCOPE", "Simulation control only");
         const body = req.method === "POST" ? await readJson(req) : {};
@@ -225,7 +272,8 @@ export function createSimServer(opts: SimServerOptions = {}): {
       }
       return err(res, "RESOURCE_NOT_FOUND", "No such endpoint");
     } catch (e) {
-      return err(res, "VALIDATION_FAILED", e instanceof Error ? e.message.slice(0, 200) : "Bad request");
+      if (e instanceof BadRequest && e.closeConnection) res.setHeader("connection", "close");
+      return err(res, "VALIDATION_FAILED", e instanceof BadRequest ? e.message : "Bad request");
     }
   });
 

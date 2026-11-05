@@ -299,6 +299,32 @@ paths:
                 seed: { type: integer }
       responses:
         '200': { description: Reset completed }
+  /sim/traces:
+    get:
+      operationId: listTraceSpans
+      description: >-
+        Development/test only. Most recent call spans of this simulation (at most 500), newest first.
+        Spans never carry arguments or personal data. Requires audit.read.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: Trace spans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/TraceSpan' } }
+        '403': { description: Missing audit.read }
+  /sim/metrics:
+    get:
+      operationId: getFlowMetrics
+      description: Development/test only. Calls, errors, replays and latency per flow and per method. Requires audit.read.
+      responses:
+        '200': { description: Metrics over the span window }
+        '403': { description: Missing audit.read }
 components:
   responses:
     Conflict:
@@ -307,6 +333,27 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   schemas:
+    TraceSpan:
+      type: object
+      required: [traceId, name, flow, actorRole, generation, startedAt, durationMs, outcome, replayed]
+      properties:
+        traceId: { type: string, description: Same value as the X-Correlation-Id response header }
+        name: { type: string, example: customer.confirmCheckout }
+        flow: { type: string, enum: [checkout, booking, dispatch, ai, support, event, catalog, order, other] }
+        actorRole: { type: string }
+        simulationId: { type: string }
+        generation: { type: integer }
+        startedAt: { type: string, format: date-time }
+        durationMs: { type: number }
+        outcome: { type: string, description: OK or an ErrorCode }
+        replayed: { type: boolean }
+        journal:
+          nullable: true
+          type: object
+          properties:
+            from: { type: integer }
+            to: { type: integer }
+            types: { type: array, items: { type: string } }
     ItemKind:
       type: string
       enum: [PRODUCT, SERVICE, RENTAL, PACKAGE, CUSTOM]

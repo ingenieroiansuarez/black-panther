@@ -10,6 +10,9 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:contract": "pnpm --filter @bp/contracts test && pnpm --filter @bp/simulator-api exec vitest run src/contract.test.ts",
+    "test:security": "pnpm --filter @bp/simulator-api exec vitest run src/security.test.ts",
+    "audit:deps": "pnpm audit --prod --audit-level high",
     "test:e2e": "pnpm --filter @bp/customer-web --filter @bp/customer-mobile --filter @bp/partners-web --filter @bp/professionals-web --filter @bp/admin-web --filter @bp/driver-mobile --filter @bp/e2e-cross-app test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -28,6 +31,16 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "postcss@<8.5.32": "^8.5.32"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-mrhx-c7xc-m3w5",
+        "GHSA-5p2g-fcmc-qvqq",
+        "GHSA-w3rx-r6r6-pgpr"
+      ]
+    }
   }
 }

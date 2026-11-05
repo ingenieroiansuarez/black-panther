@@ -15,6 +15,8 @@ import { can } from "@bp/domain";
 import type { CommandEntry, Store, WorldMeta } from "./store";
 
 /** Default virtual start: 6 pm in San Diego, so demo deliveries and bookings look plausible. */
+import { Tracer, flowOf } from "./trace";
+
 export const DEFAULT_BASE_AT = "2026-11-06T02:00:00.000Z";
 
 export interface CallResult {
@@ -23,6 +25,8 @@ export interface CallResult {
     | { data: unknown }
     | { error: { code: ErrorCode; message: string; details?: unknown; correlationId: string } };
   replayed?: boolean;
+  /** Echoed as `x-correlation-id` so a client can find the call's trace. */
+  correlationId?: string;
 }
 
 export interface ResetOptions {
@@ -110,6 +114,8 @@ export class World {
    */
   private projectionSeq = 0;
   private listeners = new Set<Listener>();
+  /** Structured JSON logs go to stdout only when SIM_TRACE_LOG=1; spans are always kept in memory. */
+  private tracer = new Tracer(process.env.SIM_TRACE_LOG === "1" ? (line) => console.log(line) : undefined);
 
   constructor(
     private store: Store,
@@ -246,11 +252,62 @@ export class World {
     args: unknown[],
     idempotencyKey?: string
   ): Promise<CallResult> {
-    return this.serial(async () => {
+    return this.serial(() =>
+      this.traced(actorId, facet, method, () => this.run(actorId, facet, method, args, idempotencyKey))
+    );
+  }
+
+  /** Wraps one call in a trace span (trace.ts). Runs inside the world's serial queue. */
+  private async traced(
+    actorId: string,
+    facet: RpcFacet,
+    method: string,
+    run: () => Promise<CallResult>
+  ): Promise<CallResult> {
+    const t0 = performance.now();
+    const corr = `sim-${this.meta.generation}-${this.log.length + 1}`;
+    const before = this.audit().at(-1)?.sequence ?? 0;
+    const result = await run();
+    const added = result.replayed ? [] : this.eventsAfter(before);
+    const traceId = "error" in result.body ? result.body.error.correlationId : corr;
+    this.tracer.record({
+      traceId,
+      name: `${facet}.${method}`,
+      flow: flowOf(method),
+      actorRole: ACTORS.find((a) => a.id === actorId)?.role ?? "UNKNOWN",
+      simulationId: this.meta.simulationId,
+      generation: this.meta.generation,
+      startedAt: new Date(this.wallNow()).toISOString(),
+      durationMs: Math.round((performance.now() - t0) * 10) / 10,
+      outcome: "error" in result.body ? result.body.error.code : "OK",
+      replayed: !!result.replayed,
+      journal: added.length
+        ? { from: added[0]!.sequence, to: added.at(-1)!.sequence, types: added.map((e) => e.eventType) }
+        : null,
+    });
+    return { ...result, correlationId: traceId };
+  }
+
+  traces(limit?: number) {
+    return this.tracer.recent(limit);
+  }
+
+  metrics() {
+    return this.tracer.metrics();
+  }
+
+  private async run(
+    actorId: string,
+    facet: RpcFacet,
+    method: string,
+    args: unknown[],
+    idempotencyKey?: string
+  ): Promise<CallResult> {
+    {
       const corr = `sim-${this.meta.generation}-${this.log.length + 1}`;
       const actor = ACTORS.find((a) => a.id === actorId);
       if (!actor) return errorBody("AUTH_REQUIRED", "Unknown demo actor", corr);
-      if (!METHODS_BY_FACET[facet]?.includes(method))
+      if (!Object.hasOwn(METHODS_BY_FACET, facet) || !METHODS_BY_FACET[facet].includes(method))
         return errorBody("RESOURCE_NOT_FOUND", "Unknown method", corr);
       if ((facet === "customer" || facet === "customer.sim") && actor.role !== "CUSTOMER")
         return errorBody("FORBIDDEN_SCOPE", "Customer endpoints act as the signed-in customer only", corr);
@@ -291,11 +348,8 @@ export class World {
       } catch (e) {
         result = isApiError(e)
           ? errorBody(e.code as ErrorCode, e.message, corr, e.details)
-          : errorBody(
-              "VALIDATION_FAILED",
-              e instanceof Error ? e.message.slice(0, 200) : "Invalid request",
-              corr
-            );
+          : // Anything but a domain error is a malformed request; its internals are never echoed.
+            errorBody("VALIDATION_FAILED", "The request arguments are not valid for this method", corr);
       }
       const state = this.engine.exportState();
       const faultsAfter = (JSON.parse(state) as { faults: string[] }).faults.length;
@@ -330,7 +384,7 @@ export class World {
         this.emit({ kind: "change", commandSeq: entry.seq, generation: this.meta.generation });
       }
       return result;
-    });
+    }
   }
 
   /**

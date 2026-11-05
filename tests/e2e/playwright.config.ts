@@ -1,14 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Cross-app M4 suite: one simulator-api and four already-built apps, each opened in its own browser
+ * Cross-app suite: one simulator-api and the six already-built apps, each opened in its own browser
  * context as a different actor. Apps switch to the shared world with `?sim=<origin>` on first load,
  * so the production builds are used as-is (run `pnpm build` first).
  */
 export const SIM = "http://localhost:4100";
 export const APP = {
   customer: "http://localhost:4110",
+  customerMobile: "http://localhost:4120",
   partners: "http://localhost:4130",
+  professionals: "http://localhost:4140",
   admin: "http://localhost:4150",
   driver: "http://localhost:4160",
 } as const;
@@ -23,6 +25,7 @@ const next = (app: string, url: string) => ({
 
 export default defineConfig({
   testDir: "./specs",
+  globalTeardown: "./teardown.ts",
   // One shared world: tests reset it and must not run at the same time.
   workers: 1,
   fullyParallel: false,
@@ -40,6 +43,15 @@ export default defineConfig({
     next("customer-web", APP.customer),
     next("partners-web", APP.partners),
     next("admin-web", APP.admin),
+    next("professionals-web", APP.professionals),
+    {
+      command: "node scripts/serve-dist.mjs",
+      cwd: "../../apps/customer-mobile",
+      url: APP.customerMobile,
+      env: { PORT: new URL(APP.customerMobile).port },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
     {
       command: "node scripts/serve-dist.mjs",
       cwd: "../../apps/driver-mobile",
