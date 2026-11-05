@@ -316,6 +316,47 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     return s.orders[id]!;
   }
 
+  const setBooking = (a: Actor, b: Booking, to: Booking["state"], extra: Partial<Booking> = {}) => {
+    assertBookingTransition(b.state, to);
+    const next = Booking.parse({ ...b, ...extra, state: to, version: b.version + 1 });
+    s.bookings[b.id] = next;
+    record(a, "BOOKING", b.id, next.version, `booking.${to.toLowerCase()}`, { orderId: b.orderId });
+    return next;
+  };
+  /** Keeps the order in step with its bookings once every booking agrees. */
+  const syncOrderWithBookings = (a: Actor, orderId: string) => {
+    const bs = bookingsOf(orderId);
+    const all = (...st: Booking["state"][]) => bs.every((b) => st.includes(b.state));
+    const o = s.orders[orderId]!;
+    if (isTerminal(o.state)) return;
+    if (all("DECLINED", "EXPIRED") && o.state === "CREATED") moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
+    else if (all("COMPLETED"))
+      moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
+    else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
+      moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
+    else if (all("CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED") && o.state === "CREATED")
+      moveOrder(orderId, ["ACCEPTED"], "PROVIDER", a);
+  };
+  /** Every stock change bumps that item's inventory version, so stale partner counts are refused. */
+  function setStock(itemId: string, onHand: number) {
+    s.stock[itemId] = onHand;
+    s.inventoryVersion[itemId] = (s.inventoryVersion[itemId] ?? 1) + 1;
+  }
+  function releaseStock(lines: readonly { itemId: string; quantity: number }[]) {
+    for (const l of lines) if (s.stock[l.itemId] != null) setStock(l.itemId, s.stock[l.itemId]! + l.quantity);
+  }
+
+  /** One simulated professional step, with the same conflict rule as the professional portal. */
+  function advanceBookingAsSystem(b: Booking) {
+    if (b.state === "PENDING_ACCEPTANCE") {
+      const clash = findBookingConflict({ ...b, state: "CONFIRMED" }, Object.values(s.bookings));
+      if (clash) setBooking(SYSTEM_ACTOR, b, "DECLINED", { declineReason: "Calendar conflict (simulated)" });
+      else setBooking(SYSTEM_ACTOR, b, "CONFIRMED");
+    } else if (b.state === "CONFIRMED") setBooking(SYSTEM_ACTOR, b, "CHECKED_IN");
+    else if (b.state === "CHECKED_IN") setBooking(SYSTEM_ACTOR, b, "IN_PROGRESS");
+    else if (b.state === "IN_PROGRESS") setBooking(SYSTEM_ACTOR, b, "COMPLETED");
+  }
+
   const api: CustomerApi = {
     listProviders: () => call(null, () => structuredClone(PROVIDERS)),
     listCatalog: (kinds?: ItemKind[]) =>
@@ -372,7 +413,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const victim = s.cart.lines.find(
             (l) => req.selectedLineIds.includes(l.id) && s.stock[l.itemId] !== null
           );
-          if (victim) s.stock[victim.itemId] = Math.max(0, victim.quantity - 1);
+          if (victim) setStock(victim.itemId, Math.max(0, victim.quantity - 1));
         }
         const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, (id) => s.stock[id] ?? null, newId);
         s.checkouts[cs.id] = cs;
@@ -442,7 +483,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const lines = s.cart.lines.filter((l) => g.lineIds.includes(l.id));
           for (const l of lines) {
             const st = s.stock[l.itemId];
-            if (st !== null && st !== undefined) s.stock[l.itemId] = st - l.quantity; // reservation
+            if (st !== null && st !== undefined) setStock(l.itemId, st - l.quantity); // reservation
           }
           const order: Order = {
             id: newId(),
@@ -606,8 +647,15 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const at = iso();
           for (const o of Object.values(s.orders)) {
             if (isTerminal(o.state)) continue;
-            // Orders with a delivery or bookings are driven by the operations apps (M3), not this shortcut.
-            if (deliveryOf(o.id) || (bookingsOf(o.id).length && o.state !== "CANCEL_REQUESTED")) continue;
+            // Deliveries are worked in the operations apps (M3), never by this shortcut.
+            if (deliveryOf(o.id)) continue;
+            const bs = bookingsOf(o.id);
+            if (bs.length && o.state !== "CANCEL_REQUESTED") {
+              // Until the apps share state (M4), the customer apps' simulator plays the professional.
+              for (const b of bs) advanceBookingAsSystem(b);
+              syncOrderWithBookings(SYSTEM_ACTOR, o.id);
+              continue;
+            }
             const next = nextSimulatedState(o.state);
             if (next)
               s.orders[o.id] = transitionOrder(
@@ -681,29 +729,6 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
       return last?.status === "OFFERED" ? last : undefined;
     };
 
-    const setBooking = (a: Actor, b: Booking, to: Booking["state"], extra: Partial<Booking> = {}) => {
-      assertBookingTransition(b.state, to);
-      const next = Booking.parse({ ...b, ...extra, state: to, version: b.version + 1 });
-      s.bookings[b.id] = next;
-      record(a, "BOOKING", b.id, next.version, `booking.${to.toLowerCase()}`, { orderId: b.orderId });
-      return next;
-    };
-    /** Keeps the order in step with its bookings once every booking agrees. */
-    const syncOrderWithBookings = (a: Actor, orderId: string) => {
-      const bs = bookingsOf(orderId);
-      const all = (...st: Booking["state"][]) => bs.every((b) => st.includes(b.state));
-      const o = s.orders[orderId]!;
-      if (isTerminal(o.state)) return;
-      if (all("DECLINED", "EXPIRED") && o.state === "CREATED")
-        moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
-      else if (all("COMPLETED"))
-        moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
-      else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
-        moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
-      else if (all("CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED") && o.state === "CREATED")
-        moveOrder(orderId, ["ACCEPTED"], "PROVIDER", a);
-    };
-
     const dropoffOf = (addressId: string) => {
       const ad = s.addresses.find((x) => x.id === addressId) ?? SEED_ADDRESSES[0]!;
       return { line1: ad.line1, city: ad.city, postalCode: ad.postalCode, deliveryNotes: ad.deliveryNotes };
@@ -764,11 +789,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
       rejectOrder: (id, reason, v) =>
         cmd(Order, (a) => {
           const o = orderFor(a, id, "order.accept", v);
+          // Only a new order can be rejected; a repeat must not release its stock twice.
+          if (o.state !== "CREATED")
+            fail("INVALID_TRANSITION", `Order cannot go from ${o.state} to REJECTED`);
           if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
           moveOrder(id, ["REJECTED"], "PROVIDER", a);
           // Release the stock this order reserved (invariant 3: held inventory is released).
-          for (const l of o.lines)
-            if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+          releaseStock(o.lines);
           record(a, "ORDER", id, s.orders[id]!.version, "order.rejection_reason", {
             reason: reason.slice(0, 280),
           });
@@ -811,8 +838,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const o = orderFor(a, id, "order.accept", v);
           if (o.state !== "CANCEL_REQUESTED") fail("INVALID_TRANSITION", "No cancellation is pending");
           if (approve) {
-            for (const l of o.lines)
-              if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+            releaseStock(o.lines);
             for (const b of bookingsOf(id)) if (b.state === "CONFIRMED") setBooking(a, b, "CANCELLED");
             return moveOrder(id, ["CANCELLED"], "PROVIDER", a);
           }
@@ -845,8 +871,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const version = s.inventoryVersion[itemId] ?? 1;
           assertVersion(version, v);
           const before = s.stock[itemId];
-          s.stock[itemId] = onHand;
-          s.inventoryVersion[itemId] = version + 1;
+          setStock(itemId, onHand);
           record(a, "INVENTORY", itemId, version + 1, "inventory.adjusted", { before, after: onHand });
           return { itemId, providerId: c.providerId, title: c.title, onHand, version: version + 1 };
         }),
@@ -1043,8 +1068,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           const next = setDelivery(a, d, "RETURNED");
           const o = s.orders[d.orderId]!;
           // Returned goods go back on the shelf; the order ends as a failed fulfillment.
-          for (const l of o.lines)
-            if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+          releaseStock(o.lines);
           if (o.state === "FULFILLING") moveOrder(o.id, ["FULFILLMENT_FAILED"], "SYSTEM", a);
           return next;
         }),

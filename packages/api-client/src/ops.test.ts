@@ -219,4 +219,25 @@ describe("operations storyboard (M3)", () => {
     await v.admin.sim.placeDemoOrder("DELIVERY");
     expect(await stepOtherActors(v.api, ["PARTNER_STAFF"])).toBeNull();
   });
+
+  it("review fixes: repeat rejection is refused, every stock change bumps the version, customer sim still advances services", async () => {
+    const w = world();
+    const orders = await w.admin.sim.placeDemoOrder("DELIVERY");
+    const ice = orders.find((o) => o.lines.some((l) => l.itemId === ITEM.ice))!;
+    await w.gaslamp.rejectOrder(ice.id, "Freezer down");
+    const afterReject = (await w.api.getItem(ITEM.ice)).available;
+    expect(await code(w.gaslamp.rejectOrder(ice.id, "again"))).toBe("INVALID_TRANSITION");
+    expect((await w.api.getItem(ITEM.ice)).available).toBe(afterReject);
+
+    // A checkout between read and save makes the partner's count stale.
+    const [inv] = (await w.harbor.listInventory()).filter((i) => i.itemId === ITEM.sparkling);
+    await w.admin.sim.placeDemoOrder("DELIVERY");
+    expect(await code(w.harbor.adjustInventory(ITEM.sparkling, 50, inv!.version))).toBe("VERSION_CONFLICT");
+
+    // Customer-only world: the simulator plays the professional until the service is delivered.
+    const v = world();
+    const [svc] = await v.admin.sim.placeDemoOrder("BARTENDER");
+    for (let i = 0; i < 6; i++) await v.api.sim.advanceOrders();
+    expect((await v.api.getOrder(svc!.id)).state).toBe("FULFILLED");
+  });
 });
