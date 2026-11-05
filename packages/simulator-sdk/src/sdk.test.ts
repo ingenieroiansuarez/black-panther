@@ -68,6 +68,29 @@ describe("simulator-sdk HTTP client", () => {
     expect((await api.getCart()).lines[0]!.quantity).toBe(1);
   });
 
+  it("a connection lost while reading the body is retried with the same key", async () => {
+    const url = await sim();
+    let calls = 0;
+    // Headers arrive and the server has committed, but the body never finishes.
+    const cut: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (
+        String(input).endsWith("/v1/rpc") &&
+        JSON.parse(String(init?.body)).method === "addToCart" &&
+        calls++ === 0
+      ) {
+        await res.text();
+        const broken = new ReadableStream({ start: (c) => c.error(new TypeError("connection reset")) });
+        return new Response(broken, { status: res.status, headers: res.headers });
+      }
+      return res;
+    };
+    const api = createHttpApi({ baseUrl: url, fetch: cut });
+    await api.addToCart(ITEM.sparkling, 1);
+    expect(calls).toBe(2);
+    expect((await api.getCart()).lines[0]!.quantity).toBe(1);
+  });
+
   it("polling fallback notifies subscribers when the world changes", async () => {
     const url = await sim();
     const api = createHttpApi({ baseUrl: url });

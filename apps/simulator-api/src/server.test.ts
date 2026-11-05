@@ -215,6 +215,22 @@ describe("simulator-api", () => {
     expect(d).toContain('"eventType":"order.created"');
   });
 
+  it("arming a fault does not notify apps, so a background refetch cannot use it up", async () => {
+    const s = await start();
+    const notices: string[] = [];
+    s.sim.world("default").subscribe((e) => void notices.push(e.kind));
+    await s.rpc(ACTOR.customerA, "customer", "addToCart", [ITEM.ice, 1], { "idempotency-key": "arm-test-1" });
+    const before = (await s.get("/v1/sim/state", ACTOR.orgAdmin)).body.data;
+    expect(notices).toContain("change");
+    notices.length = 0;
+    await s.post("/v1/sim/faults", ACTOR.orgAdmin, { kind: "NEXT_REQUEST_TIMEOUT" });
+    const armed = (await s.get("/v1/sim/state", ACTOR.orgAdmin)).body.data;
+    expect(notices).not.toContain("change");
+    expect(armed.projectionSeq).toBe(before.projectionSeq);
+    expect(armed.commandSeq).toBe(before.commandSeq + 1);
+    expect(armed.pendingFaults).toEqual(["NEXT_REQUEST_TIMEOUT"]);
+  });
+
   it("runs every available docs/10 scenario with replay parity and reports pending ones honestly", async () => {
     const s = await start();
     expect((await s.post("/v1/sim/scenarios/E2E-001/run", ACTOR.dispatcher)).status).toBe(403);

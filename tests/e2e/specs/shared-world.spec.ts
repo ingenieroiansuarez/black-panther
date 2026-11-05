@@ -44,6 +44,22 @@ async function openSim(page: Page) {
     await panel.locator("summary").click();
 }
 
+/**
+ * Waits until a page has made no simulator calls for `quietMs`. Apps refetch once when their live
+ * stream connects, and an armed "next request" fault goes to whichever request comes first.
+ */
+async function settle(page: Page, quietMs = 400) {
+  let last = Date.now();
+  const bump = (r: { url(): string }) => {
+    if (r.url().startsWith(SIM)) last = Date.now();
+  };
+  page.on("request", bump);
+  page.on("requestfinished", bump);
+  await expect.poll(() => Date.now() - last, { timeout: 10_000 }).toBeGreaterThan(quietMs);
+  page.off("request", bump);
+  page.off("requestfinished", bump);
+}
+
 test.beforeEach(async () => {
   await control("/v1/sim/reset", { seed: 1 });
 });
@@ -156,6 +172,8 @@ test.describe("M4 shared world across apps", () => {
     const partner = await open(browser, APP.partners);
     await expect(customer.getByRole("button", { name: `Add ${ICE} to cart` })).toBeVisible();
     await expect(partner.getByTestId("view-empty")).toBeVisible();
+
+    await Promise.all([settle(customer), settle(partner)]);
 
     // The Org Admin injects the fault through the control API; the customer hits it.
     const before = await simState();

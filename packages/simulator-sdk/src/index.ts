@@ -44,11 +44,21 @@ export function createHttpApi(opts: HttpApiOptions): SharedApi {
   const f = opts.fetch ?? fetch.bind(globalThis);
   const timeoutMs = opts.timeoutMs ?? 10_000;
 
-  const send = async (headers: Record<string, string>, body: string) => {
+  type Envelope = {
+    data?: unknown;
+    error?: { code: ErrorCode; message: string; correlationId: string; details?: Record<string, unknown> };
+  };
+
+  /**
+   * One timed attempt, including reading the body: a connection that drops after the headers or a
+   * body that stalls counts as a failed attempt, so it is retried with the same Idempotency-Key.
+   */
+  const attempt = async (headers: Record<string, string>, body: string): Promise<Envelope> => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      return await f(`${base}/v1/rpc`, { method: "POST", headers, body, signal: ctrl.signal });
+      const res = await f(`${base}/v1/rpc`, { method: "POST", headers, body, signal: ctrl.signal });
+      return JSON.parse(await res.text()) as Envelope;
     } finally {
       clearTimeout(timer);
     }
@@ -62,24 +72,15 @@ export function createHttpApi(opts: HttpApiOptions): SharedApi {
     };
     if (!READ_METHODS.has(method)) headers["idempotency-key"] = newKey();
     const body = JSON.stringify({ facet, method, args });
-    let res: Response;
+    let json: Envelope;
     try {
-      res = await send(headers, body);
+      json = await attempt(headers, body);
     } catch {
       try {
-        res = await send(headers, body);
+        json = await attempt(headers, body);
       } catch {
         throw new ApiError("DEPENDENCY_UNAVAILABLE", "The simulator could not be reached", "client");
       }
-    }
-    let json: {
-      data?: unknown;
-      error?: { code: ErrorCode; message: string; correlationId: string; details?: Record<string, unknown> };
-    };
-    try {
-      json = (await res.json()) as typeof json;
-    } catch {
-      throw new ApiError("DEPENDENCY_UNAVAILABLE", "The simulator sent an unreadable response", "client");
     }
     if (json.error)
       throw new ApiError(json.error.code, json.error.message, json.error.correlationId, json.error.details);
@@ -113,10 +114,13 @@ export function createHttpApi(opts: HttpApiOptions): SharedApi {
           const r = await f(`${base}/v1/sim/state`, {
             headers: { "x-demo-actor": actorId, "x-simulation-id": simulationId },
           });
-          const s = ((await r.json()) as { data?: { commandSeq: number; generation: number } }).data;
-          if (s && (s.commandSeq !== last || s.generation !== gen)) {
+          const s = (
+            (await r.json()) as { data?: { commandSeq: number; projectionSeq: number; generation: number } }
+          ).data;
+          // projectionSeq skips fault-only commits, matching the SSE stream.
+          if (s && (s.projectionSeq !== last || s.generation !== gen)) {
             if (last !== -1) onChange({ kind: "change", commandSeq: s.commandSeq, generation: s.generation });
-            last = s.commandSeq;
+            last = s.projectionSeq;
             gen = s.generation;
           }
         } catch {

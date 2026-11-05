@@ -103,6 +103,12 @@ export class World {
   private current = new Date(DEFAULT_BASE_AT);
   private queue: Promise<unknown> = Promise.resolve();
   private auditSeq = 0;
+  /**
+   * Command sequence of the last commit that changed what a view could show. Arming a fault or a
+   * read that consumed one changes nothing visible, so it does not notify: a notice would make every
+   * open app refetch in the background and use up the fault meant for the next real action.
+   */
+  private projectionSeq = 0;
   private listeners = new Set<Listener>();
 
   constructor(
@@ -116,6 +122,7 @@ export class World {
       this.engine = this.makeEngine(saved.state);
       this.log = store.loadCommands(simulationId, saved.meta.generation);
       this.auditSeq = this.audit().at(-1)?.sequence ?? 0;
+      this.projectionSeq = this.log.length;
     } else {
       this.meta = this.freshMeta(simulationId, { seed: 1 }, 0);
       this.engine = this.makeEngine(null);
@@ -182,6 +189,7 @@ export class World {
     return {
       ...this.meta,
       commandSeq: this.log.length,
+      projectionSeq: this.projectionSeq,
       auditSeq: this.auditSeq,
       virtualNow: new Date(this.tick().getTime() + s.clockOffsetMinutes * 60_000).toISOString(),
       clockOffsetMinutes: s.clockOffsetMinutes,
@@ -210,6 +218,7 @@ export class World {
       this.engine = this.makeEngine(null);
       this.log = [];
       this.auditSeq = 0;
+      this.projectionSeq = 0;
       this.store.saveWorld(this.meta, this.engine.exportState());
       this.emit({ kind: "change", commandSeq: 0, generation: this.meta.generation });
     });
@@ -316,7 +325,10 @@ export class World {
         this.auditSeq = ev.sequence;
         this.emit({ kind: "domain", event: ev });
       }
-      this.emit({ kind: "change", commandSeq: entry.seq, generation: this.meta.generation });
+      if (!isRead && method !== "injectFault") {
+        this.projectionSeq = entry.seq;
+        this.emit({ kind: "change", commandSeq: entry.seq, generation: this.meta.generation });
+      }
       return result;
     });
   }
