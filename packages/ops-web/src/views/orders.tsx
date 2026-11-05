@@ -6,7 +6,7 @@ import { PROVIDERS } from "@bp/api-client";
 import { Button, StatusBadge, TextField, type StatusTone } from "@bp/ui-web";
 import { useState } from "react";
 import { useCommand, useOps, useOpsQuery } from "../provider";
-import { QueryState } from "../shell";
+import { QueryState, useOpsLink } from "../shell";
 
 const OPEN: readonly OrderState[] = [
   "CREATED",
@@ -28,10 +28,34 @@ export function orderTone(s: OrderState): StatusTone {
 export const shortId = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 export const providerName = (id: string) => PROVIDERS.find((p) => p.id === id)?.name ?? id;
 
+/** Order stages a partner works through (SCR-PA-009 incoming, 011 preparation, 012/013 exceptions, 014 history). */
+export const ORDER_STAGES = ["open", "incoming", "preparing", "exceptions", "history", "all"] as const;
+export type OrderStage = (typeof ORDER_STAGES)[number];
+
+export function inStage(stage: OrderStage, o: Order, subs: readonly Substitution[]): boolean {
+  switch (stage) {
+    case "open":
+      return OPEN.includes(o.state);
+    case "incoming":
+      return o.state === "CREATED" || o.state === "CANCEL_REQUESTED";
+    case "preparing":
+      return o.state === "ACCEPTED" || o.state === "PREPARING" || o.state === "READY";
+    case "exceptions":
+      return (
+        o.state === "FULFILLMENT_FAILED" ||
+        subs.some((x) => x.orderId === o.id && x.state === "AWAITING_APPROVAL")
+      );
+    case "history":
+      return !OPEN.includes(o.state);
+    case "all":
+      return true;
+  }
+}
+
 /** Partner staff queue: accept or reject, prepare, hand over, and decide cancellation requests. */
-export function PartnerOrdersView() {
+export function PartnerOrdersView({ initialStage = "open" }: { initialStage?: OrderStage } = {}) {
   const { t } = useOps();
-  const [filter, setFilter] = useState<"open" | "all">("open");
+  const [filter, setFilter] = useState<OrderStage>(initialStage);
   const q = useOpsQuery(async (ops) => {
     const [orders, deliveries, subs] = await Promise.all([
       ops.listOrders(),
@@ -48,24 +72,27 @@ export function PartnerOrdersView() {
           <span>{t("ops.orders.filterLabel")}</span>
           <select
             value={filter}
-            onChange={(e) => setFilter(e.target.value as "open" | "all")}
+            onChange={(e) => setFilter(e.target.value as OrderStage)}
             data-testid="order-filter"
           >
-            <option value="open">{t("ops.orders.filterOpen")}</option>
-            <option value="all">{t("ops.orders.filterAll")}</option>
+            {ORDER_STAGES.map((st) => (
+              <option key={st} value={st}>
+                {t(`ops.orders.stage.${st}`)}
+              </option>
+            ))}
           </select>
         </label>
       </div>
       <QueryState
         query={q}
-        isEmpty={(d) => d.orders.filter((o) => filter === "all" || OPEN.includes(o.state)).length === 0}
+        isEmpty={(d) => d.orders.filter((o) => inStage(filter, o, d.subs)).length === 0}
         emptyTitle={t("ops.orders.empty")}
         emptyBody={t("ops.orders.emptyBody")}
       >
         {(d) => (
           <ul className="ops-cards" data-testid="partner-orders">
             {d.orders
-              .filter((o) => filter === "all" || OPEN.includes(o.state))
+              .filter((o) => inStage(filter, o, d.subs))
               .map((o) => (
                 <PartnerOrderCard
                   key={o.id}
@@ -84,7 +111,7 @@ export function PartnerOrdersView() {
 /** Lines a partner may report as unavailable: stocked kinds, before the order leaves the kitchen. */
 const SHORTAGE_STATES: readonly OrderState[] = ["CREATED", "ACCEPTED", "PREPARING"];
 
-function PartnerOrderCard({
+export function PartnerOrderCard({
   order: o,
   delivery,
   subs,
@@ -94,6 +121,7 @@ function PartnerOrderCard({
   subs: Substitution[];
 }) {
   const { t, ops, money, dateTime, actor } = useOps();
+  const L = useOpsLink();
   const pending = subs.find((x) => x.state === "AWAITING_APPROVAL");
   const canReport = can(actor, "substitution.propose") && SHORTAGE_STATES.includes(o.state) && !pending;
   const [shortage, setShortage] = useState<OrderLine | null>(null);
@@ -111,7 +139,9 @@ function PartnerOrderCard({
   return (
     <li className="ops-card" data-testid={`order-${o.id}`}>
       <div className="ops-card__head">
-        <strong>{shortId(o.id)}</strong>
+        <strong>
+          <L href={`/orders/${o.id}`}>{shortId(o.id)}</L>
+        </strong>
         <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
       </div>
       <p className="ops-muted">{t("ops.orders.placed", { date: dateTime(o.createdAt) })}</p>
@@ -348,6 +378,56 @@ export function OrdersBoardView() {
               </tbody>
             </table>
           </div>
+        )}
+      </QueryState>
+    </section>
+  );
+}
+
+/** SCR-PA-010: one order with its full history and delivery, plus the same actions as the queue. */
+export function PartnerOrderDetailView({ id }: { id: string }) {
+  const { t, dateTime } = useOps();
+  const L = useOpsLink();
+  const q = useOpsQuery(async (ops) => {
+    const [orders, deliveries, subs] = await Promise.all([
+      ops.listOrders(),
+      ops.listDeliveries(),
+      ops.listSubstitutions(),
+    ]);
+    return { order: orders.find((o) => o.id === id) ?? null, deliveries, subs };
+  });
+  return (
+    <section aria-labelledby="od-title" className="ops-view">
+      <p>
+        <L href="/">{t("ops.orders.back")}</L>
+      </p>
+      <h1 id="od-title">{t("ops.orders.detail", { id: shortId(id) })}</h1>
+      <QueryState
+        query={q}
+        isEmpty={(d) => !d.order}
+        emptyTitle={t("ops.orders.notFound")}
+        emptyBody={t("ops.orders.notFoundBody")}
+      >
+        {(d) => (
+          <>
+            <ul className="ops-cards" data-testid="order-detail">
+              <PartnerOrderCard
+                order={d.order!}
+                delivery={d.deliveries.find((x) => x.orderId === id)}
+                subs={d.subs.filter((x) => x.orderId === id)}
+              />
+            </ul>
+            <div className="ops-group">
+              <h2>{t("ops.orders.history")}</h2>
+              <ol className="ops-lines" data-testid="order-history">
+                {d.order!.history.map((h, i) => (
+                  <li key={`${h.state}-${i}`}>
+                    <strong>{t(`status.${h.state}`)}</strong> · {t(`ops.by.${h.actor}`)} · {dateTime(h.at)}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </>
         )}
       </QueryState>
     </section>

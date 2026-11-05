@@ -615,7 +615,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
 
   function opsFeed(a: Actor): NotificationFeed {
     const org =
-      a.organizationId ?? fail("FORBIDDEN_SCOPE", "The provider feed is for partner and professional organizations");
+      a.organizationId ??
+      fail("FORBIDDEN_SCOPE", "The provider feed is for partner and professional organizations");
     const items: Notification[] = [];
     const read = s.opsReadSeq[a.id] ?? 0;
     for (let i = s.audit.length - 1; i >= 0 && items.length < 50; i--) {
@@ -626,6 +627,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       const params: Record<string, string> = {};
       if (aggregateType === "ORDER") {
         if (s.orders[ev.aggregateId]?.providerId !== org) continue;
+        // A service order is worked as its booking; the booking notification covers it.
+        if (Object.values(s.bookings).some((b) => b.orderId === ev.aggregateId)) continue;
         href = `/orders/${ev.aggregateId}`;
         params.order = short(ev.aggregateId);
       } else if (aggregateType === "SUBSTITUTION") {
@@ -642,7 +645,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       } else {
         const r = s.revisions[ev.aggregateId];
         if (!r?.impact.affectedProviderIds.includes(org)) continue;
-        href = `/events/${r.eventId}`;
+        href = `/events#pevent-${r.eventId}`;
         params.title = s.events[r.eventId]?.details.title ?? "";
       }
       items.push(
@@ -1030,14 +1033,17 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       ),
     getItem: (id) =>
       call(CatalogItem, () =>
-        isActive(id) ? (item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id })) : fail("RESOURCE_NOT_FOUND", "Item not found", { id })
+        isActive(id)
+          ? (item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id }))
+          : fail("RESOURCE_NOT_FOUND", "Item not found", { id })
       ),
 
     getCart: () => call(Cart, () => s.cart),
     addToCart: (itemId, quantity = 1) =>
       call(Cart, () => {
         const it = item(itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
-        if (!isActive(itemId)) fail("AVAILABILITY_CHANGED", "This item is not available right now", { itemId });
+        if (!isActive(itemId))
+          fail("AVAILABILITY_CHANGED", "This item is not available right now", { itemId });
         s.cart = addLine(s.cart, it, quantity, newId);
         return s.cart;
       }),

@@ -50,9 +50,13 @@ describe("provider listings (SCR-PA-003/004, SCR-PR-004)", () => {
     expect(mine.every((l) => l.active && l.version === 1)).toBe(true);
     const rose = mine.find((l) => l.id === ITEM.sparkling)!;
 
-    expect(await code(w.gaslamp.updateListing(ITEM.sparkling, { priceMinor: 100 }, 1))).toBe("FORBIDDEN_SCOPE");
+    expect(await code(w.gaslamp.updateListing(ITEM.sparkling, { priceMinor: 100 }, 1))).toBe(
+      "FORBIDDEN_SCOPE"
+    );
     expect(await code(w.dispatcher.listListings())).toBe("FORBIDDEN_SCOPE");
-    expect(await code(w.harbor.updateListing(ITEM.sparkling, { priceMinor: 0 }, 1))).toBe("VALIDATION_FAILED");
+    expect(await code(w.harbor.updateListing(ITEM.sparkling, { priceMinor: 0 }, 1))).toBe(
+      "VALIDATION_FAILED"
+    );
     expect(await code(w.harbor.updateListing(ITEM.sparkling, { priceMinor: rose.price.minorUnits }, 1))).toBe(
       "VALIDATION_FAILED"
     );
@@ -121,6 +125,10 @@ describe("provider event views (SCR-PR-013/014/019)", () => {
     const d = await w.api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
     await w.api.addEventDraftToCart(d.id);
     await checkoutAll(w.api, "ev");
+    // A professional hears about the booking, not the service order behind it.
+    const proFeed = (await w.bartender.listNotifications()).items;
+    expect(proFeed.map((n) => n.type)).toEqual(["booking_pending"]);
+    expect(proFeed[0]!.href).toMatch(/^\/bookings\//);
     const [event] = await w.api.listEvents();
     const orders = (await w.api.listOrders()).filter((o) => event!.orderIds.includes(o.id));
     const providers = new Set(orders.map((o) => o.providerId));

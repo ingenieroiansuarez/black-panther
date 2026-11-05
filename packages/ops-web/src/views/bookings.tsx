@@ -4,7 +4,7 @@ import type { Booking, BookingState } from "@bp/contracts";
 import { Button, EmptyState, StatusBadge, TextField, type StatusTone } from "@bp/ui-web";
 import { useState } from "react";
 import { useCommand, useOps, useOpsQuery } from "../provider";
-import { QueryState } from "../shell";
+import { QueryState, useOpsLink } from "../shell";
 import { shortId } from "./orders";
 
 const ACTIVE: readonly BookingState[] = ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS"];
@@ -85,8 +85,9 @@ function Group({
   );
 }
 
-function BookingCard({ booking: b }: { booking: Booking }) {
+export function BookingCard({ booking: b }: { booking: Booking }) {
   const { t, ops, dateTime } = useOps();
+  const L = useOpsLink();
   const { run, busy } = useCommand();
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
@@ -111,7 +112,9 @@ function BookingCard({ booking: b }: { booking: Booking }) {
   return (
     <li className="ops-card" data-testid={`booking-${b.id}`}>
       <div className="ops-card__head">
-        <strong>{b.title}</strong>
+        <strong>
+          <L href={`/bookings/${b.id}`}>{b.title}</L>
+        </strong>
         <StatusBadge tone={bookingTone(b.state)} label={t(`booking.${b.state}`)} />
       </div>
       <p>{t("ops.bookings.when", { start: dateTime(b.start), hours: b.hours })}</p>
@@ -176,5 +179,87 @@ function BookingCard({ booking: b }: { booking: Booking }) {
         </form>
       ) : null}
     </li>
+  );
+}
+
+/** SCR-PR-009/010/017: one booking with accept/decline and check-in, start and complete. */
+export function BookingDetailView({ id }: { id: string }) {
+  const { t, dateTime } = useOps();
+  const L = useOpsLink();
+  const q = useOpsQuery(async (ops) => (await ops.listBookings()).find((b) => b.id === id) ?? null);
+  return (
+    <section aria-labelledby="bd-title" className="ops-view">
+      <p>
+        <L href="/">{t("ops.bookings.back")}</L>
+      </p>
+      <h1 id="bd-title">{t("ops.bookings.detail", { id: shortId(id) })}</h1>
+      <QueryState
+        query={q}
+        isEmpty={(b) => !b}
+        emptyTitle={t("ops.bookings.notFound")}
+        emptyBody={t("ops.orders.notFoundBody")}
+      >
+        {(b) => (
+          <>
+            <ul className="ops-cards" data-testid="booking-detail">
+              <BookingCard booking={b!} />
+            </ul>
+            <p className="ops-muted">
+              {t("ops.bookings.window", { start: dateTime(b!.start), end: dateTime(b!.end) })}
+            </p>
+            <p className="ops-muted">{t("ops.bookings.requested", { date: dateTime(b!.createdAt) })}</p>
+          </>
+        )}
+      </QueryState>
+    </section>
+  );
+}
+
+const DAY_FMT = (locale: string) =>
+  new Intl.DateTimeFormat(locale === "es" ? "es-US" : "en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "America/Los_Angeles",
+  });
+
+/** SCR-PR-006: upcoming and pending bookings grouped by San Diego calendar day. */
+export function CalendarView() {
+  const { t, locale } = useOps();
+  const q = useOpsQuery((ops) => ops.listBookings());
+  return (
+    <section aria-labelledby="cal-title" className="ops-view">
+      <h1 id="cal-title">{t("ops.calendar.title")}</h1>
+      <p className="ops-muted">{t("ops.calendar.intro")}</p>
+      <QueryState
+        query={q}
+        isEmpty={(d) => !d.some((b) => b.state === "PENDING_ACCEPTANCE" || ACTIVE.includes(b.state))}
+        emptyTitle={t("ops.calendar.empty")}
+        emptyBody={t("ops.calendar.emptyBody")}
+      >
+        {(all) => {
+          const fmt = DAY_FMT(locale);
+          const days = new Map<string, Booking[]>();
+          for (const b of all.filter((x) => x.state === "PENDING_ACCEPTANCE" || ACTIVE.includes(x.state))) {
+            const day = fmt.format(new Date(b.start));
+            days.set(day, [...(days.get(day) ?? []), b]);
+          }
+          return (
+            <div data-testid="calendar">
+              {[...days].map(([day, items]) => (
+                <div key={day} className="ops-group" data-testid="calendar-day">
+                  <h2>{day}</h2>
+                  <ul className="ops-cards">
+                    {items.map((b) => (
+                      <BookingCard key={b.id} booking={b} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          );
+        }}
+      </QueryState>
+    </section>
   );
 }

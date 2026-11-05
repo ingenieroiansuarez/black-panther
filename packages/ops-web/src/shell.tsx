@@ -3,7 +3,7 @@
 import type { Role } from "@bp/contracts";
 import { locales, type Locale, type MessageKey } from "@bp/i18n";
 import { Button, EmptyState, LoadingSkeleton, PantherMark } from "@bp/ui-web";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useOps, useOpsQuery } from "./provider";
 import { stepOtherActors } from "@bp/api-client";
 
@@ -21,6 +21,10 @@ export type LinkComponent = ComponentType<{
 }>;
 
 const PlainLink: LinkComponent = ({ children, ...rest }) => <a {...rest}>{children}</a>;
+
+const LinkCtx = createContext<LinkComponent>(PlainLink);
+/** The portal's link component (next/link in the apps), so views can link between pages. */
+export const useOpsLink = () => useContext(LinkCtx);
 
 export interface OpsShellProps {
   titleKey: MessageKey;
@@ -93,7 +97,7 @@ export function OpsShell({
       </nav>
       <div className="ops-layout">
         <main id="main" tabIndex={-1} className="ops-main">
-          {children}
+          <LinkCtx.Provider value={L}>{children}</LinkCtx.Provider>
         </main>
         <SimConsole ownRoles={ownRoles} />
       </div>

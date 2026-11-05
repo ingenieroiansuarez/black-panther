@@ -4,6 +4,7 @@ export {
   OpsShell,
   SimConsole,
   QueryState,
+  useOpsLink,
   type NavItem,
   type LinkComponent,
   type OpsShellProps,
@@ -15,3 +16,4 @@ export * from "./views/dispatch";
 export * from "./views/control";
 export * from "./views/events";
 export * from "./views/support";
+export * from "./views/provider";
