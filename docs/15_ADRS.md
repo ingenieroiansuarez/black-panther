@@ -32,3 +32,15 @@
 
 ## Open decisions (nonblocking for M1)
 Brand artwork rights and final mascot illustration; real payment provider; identity provider; maps/routing provider; mobile push vendor; AI provider and speech/image adapters; storage provider; precise retention/SLO policies; production age/eligibility workflow; production external partner onboarding. Record each selection as an ADR, never hardcode assumptions.
+
+## Implementation ADRs (added during M0/M1)
+
+**ADR-009:** Internal workspace packages (`@bp/*`) export TypeScript source directly (`exports: ./src/index.ts`) and are compiled by the consuming app (Next.js `transpilePackages`, Vitest). No separate package build step in the prototype. Rationale: fewer moving parts, instant type feedback. Reversible: add `tsup` builds if a package is published or consumed by Metro/Expo with different needs. Status PROPOSED.
+
+**ADR-010:** Shared components take already-translated strings as props; only apps call the translator. Keeps `ui-web`/`ui-mobile` free of i18n coupling and of hardcoded copy. Status PROPOSED.
+
+**ADR-011:** `ui-mobile` component tests run through `react-native-web` in jsdom (Vitest alias). This verifies behaviour and accessibility props only; on-device screen-reader and emulator smoke tests remain a later gate. Status PROPOSED.
+
+**ADR-012:** M1 customer-web cart and Panther AI responses are client-side demo state backed by deterministic fixtures (`apps/customer-web/src/lib/fixtures.ts`). The cart is mirrored to `sessionStorage` purely for demo continuity and is **not** a system of record; it moves to `simulator-api` in M4 per ADR-003. Status PROPOSED, temporary.
+
+**ADR-013:** Token adjustments for contrast: added `brand.pinkHover` (#F7AFD2), `gold300`, `bg.raised` (#271D2D) and status colors (success/warning/danger/info), and set `text.onBrand` to the canvas color so text on pink/gold buttons passes 4.5:1. Every text/background pair in `contrastPairs` is asserted in tests. Status PROPOSED, needs visual approval with ADR-007.
