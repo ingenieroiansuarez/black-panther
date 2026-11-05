@@ -1,11 +1,16 @@
 import {
+  Actor,
   Address,
+  AuditEvent,
+  Booking,
   Cart,
   CatalogItem,
   CheckoutSession,
   ConfirmCheckout,
   CreateCheckoutSession,
   EventDraft,
+  Delivery,
+  InventoryPosition,
   NewAddress,
   Order,
   type ItemKind,
@@ -32,10 +37,34 @@ import {
   transitionOrder,
   updateLine,
   canRequestCancel,
+  assertBookingTransition,
+  assertDeliveryTransition,
+  assertVersion,
+  authorize,
+  findBookingConflict,
+  can,
+  type OpsAction,
 } from "@bp/domain";
 import type { z } from "zod";
-import { CATALOG, ESTIMATOR_REFS, PACKAGE_TEMPLATES, PROVIDERS, SEED_ADDRESSES } from "./seed";
-import { ApiError, type CustomerApi, type EventQuote, type FaultKind } from "./types";
+import {
+  ACTOR,
+  ACTORS,
+  CATALOG,
+  ESTIMATOR_REFS,
+  ITEM,
+  PACKAGE_TEMPLATES,
+  PROVIDERS,
+  SEED_ADDRESSES,
+} from "./seed";
+import {
+  ApiError,
+  type CustomerApi,
+  type DriverStatus,
+  type EventQuote,
+  type FaultKind,
+  type MockApi,
+  type OpsApi,
+} from "./types";
 
 export interface MockStorage {
   load(): string | null;
@@ -52,7 +81,7 @@ export interface MockApiOptions {
 }
 
 interface State {
-  v: 2;
+  v: 4;
   counter: number;
   stock: Record<string, number | null>;
   cart: Cart;
@@ -63,6 +92,13 @@ interface State {
   orders: Record<string, Order>;
   drafts: Record<string, EventDraft>;
   faults: FaultKind[];
+  /* M3 operations */
+  deliveries: Record<string, Delivery>;
+  bookings: Record<string, Booking>;
+  inventoryVersion: Record<string, number>;
+  driversOnline: Record<string, boolean>;
+  audit: AuditEvent[];
+  clockOffsetMinutes: number;
 }
 
 function uuidFrom(seed: number, n: number): string {
@@ -72,7 +108,7 @@ function uuidFrom(seed: number, n: number): string {
 
 function initialState(seed: number): State {
   return {
-    v: 2,
+    v: 4,
     counter: 0,
     stock: Object.fromEntries(CATALOG.map((c) => [c.id, c.available])),
     cart: { id: uuidFrom(seed, 0), version: 0, lines: [] },
@@ -82,6 +118,12 @@ function initialState(seed: number): State {
     orders: {},
     drafts: {},
     faults: [],
+    deliveries: {},
+    bookings: {},
+    inventoryVersion: Object.fromEntries(CATALOG.map((c) => [c.id, 1])),
+    driversOnline: { [ACTOR.driverA]: true, [ACTOR.driverB]: false },
+    audit: [],
+    clockOffsetMinutes: 0,
   };
 }
 
@@ -90,10 +132,12 @@ function initialState(seed: number): State {
  * functions; all responses are validated against @bp/contracts schemas before returning.
  * State can be persisted for demo continuity but is not a system of record (ADR-012/015).
  */
-export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
+export function createMockApi(opts: MockApiOptions = {}): MockApi {
   const seed = opts.seed ?? 1;
   const latency = opts.latencyMs ?? 0;
-  const now = opts.now ?? (() => new Date());
+  const realNow = opts.now ?? (() => new Date());
+  /** Virtual clock: real (or injected) time plus the simulation offset. */
+  const now = () => new Date(realNow().getTime() + s.clockOffsetMinutes * 60_000);
   let s: State = load() ?? initialState(seed);
   let correlation = 0;
 
@@ -102,7 +146,7 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       const raw = opts.storage?.load();
       if (!raw) return null;
       const parsed = JSON.parse(raw) as State;
-      return parsed?.v === 2 ? parsed : null;
+      return parsed?.v === 4 ? parsed : null;
     } catch {
       return null;
     }
@@ -183,6 +227,93 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       issues,
       total: cartTotal(lines),
     };
+  }
+
+  /* ---------- M3 helpers: journal, bookings, deliveries ---------- */
+
+  let correlationScope: string | null = null;
+  /** Appends to the ordered event journal (docs/05 "Transition event shape"). */
+  function record(
+    actor: Actor,
+    aggregateType: AuditEvent["aggregateType"],
+    aggregateId: string,
+    aggregateVersion: number,
+    eventType: string,
+    payload: Record<string, unknown> = {}
+  ) {
+    const orgId = actor.organizationId;
+    s.audit.push({
+      eventId: newId(),
+      sequence: s.audit.length + 1,
+      aggregateType,
+      aggregateId,
+      aggregateVersion,
+      eventType,
+      actorId: actor.id,
+      organizationId: orgId,
+      occurredAt: iso(),
+      correlationId: correlationScope ?? `corr-${seed}-${s.audit.length + 1}`,
+      payload,
+    });
+  }
+  const actorById = (id: string) => ACTORS.find((a) => a.id === id);
+  const CUSTOMER = actorById(ACTOR.customerA)!;
+  const SYSTEM_ACTOR: Actor = { id: ACTOR.orgAdmin, name: "System", role: "ORG_ADMIN", organizationId: null };
+
+  const providerOf = (id: string) => PROVIDERS.find((p) => p.id === id);
+  const needsDelivery = (o: Order) => o.lines.some((l) => l.kind === "PRODUCT" || l.kind === "RENTAL");
+  const bookingsOf = (orderId: string) => Object.values(s.bookings).filter((b) => b.orderId === orderId);
+  const deliveryOf = (orderId: string) => Object.values(s.deliveries).find((d) => d.orderId === orderId);
+
+  /** Service lines become bookings: AUTO providers confirm, MANUAL providers must accept (FLOW-004). */
+  function onOrderCreated(o: Order) {
+    record(CUSTOMER, "ORDER", o.id, o.version, "order.created", { providerId: o.providerId });
+    const start =
+      o.window.kind === "SCHEDULED" && o.window.start
+        ? o.window.start
+        : new Date(now().getTime() + 2 * 3_600_000).toISOString();
+    for (const l of o.lines.filter((x) => x.kind === "SERVICE")) {
+      const b: Booking = {
+        id: newId(),
+        orderId: o.id,
+        providerId: o.providerId,
+        itemId: l.itemId,
+        title: l.title,
+        hours: l.quantity,
+        start,
+        end: new Date(Date.parse(start) + l.quantity * 3_600_000).toISOString(),
+        state: "REQUESTED",
+        version: 1,
+        createdAt: iso(),
+      };
+      const auto =
+        providerOf(o.providerId)?.confirmationMode === "AUTO" &&
+        !findBookingConflict({ ...b, state: "CONFIRMED" }, Object.values(s.bookings));
+      b.state = auto ? "CONFIRMED" : "PENDING_ACCEPTANCE";
+      b.version = 2;
+      s.bookings[b.id] = Booking.parse(b);
+      record(CUSTOMER, "BOOKING", b.id, b.version, auto ? "booking.confirmed" : "booking.pending", {
+        orderId: o.id,
+      });
+      if (auto) moveOrder(o.id, ["ACCEPTED"], "SYSTEM", SYSTEM_ACTOR);
+    }
+  }
+
+  /** Applies one or more order transitions in sequence, journaling each. */
+  function moveOrder(
+    id: string,
+    path: Order["state"][],
+    who: "PROVIDER" | "SYSTEM" | "CUSTOMER",
+    actor: Actor
+  ) {
+    // Steps the order has already passed are skipped, so callers can name the whole path.
+    const at = path.indexOf(s.orders[id]!.state);
+    for (const to of at >= 0 ? path.slice(at + 1) : path) {
+      const o = s.orders[id]!;
+      s.orders[id] = transitionOrder(o, to, who, iso());
+      record(actor, "ORDER", id, s.orders[id]!.version, `order.${to.toLowerCase()}`);
+    }
+    return s.orders[id]!;
   }
 
   const api: CustomerApi = {
@@ -334,6 +465,7 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           };
           s.orders[order.id] = Order.parse(order);
           orderIds.push(order.id);
+          onOrderCreated(s.orders[order.id]!);
         }
         s.cart = removeCommitted(s.cart, cs.selectedLineIds);
         cs = {
@@ -367,6 +499,7 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
         if (!canRequestCancel(o.state))
           fail("INVALID_TRANSITION", "This order can no longer be cancelled", { state: o.state });
         s.orders[id] = transitionOrder(o, "CANCEL_REQUESTED", "CUSTOMER", iso());
+        record(CUSTOMER, "ORDER", id, s.orders[id]!.version, "order.cancel_requested");
         return s.orders[id]!;
       }),
 
@@ -473,6 +606,8 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           const at = iso();
           for (const o of Object.values(s.orders)) {
             if (isTerminal(o.state)) continue;
+            // Orders with a delivery or bookings are driven by the operations apps (M3), not this shortcut.
+            if (deliveryOf(o.id) || (bookingsOf(o.id).length && o.state !== "CANCEL_REQUESTED")) continue;
             const next = nextSimulatedState(o.state);
             if (next)
               s.orders[o.id] = transitionOrder(
@@ -498,5 +633,484 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
       },
     },
   };
-  return api;
+
+  /* ---------- Operations API (M3) ---------- */
+
+  function ops(actorId: string): OpsApi {
+    const me = (): Actor => actorById(actorId) ?? fail("AUTH_REQUIRED", "Unknown demo actor");
+    /** Runs a command for this actor: authorization, journal correlation, contract validation. */
+    const newestFirst = (x: { createdAt: string; id: string }, y: { createdAt: string; id: string }) =>
+      x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : x.id < y.id ? 1 : -1;
+    const cmd = <T>(schema: z.ZodType<T> | null, fn: (a: Actor) => T) =>
+      call(schema, () => {
+        const a = me();
+        correlationScope = cid();
+        try {
+          return fn(a);
+        } finally {
+          correlationScope = null;
+        }
+      });
+    const guard = (a: Actor, action: OpsAction, orgId?: string | null) => {
+      authorize(a, action, orgId);
+    };
+
+    const orderFor = (a: Actor, id: string, action: OpsAction, expected?: number) => {
+      const o = s.orders[id] ?? fail("RESOURCE_NOT_FOUND", "Order not found");
+      guard(a, action, o.providerId);
+      assertVersion(o.version, expected);
+      return o;
+    };
+    const bookingFor = (a: Actor, id: string, action: OpsAction, expected?: number) => {
+      const b = s.bookings[id] ?? fail("RESOURCE_NOT_FOUND", "Booking not found");
+      guard(a, action, b.providerId);
+      assertVersion(b.version, expected);
+      return b;
+    };
+    const deliveryFor = (a: Actor, id: string, action: OpsAction, expected?: number) => {
+      const d = s.deliveries[id] ?? fail("RESOURCE_NOT_FOUND", "Delivery not found");
+      guard(a, action, d.providerId);
+      if (a.role === "DRIVER" && action === "delivery.work" && d.driverId !== a.id) {
+        fail("FORBIDDEN_SCOPE", "This delivery is not assigned to you");
+      }
+      assertVersion(d.version, expected);
+      return d;
+    };
+    const pendingOffer = (d: Delivery) => {
+      const last = d.assignments[d.assignments.length - 1];
+      return last?.status === "OFFERED" ? last : undefined;
+    };
+
+    const setBooking = (a: Actor, b: Booking, to: Booking["state"], extra: Partial<Booking> = {}) => {
+      assertBookingTransition(b.state, to);
+      const next = Booking.parse({ ...b, ...extra, state: to, version: b.version + 1 });
+      s.bookings[b.id] = next;
+      record(a, "BOOKING", b.id, next.version, `booking.${to.toLowerCase()}`, { orderId: b.orderId });
+      return next;
+    };
+    /** Keeps the order in step with its bookings once every booking agrees. */
+    const syncOrderWithBookings = (a: Actor, orderId: string) => {
+      const bs = bookingsOf(orderId);
+      const all = (...st: Booking["state"][]) => bs.every((b) => st.includes(b.state));
+      const o = s.orders[orderId]!;
+      if (isTerminal(o.state)) return;
+      if (all("DECLINED", "EXPIRED") && o.state === "CREATED")
+        moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
+      else if (all("COMPLETED"))
+        moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
+      else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
+        moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
+      else if (all("CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED") && o.state === "CREATED")
+        moveOrder(orderId, ["ACCEPTED"], "PROVIDER", a);
+    };
+
+    const dropoffOf = (addressId: string) => {
+      const ad = s.addresses.find((x) => x.id === addressId) ?? SEED_ADDRESSES[0]!;
+      return { line1: ad.line1, city: ad.city, postalCode: ad.postalCode, deliveryNotes: ad.deliveryNotes };
+    };
+    const setDelivery = (a: Actor, d: Delivery, to: Delivery["state"], extra: Partial<Delivery> = {}) => {
+      assertDeliveryTransition(d.state, to);
+      const next = Delivery.parse({ ...d, ...extra, state: to, version: d.version + 1, updatedAt: iso() });
+      s.deliveries[d.id] = next;
+      record(a, "DELIVERY", d.id, next.version, `delivery.${to.toLowerCase()}`, { orderId: d.orderId });
+      return next;
+    };
+    const driverStatus = (driver: Actor): DriverStatus => ({
+      actor: driver,
+      online: !!s.driversOnline[driver.id],
+      activeDeliveryId:
+        Object.values(s.deliveries).find(
+          (d) => d.driverId === driver.id && !["DELIVERED", "RETURNED", "UNASSIGNED"].includes(d.state)
+        )?.id ?? null,
+    });
+    const visibleToDriver = (a: Actor, d: Delivery) =>
+      d.driverId === a.id || pendingOffer(d)?.driverId === a.id;
+
+    const placeOrder = (lines: Array<[string, number]>) => {
+      // Uses the same checkout path as the customer apps, as Customer A.
+      for (const [itemId, q] of lines) {
+        const it = item(itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+        s.cart = addLine(s.cart, it, q, newId);
+      }
+      const ids = s.cart.lines.filter((l) => lines.some(([i]) => i === l.itemId)).map((l) => l.id);
+      const cs = startCheckout(
+        s.cart,
+        ids,
+        ids.length === s.cart.lines.length ? "COMBINED" : "PARTIAL",
+        (id) => s.stock[id] ?? null,
+        newId
+      );
+      if (cs.state !== "AWAITING_PAYMENT") fail("AVAILABILITY_CHANGED", "Demo order items are not available");
+      s.checkouts[cs.id] = cs;
+      return cs;
+    };
+
+    return {
+      me: () => call(Actor, () => me()),
+
+      listOrders: () =>
+        cmd(Order.array(), (a) => {
+          guard(a, "order.read");
+          const all = Object.values(s.orders).sort(newestFirst);
+          return a.organizationId && a.role !== "DRIVER"
+            ? all.filter((o) => o.providerId === a.organizationId)
+            : all;
+        }),
+      acceptOrder: (id, v) =>
+        cmd(Order, (a) => {
+          orderFor(a, id, "order.accept", v);
+          return moveOrder(id, ["ACCEPTED"], "PROVIDER", a);
+        }),
+      rejectOrder: (id, reason, v) =>
+        cmd(Order, (a) => {
+          const o = orderFor(a, id, "order.accept", v);
+          if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
+          moveOrder(id, ["REJECTED"], "PROVIDER", a);
+          // Release the stock this order reserved (invariant 3: held inventory is released).
+          for (const l of o.lines)
+            if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+          record(a, "ORDER", id, s.orders[id]!.version, "order.rejection_reason", {
+            reason: reason.slice(0, 280),
+          });
+          return s.orders[id]!;
+        }),
+      startPreparing: (id, v) =>
+        cmd(Order, (a) => {
+          orderFor(a, id, "order.prepare", v);
+          return moveOrder(id, ["PREPARING"], "PROVIDER", a);
+        }),
+      markReady: (id, v) =>
+        cmd(Order, (a) => {
+          const o = orderFor(a, id, "order.prepare", v);
+          moveOrder(id, ["READY"], "PROVIDER", a);
+          if (needsDelivery(o)) {
+            const d: Delivery = {
+              id: newId(),
+              orderId: id,
+              providerId: o.providerId,
+              state: "CREATED",
+              version: 1,
+              driverId: null,
+              dropoff: dropoffOf(o.addressId),
+              itemCount: o.lines.reduce((n, l) => n + l.quantity, 0),
+              assignments: [],
+              evidence: [],
+              createdAt: iso(),
+              updatedAt: iso(),
+            };
+            s.deliveries[d.id] = d;
+            record(a, "DELIVERY", d.id, 1, "delivery.created", { orderId: id });
+            setDelivery(a, d, "UNASSIGNED");
+          } else {
+            moveOrder(id, ["FULFILLING", "FULFILLED"], "PROVIDER", a);
+          }
+          return s.orders[id]!;
+        }),
+      decideCancellation: (id, approve, v) =>
+        cmd(Order, (a) => {
+          const o = orderFor(a, id, "order.accept", v);
+          if (o.state !== "CANCEL_REQUESTED") fail("INVALID_TRANSITION", "No cancellation is pending");
+          if (approve) {
+            for (const l of o.lines)
+              if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+            for (const b of bookingsOf(id)) if (b.state === "CONFIRMED") setBooking(a, b, "CANCELLED");
+            return moveOrder(id, ["CANCELLED"], "PROVIDER", a);
+          }
+          return moveOrder(id, ["CANCEL_DENIED", "PREPARING"], "PROVIDER", a);
+        }),
+
+      listInventory: () =>
+        cmd(InventoryPosition.array(), (a) => {
+          guard(a, "inventory.read");
+          return CATALOG.filter(
+            (c) =>
+              (c.kind === "PRODUCT" || c.kind === "RENTAL") &&
+              s.stock[c.id] != null &&
+              (!a.organizationId || c.providerId === a.organizationId)
+          ).map((c) => ({
+            itemId: c.id,
+            providerId: c.providerId,
+            title: c.title,
+            onHand: s.stock[c.id]!,
+            version: s.inventoryVersion[c.id] ?? 1,
+          }));
+        }),
+      adjustInventory: (itemId, onHand, v) =>
+        cmd(InventoryPosition, (a) => {
+          const c = CATALOG.find((x) => x.id === itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+          guard(a, "inventory.adjust", c.providerId);
+          if (s.stock[itemId] == null) fail("VALIDATION_FAILED", "This item has no tracked stock");
+          if (!Number.isInteger(onHand) || onHand < 0 || onHand > 9999)
+            fail("VALIDATION_FAILED", "Stock must be 0 to 9999");
+          const version = s.inventoryVersion[itemId] ?? 1;
+          assertVersion(version, v);
+          const before = s.stock[itemId];
+          s.stock[itemId] = onHand;
+          s.inventoryVersion[itemId] = version + 1;
+          record(a, "INVENTORY", itemId, version + 1, "inventory.adjusted", { before, after: onHand });
+          return { itemId, providerId: c.providerId, title: c.title, onHand, version: version + 1 };
+        }),
+
+      listBookings: () =>
+        cmd(Booking.array(), (a) => {
+          guard(a, "booking.read");
+          const all = Object.values(s.bookings).sort((x, y) =>
+            x.start < y.start ? -1 : x.start > y.start ? 1 : x.id < y.id ? -1 : 1
+          );
+          return a.organizationId ? all.filter((b) => b.providerId === a.organizationId) : all;
+        }),
+      acceptBooking: (id, v) =>
+        cmd(Booking, (a) => {
+          const b = bookingFor(a, id, "booking.decide", v);
+          const clash = findBookingConflict({ ...b, state: "CONFIRMED" }, Object.values(s.bookings));
+          if (clash)
+            fail("BOOKING_CONFLICT", "Overlaps another confirmed booking", {
+              conflictingBookingId: clash.id,
+            });
+          const next = setBooking(a, b, "CONFIRMED");
+          syncOrderWithBookings(a, b.orderId);
+          return next;
+        }),
+      declineBooking: (id, reason, v) =>
+        cmd(Booking, (a) => {
+          const b = bookingFor(a, id, "booking.decide", v);
+          if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
+          const next = setBooking(a, b, "DECLINED", { declineReason: reason.slice(0, 280) });
+          syncOrderWithBookings(a, b.orderId);
+          return next;
+        }),
+      checkInBooking: (id, v) =>
+        cmd(Booking, (a) => {
+          const next = setBooking(a, bookingFor(a, id, "booking.work", v), "CHECKED_IN");
+          syncOrderWithBookings(a, next.orderId);
+          return next;
+        }),
+      startBooking: (id, v) =>
+        cmd(Booking, (a) => {
+          const next = setBooking(a, bookingFor(a, id, "booking.work", v), "IN_PROGRESS");
+          syncOrderWithBookings(a, next.orderId);
+          return next;
+        }),
+      completeBooking: (id, v) =>
+        cmd(Booking, (a) => {
+          const next = setBooking(a, bookingFor(a, id, "booking.work", v), "COMPLETED");
+          syncOrderWithBookings(a, next.orderId);
+          return next;
+        }),
+
+      listDeliveries: () =>
+        cmd(Delivery.array(), (a) => {
+          guard(a, "delivery.read");
+          const all = Object.values(s.deliveries).sort(newestFirst);
+          if (a.role === "DRIVER") return all.filter((d) => visibleToDriver(a, d));
+          return a.organizationId ? all.filter((d) => d.providerId === a.organizationId) : all;
+        }),
+      listDrivers: () =>
+        cmd(null, (a) => {
+          guard(a, "delivery.assign");
+          return ACTORS.filter((x) => x.role === "DRIVER").map(driverStatus);
+        }),
+      offerDelivery: (id, driverId, v) =>
+        cmd(Delivery, (a) => {
+          let d = deliveryFor(a, id, "delivery.assign", v);
+          const driver = actorById(driverId);
+          if (driver?.role !== "DRIVER") fail("VALIDATION_FAILED", "Not a driver");
+          if (!s.driversOnline[driverId]) fail("VALIDATION_FAILED", "Driver is offline", { driverId });
+          if (d.state !== "UNASSIGNED" && d.state !== "ASSIGNED")
+            fail("INVALID_TRANSITION", "Only deliveries not yet picked up can be (re)assigned", {
+              allowedActions: [],
+            });
+          const offer = pendingOffer(d);
+          if (offer?.driverId === driverId) fail("VALIDATION_FAILED", "Already offered to this driver");
+          // Reassignment never overwrites history: the previous assignment is revoked, a new revision is appended.
+          const assignments = d.assignments.map((x) =>
+            x.status === "OFFERED" || (x.status === "ACCEPTED" && x.driverId === d.driverId)
+              ? { ...x, status: "REVOKED" as const }
+              : x
+          );
+          assignments.push({
+            id: newId(),
+            driverId,
+            revision: d.assignments.length + 1,
+            status: "OFFERED",
+            at: iso(),
+            byActorId: a.id,
+          });
+          if (d.state === "ASSIGNED") {
+            d = setDelivery(a, d, "UNASSIGNED", { driverId: null, assignments });
+            record(a, "DELIVERY", id, d.version, "delivery.reassigned", { toDriverId: driverId });
+          } else {
+            d = Delivery.parse({ ...d, assignments, version: d.version + 1, updatedAt: iso() });
+            s.deliveries[id] = d;
+            record(a, "DELIVERY", id, d.version, "delivery.offered", { driverId });
+          }
+          return d;
+        }),
+      myStatus: () =>
+        cmd(null, (a) => {
+          guard(a, "driver.availability");
+          return driverStatus(a);
+        }),
+      setAvailability: (online) =>
+        cmd(null, (a) => {
+          guard(a, "driver.availability");
+          s.driversOnline[a.id] = online;
+          record(a, "SIMULATION", a.id, 0, online ? "driver.online" : "driver.offline");
+          return driverStatus(a);
+        }),
+      acceptOffer: (id, v) =>
+        cmd(Delivery, (a) => {
+          guard(a, "delivery.work");
+          const d = s.deliveries[id] ?? fail("RESOURCE_NOT_FOUND", "Delivery not found");
+          assertVersion(d.version, v);
+          const offer = pendingOffer(d);
+          if (offer?.driverId !== a.id) fail("FORBIDDEN_SCOPE", "This offer is not yours or was withdrawn");
+          const assignments = d.assignments.map((x) =>
+            x === offer ? { ...x, status: "ACCEPTED" as const, at: iso() } : x
+          );
+          return setDelivery(a, d, "ASSIGNED", { driverId: a.id, assignments });
+        }),
+      declineOffer: (id, v) =>
+        cmd(Delivery, (a) => {
+          guard(a, "delivery.work");
+          const d = s.deliveries[id] ?? fail("RESOURCE_NOT_FOUND", "Delivery not found");
+          assertVersion(d.version, v);
+          const offer = pendingOffer(d);
+          if (offer?.driverId !== a.id) fail("FORBIDDEN_SCOPE", "This offer is not yours or was withdrawn");
+          const next = Delivery.parse({
+            ...d,
+            assignments: d.assignments.map((x) =>
+              x === offer ? { ...x, status: "DECLINED" as const, at: iso() } : x
+            ),
+            version: d.version + 1,
+            updatedAt: iso(),
+          });
+          s.deliveries[id] = next;
+          record(a, "DELIVERY", id, next.version, "delivery.offer_declined");
+          return next;
+        }),
+      arriveAtPickup: (id, v) =>
+        cmd(Delivery, (a) => setDelivery(a, deliveryFor(a, id, "delivery.work", v), "AT_PICKUP")),
+      confirmPickup: (id, note, v) =>
+        cmd(Delivery, (a) => {
+          const d = deliveryFor(a, id, "delivery.work", v);
+          if (!note.trim()) fail("VALIDATION_FAILED", "A pickup check note is required");
+          const next = setDelivery(a, d, "PICKED_UP", {
+            evidence: [...d.evidence, { kind: "PICKUP", note: note.slice(0, 280), at: iso() }],
+          });
+          moveOrder(d.orderId, ["FULFILLING"], "SYSTEM", a);
+          return next;
+        }),
+      departPickup: (id, v) =>
+        cmd(Delivery, (a) => setDelivery(a, deliveryFor(a, id, "delivery.work", v), "IN_TRANSIT")),
+      arriveAtDropoff: (id, v) =>
+        cmd(Delivery, (a) => setDelivery(a, deliveryFor(a, id, "delivery.work", v), "AT_DROPOFF")),
+      completeDelivery: (id, verification, note, v) =>
+        cmd(Delivery, (a) => {
+          const d = deliveryFor(a, id, "delivery.work", v);
+          const order = s.orders[d.orderId]!;
+          // Policy flag: product orders need the (simulated) recipient check; never a real ID capture.
+          const required = order.lines.some((l) => l.kind === "PRODUCT");
+          const result = required ? verification : "NOT_REQUIRED";
+          const evidence = [
+            ...d.evidence,
+            { kind: "DROPOFF" as const, note: note.slice(0, 280), verification: result, at: iso() },
+          ];
+          if (result === "SIM_FAILED") {
+            return setDelivery(a, d, "DELIVERY_FAILED", {
+              evidence,
+              failureReason: "Recipient check failed (simulated)",
+            });
+          }
+          const next = setDelivery(a, d, "DELIVERED", { evidence });
+          moveOrder(d.orderId, ["FULFILLED"], "SYSTEM", a);
+          return next;
+        }),
+      reportException: (id, reason, v) =>
+        cmd(Delivery, (a) => {
+          const d = deliveryFor(a, id, "delivery.work", v);
+          if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
+          return setDelivery(a, d, "DELIVERY_FAILED", {
+            failureReason: reason.slice(0, 280),
+            evidence: [...d.evidence, { kind: "EXCEPTION", note: reason.slice(0, 280), at: iso() }],
+          });
+        }),
+      startReturn: (id, v) =>
+        cmd(Delivery, (a) => setDelivery(a, deliveryFor(a, id, "delivery.work", v), "RETURNING")),
+      confirmReturned: (id, v) =>
+        cmd(Delivery, (a) => {
+          const d = deliveryFor(a, id, "delivery.work", v);
+          const next = setDelivery(a, d, "RETURNED");
+          const o = s.orders[d.orderId]!;
+          // Returned goods go back on the shelf; the order ends as a failed fulfillment.
+          for (const l of o.lines)
+            if (s.stock[l.itemId] != null) s.stock[l.itemId] = s.stock[l.itemId]! + l.quantity;
+          if (o.state === "FULFILLING") moveOrder(o.id, ["FULFILLMENT_FAILED"], "SYSTEM", a);
+          return next;
+        }),
+
+      listAudit: (limit = 100) =>
+        cmd(AuditEvent.array(), (a) => {
+          guard(a, "audit.read");
+          return [...s.audit].reverse().slice(0, limit);
+        }),
+
+      sim: {
+        clock: () => call(null, () => ({ offsetMinutes: s.clockOffsetMinutes, now: iso() })),
+        advanceClock: (minutes) =>
+          cmd(null, (a) => {
+            guard(a, "sim.control");
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 7 * 24 * 60)
+              fail("VALIDATION_FAILED", "1 minute to 7 days");
+            s.clockOffsetMinutes += minutes;
+            record(a, "SIMULATION", "clock", 0, "sim.clock_advanced", { minutes });
+            for (const b of Object.values(s.bookings)) {
+              if (b.state === "PENDING_ACCEPTANCE" && Date.parse(b.start) <= now().getTime()) {
+                setBooking(SYSTEM_ACTOR, b, "EXPIRED");
+                syncOrderWithBookings(SYSTEM_ACTOR, b.orderId);
+              }
+            }
+            return { offsetMinutes: s.clockOffsetMinutes, now: iso() };
+          }),
+        placeDemoOrder: (kind) =>
+          cmd(CheckoutSession, (a) => {
+            guard(a, "sim.control");
+            const lines: Array<[string, number]> =
+              kind === "DELIVERY"
+                ? [
+                    [ITEM.sparkling, 2],
+                    [ITEM.ice, 1],
+                  ]
+                : [[ITEM.bartender, 4]];
+            const cs = placeOrder(lines);
+            record(a, "SIMULATION", cs.id, 0, "sim.demo_order", { kind });
+            return cs;
+          }).then((cs) =>
+            api
+              .confirmCheckout(
+                cs.id,
+                {
+                  addressId: SEED_ADDRESSES[0]!.id,
+                  window: { kind: "ASAP", timeZone: LA },
+                  paymentMethod: "SIM_CARD_OK",
+                },
+                `demo-${cs.id}`
+              )
+              .then((done) => Promise.all(done.orderIds.map((oid) => api.getOrder(oid))))
+          ),
+        injectFault: async (kind) => {
+          if (!can(me(), "sim.control"))
+            throw new ApiError("FORBIDDEN_SCOPE", "Simulation control only", cid());
+          return api.sim.injectFault(kind);
+        },
+        reset: async () => {
+          if (!can(me(), "sim.control"))
+            throw new ApiError("FORBIDDEN_SCOPE", "Simulation control only", cid());
+          return api.sim.reset();
+        },
+      },
+    };
+  }
+
+  return Object.assign(api, { ops });
 }

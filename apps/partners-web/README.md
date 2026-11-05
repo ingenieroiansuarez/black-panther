@@ -1,6 +1,8 @@
-# partners-web
+# partners-web (M3 prototype)
 
-Not implemented yet. Planned for milestone **M3**.
+Partner Portal for fictional partner stores. Acts as **Partner Store 1 · Harbor Cellars** or **Partner Store 2 · Gaslamp Mixers** (switcher in the header); each only sees its own organization's orders and stock.
 
-Specification: `docs/07_SCREEN_INVENTORY.md (partners-web, 25 views)`.
-Do not add code here until the previous milestone gate is accepted (see `docs/14_ROADMAP.md`).
+- `/` incoming orders: accept, reject with a reason, start preparing, mark ready (creates the delivery), decide customer cancellation requests.
+- `/inventory` stock counts with validation and version-checked saves.
+
+All data is simulated (ADR-017). `pnpm dev` (port 3001), `pnpm build && pnpm test:e2e` (port 3300).

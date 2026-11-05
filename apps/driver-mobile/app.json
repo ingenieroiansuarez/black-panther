@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Black Panther Driver (prototype)",
+    "slug": "black-panther-driver",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0A0D",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "bundleIdentifier": "dev.prototype.blackpanther.driver",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "dev.prototype.blackpanther.driver"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

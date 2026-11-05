@@ -1,0 +1,29 @@
+"use client";
+
+import { ACTOR } from "@bp/api-client";
+import { OpsProvider, OpsShell, type LinkComponent, type NavItem } from "@bp/ops-web";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+
+// Module-level constants keep provider inputs referentially stable across renders.
+const ACTOR_IDS: string[] = [ACTOR.dispatcher, ACTOR.support, ACTOR.orgAdmin];
+const OWN_ROLES = ["DISPATCHER"] as const;
+const NAV: NavItem[] = [
+  { href: "/", labelKey: "ops.nav.overview" },
+  { href: "/dispatch", labelKey: "ops.nav.dispatch" },
+  { href: "/orders", labelKey: "ops.nav.orders" },
+  { href: "/journal", labelKey: "ops.nav.journal" },
+];
+const NextLink: LinkComponent = (props) => <Link {...props} />;
+
+export function Portal({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <OpsProvider storageKey="bp.admin" actorIds={ACTOR_IDS}>
+      <OpsShell titleKey="ops.app.admin" nav={NAV} pathname={pathname} linkAs={NextLink} ownRoles={OWN_ROLES}>
+        {children}
+      </OpsShell>
+    </OpsProvider>
+  );
+}

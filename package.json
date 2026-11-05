@@ -10,7 +10,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "test:e2e": "pnpm --filter @bp/customer-web --filter @bp/customer-mobile test:e2e",
+    "test:e2e": "pnpm --filter @bp/customer-web --filter @bp/customer-mobile --filter @bp/partners-web --filter @bp/professionals-web --filter @bp/admin-web --filter @bp/driver-mobile test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
