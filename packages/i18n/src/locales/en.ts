@@ -211,6 +211,7 @@ export const en = {
   "sim.timeout": "Fail next request",
   "sim.stockDrop": "Drop stock at next checkout",
   "sim.done": "Simulation updated",
+  "error.PAYMENT_SIMULATED_DECLINE": "The simulated payment was declined. Nothing changed.",
   "error.DEPENDENCY_UNAVAILABLE": "The service didn't respond. Nothing was changed. Please try again.",
   "error.VALIDATION_FAILED": "Please check the highlighted details.",
   "error.AVAILABILITY_CHANGED": "That item is no longer available in that quantity.",
@@ -636,6 +637,9 @@ export const en = {
   "wallet.reason.order_rejected": "Refund: the store couldn't take this order (simulated).",
   "wallet.reason.order_cancelled": "Refund for a cancelled order (simulated).",
   "wallet.reason.event_change": "Refund for items removed in an event change (simulated).",
+  "wallet.reason.substitution_pricier":
+    "Charged the price difference of a substitute you approved (demo wallet).",
+  "wallet.reason.substitution_cheaper": "Refund of the price difference of a cheaper substitute (simulated).",
   "wallet.reason.paid_order": "Paid for an order with the demo wallet.",
   "notify.title": "Notifications",
   "notify.markAll": "Mark all as read",

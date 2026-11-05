@@ -210,6 +210,7 @@ export const es: Catalog = {
   "sim.timeout": "Fallar la siguiente solicitud",
   "sim.stockDrop": "Bajar inventario en el siguiente pago",
   "sim.done": "Simulación actualizada",
+  "error.PAYMENT_SIMULATED_DECLINE": "El pago simulado fue rechazado. No se cambió nada.",
   "error.DEPENDENCY_UNAVAILABLE": "El servicio no respondió. No se cambió nada. Inténtalo de nuevo.",
   "error.VALIDATION_FAILED": "Revisa los datos marcados.",
   "error.AVAILABILITY_CHANGED": "Ese artículo ya no está disponible en esa cantidad.",
@@ -636,6 +637,10 @@ export const es: Catalog = {
   "wallet.reason.order_rejected": "Reembolso: la tienda no pudo aceptar este pedido (simulado).",
   "wallet.reason.order_cancelled": "Reembolso por un pedido cancelado (simulado).",
   "wallet.reason.event_change": "Reembolso por artículos retirados en un cambio del evento (simulado).",
+  "wallet.reason.substitution_pricier":
+    "Cobro de la diferencia de precio de un sustituto que aprobaste (billetera de demostración).",
+  "wallet.reason.substitution_cheaper":
+    "Reembolso de la diferencia de precio de un sustituto más barato (simulado).",
   "wallet.reason.paid_order": "Pago de un pedido con la billetera de demostración.",
   "notify.title": "Notificaciones",
   "notify.markAll": "Marcar todo como leído",

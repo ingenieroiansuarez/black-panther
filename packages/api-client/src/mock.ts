@@ -669,6 +669,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         if (!o || !["CREATED", "ACCEPTED"].includes(o.state) || left === 0) continue;
         const line = o.lines.find((l) => l.itemId === id);
         if (!line) continue;
+        // A line waiting on the customer's substitution answer keeps its quantity until they answer.
+        if (pendingSubFor(o.id)?.originalItemId === id) continue;
         const take = Math.min(left, line.quantity);
         left -= take;
         const st = s.stock[id];
@@ -1251,8 +1253,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           fail("AVAILABILITY_CHANGED", "The alternative's price changed", { itemId: alt.id });
         if (alt.available !== null && alt.available < x.quantity)
           fail("AVAILABILITY_CHANGED", "The alternative is no longer in stock", { itemId: alt.id });
-        if (alt.available !== null) setStock(alt.id, alt.available - x.quantity);
         const o = s.orders[x.orderId]!;
+        // A wallet-paid order settles the price difference in the wallet, so the amount charged
+        // always equals the order total and a later full refund returns exactly what was paid.
+        const diff = (alt.price.minorUnits - x.originalUnitPrice.minorUnits) * x.quantity;
+        if (s.walletPaid[o.id] && diff > 0 && walletBalance() < diff)
+          fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover the price difference");
+        if (alt.available !== null) setStock(alt.id, alt.available - x.quantity);
         // One line per item: if the order already has the replacement, add to that line.
         const existing = o.lines.find((l) => l.itemId === alt.id);
         const lines = existing
@@ -1269,6 +1276,20 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           from: x.originalItemId,
           to: alt.id,
         });
+        if (s.walletPaid[o.id] && diff > 0)
+          walletAdd(
+            "DEBIT",
+            { currency: o.total.currency, minorUnits: diff },
+            { type: "ORDER", id: o.id },
+            "wallet.reason.substitution_pricier"
+          );
+        if (diff < 0)
+          walletAdd(
+            "REFUND",
+            { currency: o.total.currency, minorUnits: -diff },
+            { type: "ORDER", id: o.id },
+            "wallet.reason.substitution_cheaper"
+          );
         return setSub(CUSTOMER, x, "APPROVED", { decidedAt: iso() });
       }),
 

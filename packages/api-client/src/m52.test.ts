@@ -307,3 +307,73 @@ describe("paying with the demo wallet", () => {
     expect(wallet.entries[0]).toMatchObject({ kind: "CREDIT", reasonKey: "wallet.reason.order_rejected" });
   });
 });
+
+describe("substitutions with wallet payments and event changes (PR #7 review)", () => {
+  it("a cheaper substitute on a wallet-paid order credits the difference, so a full cancel returns what was paid", async () => {
+    const w = world();
+    await w.api.addToCart(ITEM.sparkling, 1);
+    const first = await checkoutAll(w.api, "sub-earn");
+    const tk = await w.api.openTicket({ orderId: first.orderIds[0]!, message: "Bottle broken" });
+    await w.support.assignTicket(tk.id);
+    await w.support.resolveTicket(tk.id, { action: "CREDIT", amountMinor: 3200, note: "Broken" });
+
+    await w.api.addToCart(ITEM.sparkling, 1);
+    const cart = await w.api.getCart();
+    const cs = await w.api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "sub-pay-create"
+    );
+    const paid = await w.api.confirmCheckout(
+      cs.id,
+      { ...confirm, paymentMethod: "SIM_WALLET" },
+      "sub-pay-confirm"
+    );
+    const orderId = paid.orderIds[0]!;
+    expect((await w.api.getWallet()).balance.minorUnits).toBe(0);
+
+    await w.harbor.acceptOrder(orderId);
+    const sub = await w.harbor.reportShortage(orderId, ITEM.sparkling, "Shelf empty");
+    expect(sub.proposedItemId).toBe(ITEM.cava);
+    const diff = sub.originalUnitPrice.minorUnits - sub.proposedUnitPrice!.minorUnits;
+    expect(diff).toBeGreaterThan(0);
+    await w.api.decideSubstitution(sub.id, true, sub.version);
+    const wallet = await w.api.getWallet();
+    expect(wallet.balance.minorUnits).toBe(diff);
+    expect(wallet.entries[0]).toMatchObject({
+      kind: "CREDIT",
+      reasonKey: "wallet.reason.substitution_cheaper",
+    });
+
+    await w.api.requestOrderCancel(orderId);
+    await w.harbor.decideCancellation(orderId, true);
+    expect((await w.api.getOrder(orderId)).state).toBe("CANCELLED");
+    expect((await w.api.getWallet()).balance.minorUnits).toBe(3200);
+  });
+
+  it("an event change cannot reduce a line that is waiting on the customer's substitution answer", async () => {
+    const { api, admin, event } = await eventWorld();
+    const product = event.details.items.find((i) => i.kind === "PRODUCT" && i.quantity > 1)!;
+    const order = (await api.listOrders()).find(
+      (o) => event.orderIds.includes(o.id) && o.lines.some((l) => l.itemId === product.referenceId)
+    )!;
+    const staff = (
+      await Promise.all([ACTOR.partnerHarbor, ACTOR.partnerGaslamp].map((id) => api.ops(id).me()))
+    ).find((a) => a.organizationId === order.providerId)!;
+    const partner = api.ops(staff.id);
+    await partner.acceptOrder(order.id);
+    const sub = await partner.reportShortage(order.id, product.referenceId, "Shelf empty");
+
+    const less = event.details.items.map((i) =>
+      i.referenceId === product.referenceId ? { ...i, quantity: i.quantity - 1 } : i
+    );
+    const r = await api.proposeEventRevision(event.id, {
+      baseVersion: 1,
+      details: { ...event.details, items: less },
+      note: "",
+    });
+    expect(await code(admin.decideEventRevision(r.id, true, ""))).toBe("VALIDATION_FAILED");
+    const line = (await api.getOrder(order.id)).lines.find((l) => l.itemId === product.referenceId)!;
+    expect(line.quantity).toBe(sub.quantity);
+    expect((await api.getWallet()).entries).toHaveLength(0);
+  });
+});
