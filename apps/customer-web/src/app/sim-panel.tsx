@@ -5,7 +5,7 @@ import { useApp } from "@/lib/app-state";
 
 /** Developer panel for the simulated backend (docs/10). Never shipped to production. */
 export function SimPanel() {
-  const { api, t, showToast, refreshCart } = useApp();
+  const { api, t, showToast, refreshCart, sharedUrl } = useApp();
   // Fault injection must not call the API afterwards, or the fault would be consumed here.
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
@@ -14,6 +14,9 @@ export function SimPanel() {
   return (
     <details className="sim-panel" data-testid="sim-panel">
       <summary>{t("sim.title")}</summary>
+      <p className="sim-panel__mode" data-testid="sim-mode">
+        {sharedUrl ? t("ops.sim.shared", { url: sharedUrl }) : t("ops.sim.local")}
+      </p>
       <div className="sim-panel__actions">
         <Button
           variant="secondary"

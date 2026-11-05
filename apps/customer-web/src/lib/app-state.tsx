@@ -1,6 +1,7 @@
 "use client";
 
-import { isApiError, type CustomerApi } from "@bp/api-client";
+import { ACTOR, isApiError, type CustomerApi } from "@bp/api-client";
+import { isSharedApi } from "@bp/simulator-sdk";
 import type { Cart } from "@bp/contracts";
 import {
   catalogs,
@@ -40,6 +41,10 @@ interface AppState {
   refreshCart: () => Promise<void>;
   toast: string | null;
   showToast: (message: string) => void;
+  /** Bumped when another app changes the shared world; views add it to their fetch deps. */
+  live: number;
+  /** simulator-api origin in shared mode, else null. */
+  sharedUrl: string | null;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -49,6 +54,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   const [cart, setCart] = useState<Cart | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [live, setLive] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -71,6 +77,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshCart();
   }, [refreshCart]);
+
+  useEffect(() => {
+    if (!isSharedApi(api)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = api.subscribe(ACTOR.customerA, () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refreshCart();
+        setLive((n) => n + 1);
+      }, 80);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [api, refreshCart]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -114,8 +136,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshCart,
       toast,
       showToast,
+      live,
+      sharedUrl: isSharedApi(api) ? api.baseUrl : null,
     };
-  }, [api, locale, setLocale, cart, refreshCart, toast, showToast]);
+  }, [api, locale, setLocale, cart, refreshCart, toast, showToast, live]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

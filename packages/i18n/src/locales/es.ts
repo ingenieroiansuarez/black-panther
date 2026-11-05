@@ -395,4 +395,6 @@ export const es: Catalog = {
   "driver.offerFor": "Entrega del pedido {order}",
   "driver.simHint":
     "Los demás actores (socios, despacho) se simulan aquí. Haz un pedido y ejecuta sus pasos hasta que llegue una oferta.",
+  "ops.sim.shared": "Simulador compartido: {url}. Todas las apps conectadas ven los mismos datos.",
+  "ops.sim.local": "Simulación local: los datos se quedan en esta pestaña.",
 };

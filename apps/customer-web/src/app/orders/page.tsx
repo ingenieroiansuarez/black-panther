@@ -7,9 +7,9 @@ import { ErrorState, orderTone, useProviders } from "@/lib/catalog-view";
 import { useAsync } from "@/lib/use-async";
 
 export default function OrdersPage() {
-  const { api, t, money, dateTime, errorText } = useApp();
+  const { api, t, money, dateTime, errorText, live } = useApp();
   const providerName = useProviders();
-  const { data, error, loading, reload } = useAsync(() => api.listOrders(), [api]);
+  const { data, error, loading, reload } = useAsync(() => api.listOrders(), [api, live]);
 
   if (loading && !data) return <LoadingSkeleton label={t("common.loading")} lines={5} />;
   if (error) return <ErrorState message={errorText(error)} onRetry={reload} />;

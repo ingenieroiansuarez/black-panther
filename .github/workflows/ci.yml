@@ -38,7 +38,7 @@ jobs:
           include-hidden-files: true
 
   e2e:
-    name: Playwright smoke (customer, partners, professionals, control center, driver web builds)
+    name: Playwright (per-app smoke and cross-app shared simulator)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -67,4 +67,6 @@ jobs:
             apps/professionals-web/test-results
             apps/admin-web/test-results
             apps/driver-mobile/test-results
+            tests/e2e/playwright-report
+            tests/e2e/test-results
           retention-days: 7

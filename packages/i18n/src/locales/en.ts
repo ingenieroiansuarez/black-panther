@@ -397,6 +397,8 @@ export const en = {
   "driver.offerFor": "Delivery for order {order}",
   "driver.simHint":
     "Other actors (partners, dispatch) are simulated here. Place an order, then run their steps until an offer arrives.",
+  "ops.sim.shared": "Shared simulator: {url}. Every app on it sees the same data.",
+  "ops.sim.local": "In-app simulation: data stays in this tab.",
 } as const;
 
 export type MessageKey = keyof typeof en;

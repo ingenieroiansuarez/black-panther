@@ -9,6 +9,7 @@ const config: NextConfig = {
     "@bp/api-client",
     "@bp/contracts",
     "@bp/domain",
+    "@bp/simulator-sdk",
   ],
   poweredByHeader: false,
   // Linting runs as its own CI step (`pnpm lint`) with the shared flat config.

@@ -1,4 +1,5 @@
-import { createMockApi, isApiError, type CustomerApi } from "@bp/api-client";
+import { ACTOR, createMockApi, isApiError, type CustomerApi } from "@bp/api-client";
+import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
 import type { Cart } from "@bp/contracts";
 import {
   catalogs,
@@ -55,17 +56,20 @@ interface AppState {
   /** Switches tab: resets the stack to that tab's root screen. */
   reset: (r: Route) => void;
   back: () => void;
+  /** Bumped when another app changes the shared world. */
+  live: number;
 }
 
 const Ctx = createContext<AppState | null>(null);
 
 let defaultApi: CustomerApi | null = null;
 /**
- * The same deterministic mock adapter as customer-web (ADR-015), kept in memory: the mobile
- * prototype has no persistence. M4 swaps this for the simulator-api HTTP client.
+ * The shared simulator-api when EXPO_PUBLIC_SIM_API_URL (or `?sim=` on web) points at one
+ * (ADR-019); otherwise the same deterministic in-memory mock as customer-web (ADR-015).
  */
 function getDefaultApi(): CustomerApi {
-  defaultApi ??= createMockApi({ seed: 1, latencyMs: 250 });
+  const shared = resolveSimUrl(process.env.EXPO_PUBLIC_SIM_API_URL ?? null);
+  defaultApi ??= shared ? createHttpApi({ baseUrl: shared }) : createMockApi({ seed: 1, latencyMs: 250 });
   return defaultApi;
 }
 
@@ -74,6 +78,7 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
   const [locale, setLocale] = useState<Locale>(defaultLocale);
   const [cart, setCart] = useState<Cart | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [live, setLive] = useState(0);
   const [stack, setStack] = useState<Route[]>([{ name: "home" }]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -90,6 +95,23 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
   }, [refreshCart]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  // Shared mode: changes made in other apps refetch the cart and live views.
+  useEffect(() => {
+    if (!isSharedApi(api)) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const off = api.subscribe(ACTOR.customerA, () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        void refreshCart();
+        setLive((n) => n + 1);
+      }, 80);
+    });
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [api, refreshCart]);
 
   const showToast = useCallback((m: string) => {
     setToast(m);
@@ -126,8 +148,9 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
       replace: (r) => setStack((s) => [...s.slice(0, -1), r]),
       reset: (r) => setStack([r]),
       back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
+      live,
     };
-  }, [api, locale, cart, refreshCart, toast, showToast, stack]);
+  }, [api, locale, cart, refreshCart, toast, showToast, stack, live]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

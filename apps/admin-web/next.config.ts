@@ -4,6 +4,7 @@ const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: [
     "@bp/ops-web",
+    "@bp/simulator-sdk",
     "@bp/ui-web",
     "@bp/i18n",
     "@bp/design-tokens",
