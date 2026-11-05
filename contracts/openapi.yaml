@@ -186,6 +186,57 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/SupportTicket' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /wallet:
+    get:
+      operationId: getWallet
+      description: Simulated credits and refunds (no real money movement).
+      responses:
+        '200':
+          description: Wallet
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Wallet' }
+  /notifications:
+    get:
+      operationId: listNotifications
+      responses:
+        '200':
+          description: Notification feed, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/NotificationFeed' }
+  /events/{id}/messages:
+    post:
+      operationId: postEventMessage
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200':
+          description: Message added to the event team chat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventMessage' }
   /sim/reset:
     post:
       operationId: resetSimulation
@@ -418,6 +469,70 @@ components:
         messages: { type: array, minItems: 1, items: { type: object } }
         resolution: { type: [object, 'null'] }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WalletEntry:
+      type: object
+      required: [id, kind, amount, source, reasonKey, at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [CREDIT, REFUND] }
+        amount: { type: object }
+        source: { type: object }
+        reasonKey: { type: string }
+        at: { type: string, format: date-time }
+    Wallet:
+      type: object
+      required: [balance, entries]
+      properties:
+        balance: { type: object }
+        entries: { type: array, items: { $ref: '#/components/schemas/WalletEntry' } }
+    Notification:
+      type: object
+      required: [id, sequence, type, aggregateType, aggregateId, href, params, at, read]
+      properties:
+        id: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1 }
+        type: { type: string }
+        aggregateType: { type: string, enum: [ORDER, SUBSTITUTION, EVENT, EVENT_REVISION, TICKET] }
+        aggregateId: { type: string, format: uuid }
+        href: { type: string }
+        params: { type: object }
+        at: { type: string, format: date-time }
+        read: { type: boolean }
+    NotificationFeed:
+      type: object
+      required: [unread, items]
+      properties:
+        unread: { type: integer, minimum: 0 }
+        items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+    TimelineEntry:
+      type: object
+      required: [sequence, type, aggregateType, aggregateId, by, at]
+      properties:
+        sequence: { type: integer, minimum: 1 }
+        type: { type: string }
+        aggregateType: { type: string, enum: [ORDER, EVENT, EVENT_REVISION, SUBSTITUTION] }
+        aggregateId: { type: string, format: uuid }
+        by: { type: string, enum: [ORGANIZER, TEAM, PROVIDER, SYSTEM] }
+        at: { type: string, format: date-time }
+    EventMessage:
+      type: object
+      required: [id, eventId, author, authorId, body, at]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        author: { type: string, enum: [ORGANIZER, TEAM] }
+        authorId: { type: string, format: uuid }
+        body: { type: string, minLength: 1, maxLength: 1000 }
+        at: { type: string, format: date-time }
+    OrderTracking:
+      type: object
+      required: [orderId, deliveryState, driverName, progress, updatedAt]
+      properties:
+        orderId: { type: string, format: uuid }
+        deliveryState: { type: [string, 'null'] }
+        driverName: { type: [string, 'null'] }
+        progress: { type: number, minimum: 0, maximum: 1 }
         updatedAt: { type: string, format: date-time }
     ErrorEnvelope:
       type: object

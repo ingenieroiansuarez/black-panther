@@ -12,7 +12,14 @@ import {
   EventDraft,
   EventRecord,
   EventRevision,
+  EventMessage,
   Delivery,
+  Notification,
+  NotificationFeed,
+  OrderTracking,
+  TimelineEntry,
+  Wallet,
+  WalletEntry,
   InventoryPosition,
   Substitution,
   SupportTicket,
@@ -104,7 +111,7 @@ export interface MockApiOptions {
 }
 
 interface State {
-  v: 5;
+  v: 6;
   counter: number;
   stock: Record<string, number | null>;
   cart: Cart;
@@ -131,6 +138,11 @@ interface State {
   /** Cart line id -> event draft it came from, so checkout can open the event workspace. */
   draftLines: Record<string, string>;
   tickets: Record<string, SupportTicket>;
+  /* M5.2 */
+  wallet: WalletEntry[];
+  /** Highest journal sequence the customer has marked as read. */
+  notifyReadSeq: number;
+  eventMessages: Record<string, EventMessage[]>;
 }
 
 const M5_EMPTY = () => ({
@@ -141,6 +153,7 @@ const M5_EMPTY = () => ({
   draftLines: {},
   tickets: {},
 });
+const M52_EMPTY = () => ({ wallet: [] as WalletEntry[], notifyReadSeq: 0, eventMessages: {} });
 
 function uuidFrom(seed: number, n: number): string {
   const hex = (seed * 1_000_003 + n).toString(16).padStart(12, "0").slice(-12);
@@ -149,7 +162,7 @@ function uuidFrom(seed: number, n: number): string {
 
 function initialState(seed: number): State {
   return {
-    v: 5,
+    v: 6,
     counter: 0,
     stock: Object.fromEntries(CATALOG.map((c) => [c.id, c.available])),
     cart: { id: uuidFrom(seed, 0), version: 0, lines: [] },
@@ -166,6 +179,7 @@ function initialState(seed: number): State {
     audit: [],
     clockOffsetMinutes: 0,
     ...M5_EMPTY(),
+    ...M52_EMPTY(),
   };
 }
 
@@ -187,11 +201,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     try {
       const raw = opts.storage?.load();
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as
-        State | (Omit<State, "v" | keyof ReturnType<typeof M5_EMPTY>> & { v: 4 });
-      // v4 worlds (M2-M4) gain empty M5 collections, so saved demo and simulator state keeps loading.
-      if (parsed?.v === 4) return { ...parsed, v: 5, ...M5_EMPTY() };
-      return parsed?.v === 5 ? parsed : null;
+      const parsed = JSON.parse(raw) as Omit<State, "v"> & { v: number };
+      // Older worlds gain the empty collections added since, so saved demo and simulator state keeps loading.
+      if (parsed?.v === 4) return { ...M5_EMPTY(), ...M52_EMPTY(), ...parsed, v: 6 };
+      if (parsed?.v === 5) return { ...M52_EMPTY(), ...parsed, v: 6 };
+      return parsed?.v === 6 ? (parsed as State) : null;
     } catch {
       return null;
     }
@@ -361,6 +375,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       if (to === "REJECTED" || to === "CANCELLED") {
         const pending = pendingSubFor(id);
         if (pending) setSub(actor, pending, "EXPIRED", { decidedAt: iso() });
+        // Payment is simulated: an order that ends unfulfilled is refunded to the simulated card.
+        walletAdd(
+          "REFUND",
+          s.orders[id]!.total,
+          { type: "ORDER", id },
+          `wallet.reason.order_${to.toLowerCase()}`
+        );
       }
     }
     return s.orders[id]!;
@@ -438,6 +459,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     } else {
       s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
       record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.line_removed", { itemId: x.originalItemId });
+      walletAdd("REFUND", refund, { type: "ORDER", id: o.id }, "wallet.reason.item_removed");
     }
     record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.refund_simulated", {
       minorUnits: refund.minorUnits,
@@ -453,6 +475,278 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         removeOrderLine(a, x);
       }
     }
+  }
+
+  /* ---------- M5.2 helpers: wallet, notifications, timeline, item changes ---------- */
+
+  function walletAdd(
+    kind: WalletEntry["kind"],
+    amount: WalletEntry["amount"],
+    source: WalletEntry["source"],
+    reasonKey: string
+  ) {
+    if (amount.minorUnits <= 0) return;
+    s.wallet.push(WalletEntry.parse({ id: newId(), kind, amount, source, reasonKey, at: iso() }));
+  }
+
+  const short = (id: string) => id.slice(-6).toUpperCase();
+
+  /** Journal entries the customer is told about: things other people or the system did to their records. */
+  const NOTIFY: Record<string, Notification["aggregateType"]> = {
+    "order.accepted": "ORDER",
+    "order.rejected": "ORDER",
+    "order.fulfilling": "ORDER",
+    "order.fulfilled": "ORDER",
+    "order.cancelled": "ORDER",
+    "order.cancel_denied": "ORDER",
+    "order.lines_changed": "ORDER",
+    "substitution.awaiting_approval": "SUBSTITUTION",
+    "substitution.expired": "SUBSTITUTION",
+    "event.revision.applied": "EVENT_REVISION",
+    "event.revision.rejected": "EVENT_REVISION",
+    "event.revision.conflict": "EVENT_REVISION",
+    "event.live": "EVENT",
+    "event.completed": "EVENT",
+    "event.cancelled": "EVENT",
+    "event.message_posted": "EVENT",
+    "ticket.agent_replied": "TICKET",
+    "ticket.resolved": "TICKET",
+  };
+
+  function notificationFeed(): NotificationFeed {
+    const items: Notification[] = [];
+    for (let i = s.audit.length - 1; i >= 0 && items.length < 50; i--) {
+      const ev = s.audit[i]!;
+      const aggregateType = NOTIFY[ev.eventType];
+      if (!aggregateType || ev.actorId === CUSTOMER.id || ev.aggregateType !== aggregateType) continue;
+      if (ev.eventType === "event.message_posted" && ev.payload.author !== "TEAM") continue;
+      let href = "/";
+      const params: Record<string, string> = {};
+      if (aggregateType === "ORDER") {
+        href = `/orders/${ev.aggregateId}`;
+        params.order = short(ev.aggregateId);
+      } else if (aggregateType === "SUBSTITUTION") {
+        const x = s.substitutions[ev.aggregateId];
+        href = `/orders/${x?.orderId ?? ""}`;
+        params.item = x?.originalTitle ?? "";
+      } else if (aggregateType === "EVENT_REVISION" || aggregateType === "EVENT") {
+        const eventId = aggregateType === "EVENT" ? ev.aggregateId : String(ev.payload.eventId ?? "");
+        href = `/events/${eventId}`;
+        params.title = s.events[eventId]?.details.title ?? "";
+      } else {
+        href = `/support/${ev.aggregateId}`;
+      }
+      items.push(
+        Notification.parse({
+          id: ev.eventId,
+          sequence: ev.sequence,
+          type: ev.eventType.replace(/\./g, "_"),
+          aggregateType,
+          aggregateId: ev.aggregateId,
+          href,
+          params,
+          at: ev.occurredAt,
+          read: ev.sequence <= s.notifyReadSeq,
+        })
+      );
+    }
+    return { unread: items.filter((n) => !n.read).length, items };
+  }
+
+  const TIMELINE = new Set([
+    "event.confirmed",
+    "event.updated",
+    "event.orders_linked",
+    "event.preparing",
+    "event.live",
+    "event.completed",
+    "event.cancelled",
+    "event.on_hold",
+    "event.revision.reviewing",
+    "event.revision.applied",
+    "event.revision.rejected",
+    "event.revision.withdrawn",
+    "event.revision.conflict",
+    "order.created",
+    "order.accepted",
+    "order.rejected",
+    "order.preparing",
+    "order.ready",
+    "order.fulfilling",
+    "order.fulfilled",
+    "order.cancelled",
+    "order.lines_changed",
+    "order.line_substituted",
+    "substitution.awaiting_approval",
+    "substitution.approved",
+    "substitution.rejected",
+    "substitution.expired",
+  ]);
+
+  function eventTimeline(e: EventRecord): TimelineEntry[] {
+    const orders = new Set(e.orderIds);
+    const by = (actorId: string): TimelineEntry["by"] => {
+      const role = actorById(actorId)?.role;
+      if (role === "CUSTOMER") return "ORGANIZER";
+      if (role === "PARTNER_STAFF" || role === "PROFESSIONAL" || role === "DRIVER") return "PROVIDER";
+      return "TEAM";
+    };
+    return s.audit
+      .filter((ev) => {
+        if (!TIMELINE.has(ev.eventType)) return false;
+        if (ev.aggregateType === "EVENT") return ev.aggregateId === e.id;
+        if (ev.aggregateType === "EVENT_REVISION") return ev.payload.eventId === e.id;
+        if (ev.aggregateType === "ORDER") return orders.has(ev.aggregateId);
+        if (ev.aggregateType === "SUBSTITUTION") return orders.has(String(ev.payload.orderId));
+        return false;
+      })
+      .map((ev) =>
+        TimelineEntry.parse({
+          sequence: ev.sequence,
+          type: ev.eventType.replace(/\./g, "_"),
+          aggregateType: ev.aggregateType,
+          aggregateId: ev.aggregateId,
+          by: by(ev.actorId),
+          at: ev.occurredAt,
+        })
+      )
+      .reverse();
+  }
+
+  /**
+   * Applies an approved revision's item changes to the partner orders behind the event (ADR-021):
+   * increases become a supplementary order per provider; decreases come off orders the provider has
+   * not started preparing, with a simulated refund. Anything else refuses the approval as a whole.
+   */
+  function applyItemChanges(a: Actor, e: EventRecord, next: EventDetails): string[] {
+    const qty = (items: EventDetails["items"], id: string) =>
+      items.filter((i) => i.referenceId === id).reduce((n, i) => n + i.quantity, 0);
+    const ids = [...new Set([...e.details.items, ...next.items].map((i) => i.referenceId))].sort();
+    const template = e.orderIds.map((id) => s.orders[id]).find(Boolean);
+    const extra = new Map<string, Order["lines"]>();
+    const orderIds = [...e.orderIds];
+    for (const id of ids) {
+      const delta = qty(next.items, id) - qty(e.details.items, id);
+      if (!delta) continue;
+      const c = item(id) ?? fail("VALIDATION_FAILED", "Unknown catalog item", { itemId: id });
+      if (delta > 0) {
+        if (c.available !== null && c.available < delta)
+          fail("AVAILABILITY_CHANGED", `Only ${c.available} of ${c.title} available`, { itemId: id });
+        const lines = extra.get(c.providerId) ?? [];
+        lines.push({ itemId: id, kind: c.kind, title: c.title, quantity: delta, unitPrice: c.price });
+        extra.set(c.providerId, lines);
+        continue;
+      }
+      if (c.kind === "SERVICE")
+        fail("VALIDATION_FAILED", "Booked services can't be reduced in a revision; ask support", {
+          itemId: id,
+        });
+      let left = -delta;
+      // Newest orders first, so a supplementary order is undone before the original is touched.
+      const newestFirst = [...orderIds].sort((x, y) => {
+        const cx = s.orders[x]?.createdAt ?? "";
+        const cy = s.orders[y]?.createdAt ?? "";
+        return cx === cy ? (x < y ? 1 : -1) : cx < cy ? 1 : -1;
+      });
+      for (const oid of newestFirst) {
+        const o = s.orders[oid];
+        if (!o || !["CREATED", "ACCEPTED"].includes(o.state) || left === 0) continue;
+        const line = o.lines.find((l) => l.itemId === id);
+        if (!line) continue;
+        const take = Math.min(left, line.quantity);
+        left -= take;
+        const st = s.stock[id];
+        if (st !== null && st !== undefined) setStock(id, st + take);
+        const lines = o.lines
+          .map((l) => (l.itemId === id ? { ...l, quantity: l.quantity - take } : l))
+          .filter((l) => l.quantity > 0);
+        const refund = multiply(line.unitPrice, take);
+        if (!lines.length) {
+          moveOrder(o.id, ["CANCEL_REQUESTED", "CANCELLED"], "SYSTEM", a);
+        } else {
+          s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
+          record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.lines_changed", {
+            itemId: id,
+            quantity: -take,
+          });
+          walletAdd("REFUND", refund, { type: "ORDER", id: o.id }, "wallet.reason.event_change");
+        }
+      }
+      if (left > 0)
+        fail("VALIDATION_FAILED", "Some of these items are already being prepared and can't be reduced", {
+          itemId: id,
+        });
+    }
+    if (extra.size && !template) fail("VALIDATION_FAILED", "This event has no order to extend");
+    for (const [providerId, lines] of [...extra].sort(([x], [y]) => (x < y ? -1 : 1))) {
+      for (const l of lines) {
+        const st = s.stock[l.itemId];
+        if (st !== null && st !== undefined) setStock(l.itemId, st - l.quantity);
+      }
+      const at = iso();
+      const o = Order.parse({
+        id: newId(),
+        checkoutId: template!.checkoutId,
+        providerId,
+        state: "CREATED",
+        version: 1,
+        lines,
+        total: orderTotal(lines),
+        addressId: template!.addressId,
+        window: template!.window,
+        createdAt: at,
+        history: [{ state: "CREATED", at, actor: "SYSTEM" }],
+      });
+      s.orders[o.id] = o;
+      orderIds.push(o.id);
+      onOrderCreated(o);
+      record(a, "ORDER", o.id, o.version, "order.lines_changed", { eventId: e.id, supplementary: true });
+    }
+    return orderIds.sort();
+  }
+
+  function tracking(o: Order): OrderTracking {
+    const d = Object.values(s.deliveries).find((x) => x.orderId === o.id);
+    const PROGRESS: Record<string, number> = {
+      CREATED: 0.05,
+      UNASSIGNED: 0.05,
+      ASSIGNED: 0.15,
+      AT_PICKUP: 0.3,
+      PICKED_UP: 0.45,
+      IN_TRANSIT: 0.65,
+      AT_DROPOFF: 0.9,
+      DELIVERED: 1,
+      DELIVERY_FAILED: 0.9,
+      RETURNING: 0.5,
+      RETURNED: 0,
+    };
+    return OrderTracking.parse({
+      orderId: o.id,
+      deliveryState: d?.state ?? null,
+      driverName: d?.driverId ? (actorById(d.driverId)?.name ?? null) : null,
+      progress: d ? (PROGRESS[d.state] ?? 0) : o.state === "FULFILLED" ? 1 : 0,
+      updatedAt: d?.updatedAt ?? o.history.at(-1)!.at,
+    });
+  }
+
+  function postMessage(a: Actor, e: EventRecord, author: EventMessage["author"], body: string) {
+    const text = body.trim();
+    if (!text) fail("VALIDATION_FAILED", "Write a message first");
+    if (text.length > 1000) fail("VALIDATION_FAILED", "Messages are limited to 1000 characters");
+    if (e.state === "COMPLETED" || e.state === "CANCELLED")
+      fail("INVALID_TRANSITION", `A ${e.state} event's chat is closed`, { allowedActions: [] });
+    const m = EventMessage.parse({
+      id: newId(),
+      eventId: e.id,
+      author,
+      authorId: a.id,
+      body: text,
+      at: iso(),
+    });
+    s.eventMessages[e.id] = [...(s.eventMessages[e.id] ?? []), m];
+    // The journal keeps who wrote and when, never the message text (docs/12: no free text in logs).
+    record(a, "EVENT", e.id, e.version, "event.message_posted", { author });
+    return m;
   }
 
   const newestFirstAt = (x: { createdAt: string; id: string }, y: { createdAt: string; id: string }) =>
@@ -1013,6 +1307,42 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         });
         return s.events[eventId]!;
       }),
+
+    /* ---------- M5.2 ---------- */
+
+    getWallet: () =>
+      call(Wallet, () => {
+        const credits = s.wallet.filter((w) => w.kind === "CREDIT").map((w) => w.amount);
+        return {
+          balance: credits.length ? sum(credits) : { currency: "USD", minorUnits: 0 },
+          entries: [...s.wallet].reverse(),
+        };
+      }),
+    listNotifications: () => call(NotificationFeed, () => notificationFeed()),
+    markNotificationsRead: (upToSequence) =>
+      call(NotificationFeed, () => {
+        if (!Number.isInteger(upToSequence) || upToSequence < 0)
+          fail("VALIDATION_FAILED", "upToSequence must be a whole number");
+        // Read state only moves forward and never past the journal.
+        s.notifyReadSeq = Math.max(s.notifyReadSeq, Math.min(upToSequence, s.audit.length));
+        return notificationFeed();
+      }),
+    getEventTimeline: (eventId) =>
+      call(TimelineEntry.array(), () => {
+        const e = s.events[eventId] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+        if (e.ownerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Event not found");
+        return eventTimeline(e);
+      }),
+    listEventMessages: (eventId) =>
+      call(EventMessage.array(), () => {
+        const e = s.events[eventId] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+        if (e.ownerId !== CUSTOMER.id) fail("RESOURCE_NOT_FOUND", "Event not found");
+        return s.eventMessages[eventId] ?? [];
+      }),
+    postEventMessage: (eventId, body) =>
+      call(EventMessage, () => postMessage(CUSTOMER, ownEvent(eventId), "ORGANIZER", body)),
+    getOrderTracking: (orderId) =>
+      call(OrderTracking, () => tracking(s.orders[orderId] ?? fail("RESOURCE_NOT_FOUND", "Order not found"))),
 
     listTickets: () =>
       call(SupportTicket.array(), () =>
@@ -1637,8 +1967,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
             return setRevision(a, r, "CONFLICT", { ...decided, decisionNote: decisionNote || undefined });
           setRevision(a, r, "APPROVED", decided);
           const version = e.version + 1;
+          const orderIds = applyItemChanges(a, e, r.details);
           s.events[e.id] = EventRecord.parse({
-            ...e,
+            ...s.events[e.id]!,
+            orderIds,
             details: structuredClone(r.details),
             version,
             quoteTotal: quoteEvent(r.details.items, item).total,
@@ -1650,6 +1982,22 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
               providerIds: r.impact.affectedProviderIds,
             });
           return setRevision(a, s.revisions[id]!, "APPLIED", { appliedVersion: version });
+        }),
+      listEventMessages: (eventId) =>
+        cmd(EventMessage.array(), (a) => {
+          guard(a, "event.read");
+          if (!s.events[eventId]) fail("RESOURCE_NOT_FOUND", "Event not found");
+          return s.eventMessages[eventId] ?? [];
+        }),
+      postEventMessage: (eventId, body) =>
+        cmd(EventMessage, (a) => {
+          guard(a, "event.operate");
+          return postMessage(
+            a,
+            s.events[eventId] ?? fail("RESOURCE_NOT_FOUND", "Event not found"),
+            "TEAM",
+            body
+          );
         }),
       advanceEvent: (id, to) =>
         cmd(EventRecord, (a) => {
@@ -1723,12 +2071,14 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
               ),
             ],
           });
-          if (amount)
+          if (amount) {
             record(a, "TICKET", id, next.version, "ticket.credit_simulated", {
               orderId: t.orderId,
               minorUnits: amount.minorUnits,
               currency: amount.currency,
             });
+            walletAdd("CREDIT", amount, { type: "TICKET", id }, "wallet.reason.support_credit");
+          }
           return next;
         }),
 
