@@ -11,6 +11,7 @@ import {
   type ItemKind,
 } from "@bp/contracts";
 import {
+  MAX_QTY,
   addLine,
   assertCheckoutTransition,
   estimateEventNeeds,
@@ -151,6 +152,15 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
     }
   }
 
+  /** Draft items whose quantity, merged with the same item already in the cart, exceeds MAX_QTY. */
+  const overCartLimit = (items: EventDraft["items"]): string[] => {
+    const wanted = new Map<string, number>();
+    for (const it of items) wanted.set(it.referenceId, (wanted.get(it.referenceId) ?? 0) + it.quantity);
+    return [...wanted]
+      .filter(([ref, q]) => q + (s.cart.lines.find((l) => l.itemId === ref)?.quantity ?? 0) > MAX_QTY)
+      .map(([ref]) => ref);
+  };
+
   const getCheckoutOrFail = (id: string) =>
     s.checkouts[id] ?? fail("RESOURCE_NOT_FOUND", "Checkout not found");
 
@@ -252,7 +262,11 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           s.cart = removeLine(s.cart, lineId);
           selected = selected.filter((l) => l !== lineId);
         }
-        const next = revalidate({ ...cs, selectedLineIds: selected });
+        // Removing the last selected line ends the session. It keeps its original selection
+        // (the contract requires at least one id) so the record shows what was abandoned.
+        const next: CheckoutSession = selected.length
+          ? revalidate({ ...cs, selectedLineIds: selected })
+          : { ...cs, state: "CANCELLED", issues: [], groups: [], total: { ...cs.total, minorUnits: 0 } };
         next.retainedLineIds = s.cart.lines
           .filter((l) => !next.selectedLineIds.includes(l.id))
           .map((l) => l.id);
@@ -270,6 +284,10 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
           return s.checkouts[id]!; // retry returns the same result, never duplicate orders
         }
         let cs = getCheckoutOrFail(id);
+        // Only an open session can be confirmed; revalidation must never reopen a terminal one.
+        if (cs.state !== "AWAITING_PAYMENT" && cs.state !== "REQUIRES_ACTION") {
+          fail("INVALID_TRANSITION", `Checkout is ${cs.state}`, { allowedActions: [] });
+        }
         if (!s.addresses.some((a) => a.id === req.addressId)) fail("VALIDATION_FAILED", "Unknown address");
         if (req.window.kind === "SCHEDULED" && (!req.window.start || new Date(req.window.start) <= now())) {
           fail("VALIDATION_FAILED", "Scheduled time must be in the future");
@@ -392,12 +410,14 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
         const q = quoteEvent(d.items, item);
         if (q.unknown.length)
           fail("VALIDATION_FAILED", "Draft references unknown catalog items", { unknown: q.unknown });
+        const overLimit = overCartLimit(d.items);
         return {
           draftId: id,
           lines: q.lines,
           total: q.total,
           missingFields: missingFields(d),
-          confirmable: isConfirmable(d),
+          overLimit,
+          confirmable: isConfirmable(d) && overLimit.length === 0,
         };
       }),
     draftEventFromPrompt: (prompt, locale) =>
@@ -436,6 +456,10 @@ export function createMockApi(opts: MockApiOptions = {}): CustomerApi {
         const d = s.drafts[id] ?? fail("RESOURCE_NOT_FOUND", "Draft not found");
         if (!isConfirmable(d))
           fail("VALIDATION_FAILED", "Complete the event details first", { missingFields: missingFields(d) });
+        const overLimit = overCartLimit(d.items);
+        // Never silently cap: the cart must hold exactly what the customer saw in the quote.
+        if (overLimit.length)
+          fail("VALIDATION_FAILED", `Quantity above ${MAX_QTY} per cart line`, { overLimit });
         for (const it of d.items) {
           const c = item(it.referenceId) ?? fail("VALIDATION_FAILED", "Unknown item in draft");
           s.cart = addLine(s.cart, c, it.quantity, newId);

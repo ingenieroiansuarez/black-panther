@@ -176,6 +176,66 @@ describe("mock CustomerApi", () => {
     expect(await code(api.addEventDraftToCart(vague.id))).toBe("VALIDATION_FAILED");
   });
 
+  it("a terminal checkout cannot be confirmed again with a new key", async () => {
+    const api = createMockApi({ now: () => NOW });
+    const cart = await api.addToCart(ITEM.sparkling, 1);
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" },
+      "key-terminal-1"
+    );
+    expect((await api.confirmCheckout(cs.id, confirm("SIM_CARD_DECLINE"), "confirm-terminal-1")).state).toBe(
+      "FAILED"
+    );
+    expect(await code(api.confirmCheckout(cs.id, confirm(), "confirm-terminal-2"))).toBe(
+      "INVALID_TRANSITION"
+    );
+    const cancelled = await api.cancelCheckout(
+      (
+        await api.createCheckout(
+          { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" },
+          "key-terminal-2"
+        )
+      ).id
+    );
+    expect(await code(api.confirmCheckout(cancelled.id, confirm(), "confirm-terminal-3"))).toBe(
+      "INVALID_TRANSITION"
+    );
+    expect(await api.listOrders()).toHaveLength(0);
+  });
+
+  it("removing the only line with a stock issue cancels the checkout", async () => {
+    const api = createMockApi({ now: () => NOW });
+    const cart = await api.addToCart(ITEM.sparkling, 1);
+    await api.sim.injectFault("STOCK_DROP");
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: [cart.lines[0]!.id], mode: "COMBINED" },
+      "key-last-line-1"
+    );
+    expect(cs.state).toBe("REQUIRES_ACTION");
+    const next = await api.resolveCheckoutIssue(cs.id, cart.lines[0]!.id, "REMOVE");
+    expect(next.state).toBe("CANCELLED");
+    expect(next.selectedLineIds).toEqual([cart.lines[0]!.id]);
+    expect((await api.getCart()).lines).toHaveLength(0);
+  });
+
+  it("never silently caps quoted event quantities above the cart line limit", async () => {
+    const api = createMockApi({ now: () => NOW });
+    const d = await api.newEventDraft({});
+    const saved = await api.saveEventDraft({
+      ...d,
+      title: "Big night",
+      dateTime: "2027-01-15T04:00:00.000Z",
+      guestCount: 500,
+      venue: "Rooftop",
+      items: [{ kind: "SERVICE", referenceId: ITEM.bartender, quantity: 156 }],
+    });
+    const q = await api.quoteEventDraft(saved.id);
+    expect(q.overLimit).toEqual([ITEM.bartender]);
+    expect(q.confirmable).toBe(false);
+    expect(await code(api.addEventDraftToCart(saved.id))).toBe("VALIDATION_FAILED");
+    expect((await api.getCart()).lines).toHaveLength(0);
+  });
+
   it("persists through storage and restores", async () => {
     let saved: string | null = null;
     const storage = { load: () => saved, save: (x: string) => void (saved = x) };

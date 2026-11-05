@@ -33,6 +33,8 @@ export interface EventQuote {
   lines: QuoteLine[];
   total: { currency: string; minorUnits: number };
   missingFields: EventDraft["missingFields"];
+  /** Catalog ids whose quantity (plus what is already in the cart) exceeds the per-line cart limit. */
+  overLimit: string[];
   confirmable: boolean;
 }
 
