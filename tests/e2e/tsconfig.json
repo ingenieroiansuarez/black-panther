@@ -6,5 +6,5 @@
     "declaration": false,
     "noEmit": true
   },
-  "include": ["specs", "playwright.config.ts"]
+  "include": ["specs", "playwright.config.ts", "teardown.ts"]
 }

@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "eslint specs playwright.config.ts",
+    "lint": "eslint specs playwright.config.ts teardown.ts",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
     "@bp/api-client": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.15.0"

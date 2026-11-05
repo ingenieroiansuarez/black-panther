@@ -1,96 +1,80 @@
 # Implementation status
 
-**Milestone:** M5 prototype hardening, slice **M5.3b**: the admin Control Center and driver app screens.
-**Gate requested:** review of M5.3b. That completes M5.3. M5.4 (hardening and sign-off) is next, and M6 does not start until M5 is accepted.
-**Date:** 2026-11-05. M0–M4, M5.1, M5.2 and M5.3a are merged (PRs #1–#8). Earlier reports are in git history (`docs/IMPLEMENTATION_STATUS.md` at each PR).
+**Milestone:** M5 prototype hardening, slice **M5.4**: hardening and sign-off. This is the last M5 slice.
+**Gate requested:** acceptance of M5 (gate G5), using the demo checklist in `docs/18_DEMO_CHECKLIST.md`. M6 (production backend) does not start until M5 is accepted and M6 is separately authorized.
+**Date:** 2026-11-05. M0–M4, M5.1, M5.2, M5.3a and M5.3b are merged (PRs #1–#9). Earlier reports are in git history (`docs/IMPLEMENTATION_STATUS.md` at each PR).
 
-## 1. Scope (from `docs/07_SCREEN_INVENTORY.md`)
+## 1. Scope (M5 items from `PROMPTS/02_NEXT_MILESTONES.md` still open after M5.3)
 
-| Screens | Status | Evidence |
+| Item | Status | Evidence |
 |---|---|---|
-| SCR-AD-001 overview, 010 exceptions | From M3. Exceptions now link to the order | admin-web M3 e2e |
-| SCR-AD-003/004 orders and detail | Board links to a detail page with its history | ops-web test |
-| SCR-AD-005/009 dispatch and reassignment | From M3 and M4 | admin-web M3 e2e; cross-app M4 |
-| SCR-AD-006/007 drivers and driver detail | Online state, current job, delivered and failed counts, job list | admin-web "M5.3b" e2e |
-| SCR-AD-011..014 events and change approvals | From M5.1 and M5.2 | cross-app M5.2 |
-| SCR-AD-015 professional bookings | Bookings inbox and detail, read-only for the admin | admin-web nav |
-| SCR-AD-016/017 partners and partner detail | Directory, team, recent orders, listings | ops-web test; admin-web e2e |
-| SCR-AD-018 catalog moderation | Hide or show any listing; prices stay with the provider | api-client m53b; cross-app "the org admin hides a listing" |
-| SCR-AD-019/020/021 users, user detail, roles | Read-only directory, role filter, permissions per role | ops-web test; admin-web e2e |
-| SCR-AD-022/023/024 support, ticket, AI escalation | From M5.1 (triage hands off to a person) | cross-app M5.1 |
-| SCR-AD-025 notification center | Per-role platform feed with read state | api-client m53b; cross-app "a help request reaches support's notifications live" |
-| SCR-AD-026..029 simulation console, scenario runner, clock, faults | Scenario runner on the shared simulator with confirm, checks and replay; clock and faults from M3 | cross-app "the scenario runner…" |
-| SCR-AD-030/031 event journal, audit | From M3 | admin-web M3 e2e |
-| SCR-AD-032 metrics | Counts and simulated sales | ops-web test |
-| SCR-AD-033..037 flags, policy, integrations, health, localization | One honest System page, read-only | ops-web test; cross-app health check |
-| SCR-AD-038 admin profile | Acting-as identity and permissions | admin-web e2e |
-| SCR-DR-002..006, 008..016, 018 driver work and history | From M3 and M4 | driver-mobile M3 e2e |
-| SCR-DR-017 earnings | Delivered and returned counts; pay is not calculated (business decision) | driver-mobile "M5.3b" e2e |
-| SCR-DR-019/020 support, profile and settings | Profile tab: status, language, permissions, how to get help | same |
-| Not built | Live operations map (AD-002), route optimization (AD-008), event resource matrix (AD-013 beyond the event list), driver onboarding (DR-001), active route map and navigation handoff (DR-007/011) | see §6 |
+| Accessibility audit | axe on 66 screens across the six apps, customer screens at phone size; keyboard skip-link check on the four web apps. 0 violations at any impact level | `tests/e2e/specs/a11y.spec.ts`; `a11y-summary.json` in CI |
+| Observability traces | One span per simulator call with correlation id, flow, role, outcome, duration and journal events; per-flow and per-method metrics; no arguments or personal data | `apps/simulator-api/src/trace.ts`; `server.test.ts` "traces every call…" |
+| Security test cases | 16 HTTP tests over the docs/12 threat model, and 1 browser test that customer markup renders as text. They found three input-handling gaps, now fixed (ADR-024 §3) | `apps/simulator-api/src/security.test.ts`; `tests/e2e/specs/security.spec.ts` |
+| Contract tests | `pnpm test:contract`: OpenAPI parity and simulator responses parsed with the published schemas | `apps/simulator-api/src/contract.test.ts` |
+| CI | Dependency audit, contract and security steps; accessibility and trace evidence uploaded | `.github/workflows/ci.yml` |
+| Traceability matrix | Every REQ id mapped to screens, contracts, scenarios and tests, plus threat model coverage | `docs/17_TRACEABILITY_MATRIX.md` |
+| Signed-off demo checklist | 20-step walkthrough and 5 manual accessibility checks, with a sign-off column | `docs/18_DEMO_CHECKLIST.md` (waiting for your sign-off) |
 
 ## 2. What was built
 
 | Area | Files | Notes |
 |---|---|---|
-| Contracts | `packages/contracts/src/index.ts`, `contracts/openapi.yaml`, parity test | `DELIVERY` notification aggregate; `Actor`, `Provider` schemas; `GET /admin/directory` |
-| Domain | `packages/domain/src/ops.ts` | `catalog.moderate`, `directory.read` |
-| Engine | `packages/api-client/src/{mock,types,rpc}.ts` | platform feed, `listDirectory`, moderation in `updateListing` |
-| Simulator SDK | `packages/simulator-sdk/src/index.ts` | `listScenarios`, `runScenario` |
-| Ops web kit | `packages/ops-web/src/views/admin.tsx`, `provider.tsx`, `orders.tsx`, `bookings.tsx`, `control.tsx` | drivers, partners, users, profile, metrics, scenarios, system; catalog moderation mode |
-| Admin web | `apps/admin-web/src/app/**` | 16 nav entries, 10 new routes plus detail pages |
-| Driver mobile | `apps/driver-mobile/src/{App,state}.tsx` | history summary, Profile tab |
-| i18n | `packages/i18n/src/locales/{en,es}.ts` | 130 keys, EN and ES parity enforced by tests |
-| Tests | `packages/api-client/src/m53b.test.ts`, `packages/ops-web/src/admin-views.test.tsx`, `apps/driver-mobile/src/app.test.tsx`, `apps/admin-web/e2e/m53b.spec.ts`, `apps/driver-mobile/e2e/m53b.spec.ts`, `tests/e2e/specs/m53b-flows.spec.ts` | |
-| Docs | ADR-023 in `docs/15_ADRS.md`, this report, `docs/screenshots/m5-3b/` | |
+| Tracing | `apps/simulator-api/src/{trace,world,server}.ts` | `X-Correlation-Id` on every RPC response; `GET /v1/sim/traces`, `GET /v1/sim/metrics` (`audit.read`); `SIM_TRACE_LOG=1` prints JSON lines |
+| Hardening | `apps/simulator-api/src/{server,world,main}.ts` | Prototype-key facets refused; argument depth capped at 12; an oversized body closes its connection; non-domain errors answer generically; `createSimServer` refuses production |
+| Tests | `apps/simulator-api/src/{security,contract}.test.ts`, `testing.ts` (shared helper), `tests/e2e/specs/{a11y,security}.spec.ts`, `tests/e2e/teardown.ts` | |
+| E2E config | `tests/e2e/playwright.config.ts`, `package.json` | Adds professionals-web and customer-mobile to the cross-app suite; keeps traces after the run |
+| Dependencies | `package.json`, `pnpm-lock.yaml`, `tests/e2e/package.json` | `@axe-core/playwright` 4.11.0; PostCSS override to 8.5.32; three documented audit exceptions |
+| Scripts | `package.json` | `test:contract`, `test:security`, `audit:deps` |
+| Contracts | `contracts/openapi.yaml` | `/sim/traces`, `/sim/metrics`, `TraceSpan` |
+| Docs | ADR-024 in `docs/15_ADRS.md`, `docs/17_TRACEABILITY_MATRIX.md`, `docs/18_DEMO_CHECKLIST.md`, this report | |
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28)
 
 | Command | Result |
 |---|---|
-| `pnpm format` / `format:check` | pass |
+| `pnpm format:check` | pass |
 | `pnpm lint` | 17/17 tasks pass |
 | `pnpm typecheck` | 17/17 tasks pass |
-| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 55, simulator-api 8, simulator-sdk 6, ops-web 23, customer-web 2, customer-mobile 11, driver-mobile 4 |
+| `pnpm audit:deps` | pass: 0 unaccepted high or critical advisories. 3 high are accepted with reasons (ADR-024 §5); 3 moderate and 1 low are reported |
+| `pnpm test` | 13/13 tasks, 221 tests pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 55, simulator-api **27** (19 new), simulator-sdk 6, ops-web 23, customer-web 2, customer-mobile 11, driver-mobile 4 |
+| `pnpm test:contract` | 9 pass (7 parity, 2 simulator) |
+| `pnpm test:security` | 16 pass |
 | `pnpm build` | 6/6 pass |
-| `pnpm test:e2e` | 84 passed: customer-web 38, customer-mobile 2, partners-web 14, professionals-web 8, admin-web 8 (4 new), driver-mobile 2 (1 new), **cross-app 12** (2 new), each cross-app test ending with replay parity |
+| `pnpm test:e2e` | 93 passed: customer-web 38, customer-mobile 2, partners-web 14, professionals-web 8, admin-web 8, driver-mobile 2, **cross-app 21** (9 new: 8 accessibility, 1 injection). The first full run had one retry: the phone-size customer scan of 21 screens hit the 30 s default timeout. Those tests now allow 120 s, and the accessibility spec passed 8/8 on rerun |
 
-## 4. Screenshots (`docs/screenshots/m5-3b/`)
+## 4. Evidence
 
-| Moment | File |
-|---|---|
-| Dispatcher notifications: a delivery needs a driver | `m5-3b-admin-notifications-desktop.png` |
-| Support agent hears about a new help request, live | `m5-3b-support-notification.png` |
-| Partner detail with a listing hidden by the Org Admin | `m5-3b-admin-partner-detail-desktop.png` |
-| Scenario runner after E2E-001 passed with replay | `m5-3b-scenario-runner.png` |
-| System page at phone size | `m5-3b-admin-system-mobile.png` |
-| Driver profile | `m5-3b-driver-profile.png` |
+- **Accessibility:** CI uploads `a11y-summary.json` in the `m5-evidence` artifact. It lists every screen scanned, the number of rules that passed and any findings. This run had no findings on any screen.
+- **Traces:** the same artifact holds `sim-traces.json`, with per-flow metrics and the last 500 spans of the e2e run.
+- **Screenshots:** this slice changes no screens. Earlier screenshots are in `docs/screenshots/`.
 
 ## 5. Demo
 
+Follow `docs/18_DEMO_CHECKLIST.md`. It starts the simulator and the six apps and walks through 20 steps. Each step names the test that already checks it, and there is a column for your sign-off. To see the traces while you go:
+
 ```bash
-pnpm install
-pnpm dev:sim                                  # simulator-api on http://localhost:4000
-pnpm --filter @bp/customer-web dev            # http://localhost:3000/?sim=http://localhost:4000
-pnpm --filter @bp/admin-web dev               # http://localhost:3003/?sim=http://localhost:4000
-pnpm --filter @bp/driver-mobile web           # Expo web; add ?sim=http://localhost:4000
+curl -s -H "x-demo-actor: e0000000-0000-4000-8000-000000000009" "http://localhost:4000/v1/sim/metrics"
 ```
 
-1. Notifications: act as Support Agent in admin-web and open Notifications. As the customer, open Help on an order and report a missing bottle. The request appears at once.
-2. Moderation: act as Org Admin, open Catalog, and hide Sparkling Rosé. It leaves the customer catalog. The price field is not offered.
-3. Scenarios: as Org Admin open Scenarios, run E2E-001 and confirm. Each check and the replay result are shown.
-4. Driver: open the History and Profile tabs.
+## 6. Known gaps
 
-## 6. Known gaps (carried into M5.4 or later)
-
-- No maps: no live operations map, route optimization, driver route or navigation handoff (ADR-021 §5).
-- Users, partners, roles and organization are read-only. Invitations, role changes and suspensions wait for real identity. There is no event resource matrix beyond the events list.
-- Driver pay, onboarding and account support are out of scope (business decision and real sign-in).
-- Configuration flags and policies cannot be changed at runtime; they are code.
-- Remaining M5 items (M5.4): automated axe and manual assistive-technology pass, observability traces, security test cases, CI hardening, the full traceability matrix and the signed-off demo checklist.
-- Carried over: mobile verified through web export and jsdom, RPC bridge instead of the docs/06 REST matrix, Spanish copy needs native review.
+- The manual screen-reader pass (A1–A5 in the demo checklist) needs a person with VoiceOver or NVDA.
+- Partial requirements, each with its reason in `docs/17`:
+  - real sign-in (IAM-01)
+  - GPS and maps (LOC-01, DRV-01, ADM-01)
+  - Apple Pay, Google Pay and coupons (PAY-01)
+  - professional equipment (PRO-01)
+  - multimodal AI (AI-01)
+- Accepted audit exceptions: Zod 3 (fixed only in Zod 4) and image-size under the Expo bundler. Revisit both before any production work.
+- Traces are an in-memory ring served by the simulator, not OpenTelemetry. That choice belongs to the production backend.
+- Carried over:
+  - mobile is verified through web export and jsdom
+  - the RPC bridge stands in for the docs/06 REST matrix
+  - the Spanish copy needs a native review
 
 ## 7. Next gate
 
-1. Review M5.3b (demo above or screenshots, ADR-023).
-2. Then M5.4: hardening and sign-off.
+1. Review this PR (ADR-024, the matrix and the checklist).
+2. Walk the demo checklist, mark each row, and sign off M5 (G5).
+3. M6, production backend planning, needs separate authorization.
