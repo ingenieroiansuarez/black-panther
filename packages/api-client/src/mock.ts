@@ -143,6 +143,8 @@ interface State {
   /** Highest journal sequence the customer has marked as read. */
   notifyReadSeq: number;
   eventMessages: Record<string, EventMessage[]>;
+  /** Orders paid with the demo wallet: their refunds return to the wallet as credit. */
+  walletPaid: Record<string, true>;
 }
 
 const M5_EMPTY = () => ({
@@ -153,7 +155,12 @@ const M5_EMPTY = () => ({
   draftLines: {},
   tickets: {},
 });
-const M52_EMPTY = () => ({ wallet: [] as WalletEntry[], notifyReadSeq: 0, eventMessages: {} });
+const M52_EMPTY = () => ({
+  wallet: [] as WalletEntry[],
+  notifyReadSeq: 0,
+  eventMessages: {},
+  walletPaid: {} as Record<string, true>,
+});
 
 function uuidFrom(seed: number, n: number): string {
   const hex = (seed * 1_000_003 + n).toString(16).padStart(12, "0").slice(-12);
@@ -486,8 +493,17 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     reasonKey: string
   ) {
     if (amount.minorUnits <= 0) return;
-    s.wallet.push(WalletEntry.parse({ id: newId(), kind, amount, source, reasonKey, at: iso() }));
+    // Money that came out of the demo wallet goes back into it.
+    const k = kind === "REFUND" && source.type === "ORDER" && s.walletPaid[source.id] ? "CREDIT" : kind;
+    s.wallet.push(WalletEntry.parse({ id: newId(), kind: k, amount, source, reasonKey, at: iso() }));
   }
+
+  const walletBalance = () =>
+    s.wallet.reduce(
+      (n, w) =>
+        n + (w.kind === "CREDIT" ? w.amount.minorUnits : w.kind === "DEBIT" ? -w.amount.minorUnits : 0),
+      0
+    );
 
   const short = (id: string) => id.slice(-6).toUpperCase();
 
@@ -1031,6 +1047,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           s.checkouts[id] = cs;
           return cs; // cart untouched; customer can start a new checkout
         }
+        // The demo wallet pays only when its balance covers the whole total (no split payments).
+        if (req.paymentMethod === "SIM_WALLET" && walletBalance() < cs.total.minorUnits) {
+          cs = { ...cs, state: "FAILED", failureCode: "WALLET_INSUFFICIENT" };
+          s.checkouts[id] = cs;
+          return cs;
+        }
         const at = iso();
         const orderIds: string[] = [];
         const orderByLine = new Map<string, string>();
@@ -1065,6 +1087,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           onOrderCreated(s.orders[order.id]!);
         }
         s.cart = removeCommitted(s.cart, cs.selectedLineIds);
+        if (req.paymentMethod === "SIM_WALLET") {
+          for (const oid of orderIds) s.walletPaid[oid] = true;
+          walletAdd("DEBIT", cs.total, { type: "CHECKOUT", id: cs.id }, "wallet.reason.paid_order");
+        }
         openEventsFor(cs.selectedLineIds, orderByLine);
         cs = {
           ...cs,
@@ -1312,9 +1338,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
 
     getWallet: () =>
       call(Wallet, () => {
-        const credits = s.wallet.filter((w) => w.kind === "CREDIT").map((w) => w.amount);
         return {
-          balance: credits.length ? sum(credits) : { currency: "USD", minorUnits: 0 },
+          balance: { currency: "USD", minorUnits: walletBalance() },
           entries: [...s.wallet].reverse(),
         };
       }),

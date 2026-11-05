@@ -475,7 +475,7 @@ components:
       required: [id, kind, amount, source, reasonKey, at]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [CREDIT, REFUND] }
+        kind: { type: string, enum: [CREDIT, REFUND, DEBIT] }
         amount: { type: object }
         source: { type: object }
         reasonKey: { type: string }

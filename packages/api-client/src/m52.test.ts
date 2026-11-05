@@ -261,3 +261,49 @@ describe("state migration", () => {
     expect(JSON.parse(loaded.exportState()).v).toBe(6);
   });
 });
+
+describe("paying with the demo wallet", () => {
+  it("needs the whole total in credit, debits it, and refunds of that order return as credit", async () => {
+    const w = world();
+    await w.api.addToCart(ITEM.sparkling, 1);
+    const first = await checkoutAll(w.api, "earn");
+    const tk = await w.api.openTicket({ orderId: first.orderIds[0]!, message: "Bottle broken" });
+    await w.support.assignTicket(tk.id);
+    await w.support.resolveTicket(tk.id, { action: "CREDIT", amountMinor: 3200, note: "Broken" });
+
+    await w.api.addToCart(ITEM.sparkling, 2);
+    let cart = await w.api.getCart();
+    let cs = await w.api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "wallet-short-create"
+    );
+    cs = await w.api.confirmCheckout(
+      cs.id,
+      { ...confirm, paymentMethod: "SIM_WALLET" },
+      "wallet-short-confirm"
+    );
+    expect(cs).toMatchObject({ state: "FAILED", failureCode: "WALLET_INSUFFICIENT" });
+    expect((await w.api.getCart()).lines).toHaveLength(1); // nothing committed
+
+    await w.api.updateCartLine((await w.api.getCart()).lines[0]!.id, { quantity: 1 });
+    cart = await w.api.getCart();
+    cs = await w.api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "wallet-pay-create"
+    );
+    cs = await w.api.confirmCheckout(
+      cs.id,
+      { ...confirm, paymentMethod: "SIM_WALLET" },
+      "wallet-pay-confirm"
+    );
+    expect(cs.state).toBe("COMPLETED");
+    let wallet = await w.api.getWallet();
+    expect(wallet.balance.minorUnits).toBe(0);
+    expect(wallet.entries[0]).toMatchObject({ kind: "DEBIT", reasonKey: "wallet.reason.paid_order" });
+
+    await w.harbor.rejectOrder(cs.orderIds[0]!, "Closed");
+    wallet = await w.api.getWallet();
+    expect(wallet.balance.minorUnits).toBe(3200);
+    expect(wallet.entries[0]).toMatchObject({ kind: "CREDIT", reasonKey: "wallet.reason.order_rejected" });
+  });
+});

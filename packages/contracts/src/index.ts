@@ -571,14 +571,15 @@ export type SupportTicket = z.infer<typeof SupportTicket>;
 /* ---------- M5.2: wallet, notifications, event timeline and team chat, tracking ---------- */
 
 /**
- * Simulated wallet (docs/12: never a real transfer). CREDIT adds to the balance; REFUND is shown
- * for transparency and goes back to the simulated card, so it does not change the balance.
+ * Simulated wallet (docs/12: never a real transfer). CREDIT adds to the balance and DEBIT (paying
+ * with the demo wallet) takes from it. REFUND is shown for transparency and goes back to the
+ * simulated card, so it does not change the balance; money paid from the wallet comes back as CREDIT.
  */
 export const WalletEntry = z.object({
   id: Uuid,
-  kind: z.enum(["CREDIT", "REFUND"]),
+  kind: z.enum(["CREDIT", "REFUND", "DEBIT"]),
   amount: Money,
-  source: z.object({ type: z.enum(["TICKET", "ORDER"]), id: Uuid }),
+  source: z.object({ type: z.enum(["TICKET", "ORDER", "CHECKOUT"]), id: Uuid }),
   /** i18n key explaining the entry. */
   reasonKey: z.string(),
   at: Timestamp,
