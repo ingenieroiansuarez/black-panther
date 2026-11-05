@@ -5,6 +5,7 @@ import {
   Booking,
   Cart,
   CatalogItem,
+  CatalogListing,
   CheckoutSession,
   ConfirmCheckout,
   CreateCheckoutSession,
@@ -111,7 +112,7 @@ export interface MockApiOptions {
 }
 
 interface State {
-  v: 6;
+  v: 7;
   counter: number;
   stock: Record<string, number | null>;
   cart: Cart;
@@ -145,6 +146,11 @@ interface State {
   eventMessages: Record<string, EventMessage[]>;
   /** Orders paid with the demo wallet: their refunds return to the wallet as credit. */
   walletPaid: Record<string, true>;
+  /* M5.3 */
+  /** Provider edits to seed listings: price and visibility, with a version for concurrent edits. */
+  listings: Record<string, { priceMinor: number; active: boolean; version: number }>;
+  /** Highest journal sequence each ops actor has marked as read. */
+  opsReadSeq: Record<string, number>;
 }
 
 const M5_EMPTY = () => ({
@@ -162,6 +168,11 @@ const M52_EMPTY = () => ({
   walletPaid: {} as Record<string, true>,
 });
 
+const M53_EMPTY = () => ({
+  listings: {} as State["listings"],
+  opsReadSeq: {} as Record<string, number>,
+});
+
 function uuidFrom(seed: number, n: number): string {
   const hex = (seed * 1_000_003 + n).toString(16).padStart(12, "0").slice(-12);
   return `e0000000-0000-4000-8000-${hex}`;
@@ -169,7 +180,7 @@ function uuidFrom(seed: number, n: number): string {
 
 function initialState(seed: number): State {
   return {
-    v: 6,
+    v: 7,
     counter: 0,
     stock: Object.fromEntries(CATALOG.map((c) => [c.id, c.available])),
     cart: { id: uuidFrom(seed, 0), version: 0, lines: [] },
@@ -187,6 +198,7 @@ function initialState(seed: number): State {
     clockOffsetMinutes: 0,
     ...M5_EMPTY(),
     ...M52_EMPTY(),
+    ...M53_EMPTY(),
   };
 }
 
@@ -210,9 +222,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Omit<State, "v"> & { v: number };
       // Older worlds gain the empty collections added since, so saved demo and simulator state keeps loading.
-      if (parsed?.v === 4) return { ...M5_EMPTY(), ...M52_EMPTY(), ...parsed, v: 6 };
-      if (parsed?.v === 5) return { ...M52_EMPTY(), ...parsed, v: 6 };
-      return parsed?.v === 6 ? (parsed as State) : null;
+      if (parsed?.v === 4) return { ...M5_EMPTY(), ...M52_EMPTY(), ...M53_EMPTY(), ...parsed, v: 7 };
+      if (parsed?.v === 5) return { ...M52_EMPTY(), ...M53_EMPTY(), ...parsed, v: 7 };
+      if (parsed?.v === 6) return { ...M53_EMPTY(), ...parsed, v: 7 };
+      return parsed?.v === 7 ? (parsed as State) : null;
     } catch {
       return null;
     }
@@ -229,7 +242,21 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   const iso = () => now().toISOString();
   const item = (id: string): CatalogItem | undefined => {
     const c = CATALOG.find((x) => x.id === id);
-    return c ? { ...c, available: s.stock[c.id] ?? null } : undefined;
+    if (!c) return undefined;
+    const l = s.listings[c.id];
+    return {
+      ...c,
+      ...(l ? { price: { ...c.price, minorUnits: l.priceMinor } } : {}),
+      available: s.stock[c.id] ?? null,
+    };
+  };
+  /** Listings a provider switched off are hidden from customers and cannot be bought. */
+  const isActive = (id: string) => s.listings[id]?.active ?? true;
+  /** Stock as checkout sees it: a listing switched off counts as sold out. */
+  const availableFor = (id: string) => (isActive(id) ? (s.stock[id] ?? null) : 0);
+  const listing = (id: string): CatalogListing => {
+    const it = item(id)!;
+    return { ...it, active: isActive(id), version: s.listings[id]?.version ?? 1 };
   };
   const fail = (
     code: ConstructorParameters<typeof ApiError>[0],
@@ -279,7 +306,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     if (lines.length === 0) {
       return { ...cs, state: "CANCELLED", issues: [] };
     }
-    const issues = findIssues(lines, (id) => s.stock[id] ?? null);
+    const issues = findIssues(lines, availableFor);
     const groups = [...groupByProvider(lines).entries()].map(([providerId, ls]) => ({
       providerId,
       lineIds: ls.map((l) => l.id),
@@ -563,6 +590,72 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           params,
           at: ev.occurredAt,
           read: ev.sequence <= s.notifyReadSeq,
+        })
+      );
+    }
+    return { unread: items.filter((n) => !n.read).length, items };
+  }
+
+  /** True when the provider organization has an order behind the event. */
+  const providerOfEvent = (e: EventRecord, orgId: string) =>
+    e.orderIds.some((id) => s.orders[id]?.providerId === orgId);
+
+  /** What a provider is told about: new work and customer or team decisions on its own records. */
+  const OPS_NOTIFY: Record<string, Notification["aggregateType"]> = {
+    "order.created": "ORDER",
+    "order.cancel_requested": "ORDER",
+    "order.lines_changed": "ORDER",
+    "substitution.approved": "SUBSTITUTION",
+    "substitution.rejected": "SUBSTITUTION",
+    "substitution.expired": "SUBSTITUTION",
+    "booking.pending": "BOOKING",
+    "booking.confirmed": "BOOKING",
+    "event.revision.applied": "EVENT_REVISION",
+  };
+
+  function opsFeed(a: Actor): NotificationFeed {
+    const org =
+      a.organizationId ?? fail("FORBIDDEN_SCOPE", "The provider feed is for partner and professional organizations");
+    const items: Notification[] = [];
+    const read = s.opsReadSeq[a.id] ?? 0;
+    for (let i = s.audit.length - 1; i >= 0 && items.length < 50; i--) {
+      const ev = s.audit[i]!;
+      const aggregateType = OPS_NOTIFY[ev.eventType];
+      if (!aggregateType || ev.aggregateType !== aggregateType || ev.organizationId === org) continue;
+      let href = "/";
+      const params: Record<string, string> = {};
+      if (aggregateType === "ORDER") {
+        if (s.orders[ev.aggregateId]?.providerId !== org) continue;
+        href = `/orders/${ev.aggregateId}`;
+        params.order = short(ev.aggregateId);
+      } else if (aggregateType === "SUBSTITUTION") {
+        const x = s.substitutions[ev.aggregateId];
+        if (x?.providerId !== org) continue;
+        href = `/orders/${x.orderId}`;
+        params.item = x.originalTitle;
+        params.order = short(x.orderId);
+      } else if (aggregateType === "BOOKING") {
+        const b = s.bookings[ev.aggregateId];
+        if (b?.providerId !== org) continue;
+        href = `/bookings/${b.id}`;
+        params.booking = short(b.id);
+      } else {
+        const r = s.revisions[ev.aggregateId];
+        if (!r?.impact.affectedProviderIds.includes(org)) continue;
+        href = `/events/${r.eventId}`;
+        params.title = s.events[r.eventId]?.details.title ?? "";
+      }
+      items.push(
+        Notification.parse({
+          id: ev.eventId,
+          sequence: ev.sequence,
+          type: ev.eventType.replace(/\./g, "_"),
+          aggregateType,
+          aggregateId: ev.aggregateId,
+          href,
+          params,
+          at: ev.occurredAt,
+          read: ev.sequence <= read,
         })
       );
     }
@@ -933,15 +1026,18 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     listProviders: () => call(null, () => structuredClone(PROVIDERS)),
     listCatalog: (kinds?: ItemKind[]) =>
       call(CatalogItem.array(), () =>
-        CATALOG.filter((c) => !kinds || kinds.includes(c.kind)).map((c) => item(c.id)!)
+        CATALOG.filter((c) => (!kinds || kinds.includes(c.kind)) && isActive(c.id)).map((c) => item(c.id)!)
       ),
     getItem: (id) =>
-      call(CatalogItem, () => item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id })),
+      call(CatalogItem, () =>
+        isActive(id) ? (item(id) ?? fail("RESOURCE_NOT_FOUND", "Item not found", { id })) : fail("RESOURCE_NOT_FOUND", "Item not found", { id })
+      ),
 
     getCart: () => call(Cart, () => s.cart),
     addToCart: (itemId, quantity = 1) =>
       call(Cart, () => {
         const it = item(itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+        if (!isActive(itemId)) fail("AVAILABILITY_CHANGED", "This item is not available right now", { itemId });
         s.cart = addLine(s.cart, it, quantity, newId);
         return s.cart;
       }),
@@ -987,7 +1083,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           );
           if (victim) setStock(victim.itemId, Math.max(0, victim.quantity - 1));
         }
-        const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, (id) => s.stock[id] ?? null, newId);
+        const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, availableFor, newId);
         s.checkouts[cs.id] = cs;
         s.idem[key] = { fp, id: cs.id };
         return cs;
@@ -1617,7 +1713,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         s.cart,
         ids,
         ids.length === s.cart.lines.length ? "COMBINED" : "PARTIAL",
-        (id) => s.stock[id] ?? null,
+        availableFor,
         newId
       );
       if (cs.state !== "AWAITING_PAYMENT") fail("AVAILABILITY_CHANGED", "Demo order items are not available");
@@ -1627,6 +1723,46 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
 
     return {
       me: () => call(Actor, () => me()),
+
+      /* ---------- M5.3 provider portals ---------- */
+      listTeam: () =>
+        cmd(Actor.array(), (a) =>
+          a.organizationId ? ACTORS.filter((x) => x.organizationId === a.organizationId) : [a]
+        ),
+      listListings: () =>
+        cmd(CatalogListing.array(), (a) => {
+          guard(a, "catalog.read");
+          return CATALOG.filter((c) => !a.organizationId || c.providerId === a.organizationId).map((c) =>
+            listing(c.id)
+          );
+        }),
+      updateListing: (itemId, patch, v) =>
+        cmd(CatalogListing, (a) => {
+          const c = CATALOG.find((x) => x.id === itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+          guard(a, "catalog.edit", c.providerId);
+          const before = listing(itemId);
+          assertVersion(before.version, v);
+          const priceMinor = patch.priceMinor ?? before.price.minorUnits;
+          if (!Number.isInteger(priceMinor) || priceMinor < 1 || priceMinor > 1_000_000)
+            fail("VALIDATION_FAILED", "Price must be between 0.01 and 10,000.00", { field: "priceMinor" });
+          const active = patch.active ?? before.active;
+          if (priceMinor === before.price.minorUnits && active === before.active)
+            fail("VALIDATION_FAILED", "Nothing changed");
+          s.listings[itemId] = { priceMinor, active, version: before.version + 1 };
+          record(a, "CATALOG", itemId, before.version + 1, "catalog.listing_updated", {
+            priceBefore: before.price.minorUnits,
+            priceAfter: priceMinor,
+            active,
+          });
+          return listing(itemId);
+        }),
+      listNotifications: () => cmd(NotificationFeed, (a) => opsFeed(a)),
+      markNotificationsRead: (upTo) =>
+        cmd(NotificationFeed, (a) => {
+          if (!Number.isInteger(upTo) || upTo < 0) fail("VALIDATION_FAILED", "Invalid sequence");
+          s.opsReadSeq[a.id] = Math.max(s.opsReadSeq[a.id] ?? 0, Math.min(upTo, s.audit.length));
+          return opsFeed(a);
+        }),
 
       listOrders: () =>
         cmd(Order.array(), (a) => {
@@ -1986,12 +2122,20 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       listEvents: () =>
         cmd(EventRecord.array(), (a) => {
           guard(a, "event.read");
-          return Object.values(s.events).sort(newestFirstAt);
+          return Object.values(s.events)
+            .filter((e) => !a.organizationId || providerOfEvent(e, a.organizationId))
+            .sort(newestFirstAt);
         }),
       listEventRevisions: () =>
         cmd(EventRevision.array(), (a) => {
           guard(a, "event.read");
-          return Object.values(s.revisions).sort(newestFirstAt);
+          return Object.values(s.revisions)
+            .filter(
+              (r) =>
+                !a.organizationId ||
+                (s.events[r.eventId] && providerOfEvent(s.events[r.eventId]!, a.organizationId))
+            )
+            .sort(newestFirstAt);
         }),
       decideEventRevision: (id, approve, note) =>
         cmd(EventRevision, (a) => {
@@ -2032,6 +2176,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       listEventMessages: (eventId) =>
         cmd(EventMessage.array(), (a) => {
           guard(a, "event.read");
+          // The organizer's chat is with the events team; providers see the event, not the conversation.
+          if (a.organizationId) fail("FORBIDDEN_SCOPE", "Providers cannot read the organizer's chat");
           if (!s.events[eventId]) fail("RESOURCE_NOT_FOUND", "Event not found");
           return s.eventMessages[eventId] ?? [];
         }),
