@@ -67,7 +67,7 @@ describe("customer-mobile smoke (M2)", () => {
     expect(screen.getAllByTestId("timeline-done")).toHaveLength(6);
   });
 
-  it("E2E-010: a declined test card changes nothing; another method succeeds", async () => {
+  it("E2E-010: a declined card and an empty demo wallet change nothing; a good card succeeds", async () => {
     const { user } = setup();
     await user.click(await screen.findByRole("tab", { name: "Delivery" }));
     await add(user, ROSE, 1);
@@ -80,7 +80,13 @@ describe("customer-mobile smoke (M2)", () => {
     ).toBeInTheDocument();
     await cartTab(1);
     await user.click(screen.getByTestId("retry-payment"));
+    expect(await screen.findByText("Demo wallet credit: $0.00")).toBeInTheDocument();
     await user.click(await screen.findByTestId("pay-SIM_WALLET"));
+    await user.click(screen.getByTestId("place-order"));
+    expect(await screen.findByText(/doesn't cover this total/)).toBeInTheDocument();
+    await cartTab(1);
+    await user.click(screen.getByTestId("retry-payment"));
+    await user.click(await screen.findByTestId("pay-SIM_CARD_OK"));
     await user.click(screen.getByTestId("place-order"));
     await screen.findByTestId("checkout-success");
     await cartTab(0);

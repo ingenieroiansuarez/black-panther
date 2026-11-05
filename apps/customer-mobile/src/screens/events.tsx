@@ -5,6 +5,7 @@ import { catalogs, type MessageKey } from "@bp/i18n";
 import { AIProposalCard, Button, LoadingSkeleton, ProductCard, StatusBadge, TextField } from "@bp/ui-mobile";
 import { useEffect, useState } from "react";
 import { Pressable, Switch, Text, View } from "react-native";
+import { MyEvents } from "./workspace";
 import { useApp, useAsync } from "../state";
 import {
   ErrorState,
@@ -30,6 +31,7 @@ export function EventsScreen() {
     <Screen testID="events">
       <H1>{t("events.title")}</H1>
       <P>{t("events.body")}</P>
+      <MyEvents />
       <Row>
         <Button
           variant="secondary"

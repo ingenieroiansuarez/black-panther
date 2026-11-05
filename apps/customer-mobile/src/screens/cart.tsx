@@ -164,6 +164,7 @@ export function CheckoutScreen({ id }: { id: string }) {
   const session = useAsync(() => api.getCheckout(id), [api, id]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const catalog = useAsync(() => api.listCatalog(), [api]);
+  const wallet = useAsync(() => api.getWallet(), [api]);
   const [addressId, setAddressId] = useState("");
   const [when, setWhen] = useState<"ASAP" | "SCHEDULED">("ASAP");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -265,7 +266,11 @@ export function CheckoutScreen({ id }: { id: string }) {
       <Screen testID="checkout-declined">
         <H1>{t("checkout.title")}</H1>
         <Panel tone="danger" alert>
-          <P>{t("checkout.declined")}</P>
+          <P>
+            {cs.failureCode === "WALLET_INSUFFICIENT"
+              ? t("checkout.walletInsufficient")
+              : t("checkout.declined")}
+          </P>
         </Panel>
         <Button
           label={t("checkout.tryAgain")}
@@ -376,6 +381,9 @@ export function CheckoutScreen({ id }: { id: string }) {
           testID={`pay-${m}`}
         />
       ))}
+      {wallet.data ? (
+        <Notice>{t("checkout.walletBalance", { amount: money(wallet.data.balance.minorUnits) })}</Notice>
+      ) : null}
 
       <H2>{t("checkout.summary.title")}</H2>
       {cs.groups.map((g) => (

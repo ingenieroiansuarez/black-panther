@@ -10,6 +10,7 @@ import { useApp } from "@/lib/app-state";
 import { ErrorState } from "@/lib/catalog-view";
 import { isoToLocalInput, localInputToIso } from "@/lib/time";
 import { useAsync } from "@/lib/use-async";
+import { EventChat, EventTimeline } from "./extras";
 
 const revisionTone = (s: EventRevision["state"]) =>
   s === "APPLIED" || s === "APPROVED"
@@ -70,6 +71,15 @@ export default function EventWorkspacePage() {
       <p className="muted" data-testid="event-version">
         {t("event.version", { version: e.version })}
       </p>
+      <nav className="row-links" aria-label={t("event.sections")}>
+        <a href="#ev-tasks">{t("event.tasks")}</a>
+        <a href="#ev-revs">{t("event.revisions")}</a>
+        <a href="#ev-timeline">{t("event.timeline")}</a>
+        <a href="#ev-chat">{t("event.chat")}</a>
+        <Link href={`/events/${e.id}/documents`} data-testid="event-documents-link">
+          {t("event.documents")}
+        </Link>
+      </nav>
 
       <section className="panel" aria-labelledby="ev-details">
         <h2 id="ev-details">{t("event.workspace")}</h2>
@@ -205,6 +215,9 @@ export default function EventWorkspacePage() {
       {OPEN_FOR_CHANGES.includes(e.state) ? (
         <ProposeChange key={e.version} event={e} onSent={() => (event.reload(), revisions.reload())} />
       ) : null}
+
+      <EventTimeline event={e} stamp={revisions.data?.map((r) => r.state).join() ?? ""} />
+      <EventChat event={e} />
     </article>
   );
 }
@@ -215,6 +228,11 @@ function ProposeChange({ event: e, onSent }: { event: EventRecord; onSent: () =>
   const [hours, setHours] = useState(String(e.details.durationHours));
   const [when, setWhen] = useState(isoToLocalInput(e.details.dateTime));
   const [venue, setVenue] = useState(e.details.venue);
+  const [qty, setQty] = useState<Record<string, string>>(() =>
+    Object.fromEntries(e.details.items.map((i) => [i.referenceId, String(i.quantity)]))
+  );
+  const catalog = useAsync(() => api.listCatalog(), [api]);
+  const title = (id: string) => catalog.data?.find((c) => c.id === id)?.title ?? "…";
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -229,8 +247,17 @@ function ProposeChange({ event: e, onSent }: { event: EventRecord; onSent: () =>
     if (!Number.isInteger(h) || h < 1 || h > 12) next.hours = t("form.required");
     if (!dt) next.when = t("form.required");
     if (!venue.trim()) next.venue = t("form.required");
+    const items = e.details.items
+      .map((i) => ({ ...i, quantity: Number(qty[i.referenceId]) }))
+      .filter((i) => i.quantity !== 0);
+    for (const i of e.details.items) {
+      const n = Number(qty[i.referenceId]);
+      if (!Number.isInteger(n) || n < 0 || n > 99) next[`qty:${i.referenceId}`] = t("event.qtyInvalid");
+    }
+    if (!items.length) next.form = t("event.keepOneItem");
     const details = {
       ...e.details,
+      items,
       guestCount: g,
       durationHours: h,
       dateTime: dt ?? "",
@@ -306,6 +333,26 @@ function ProposeChange({ event: e, onSent }: { event: EventRecord; onSent: () =>
           onChange={(ev) => setVenue(ev.target.value)}
           data-testid="rev-venue"
         />
+        <fieldset className="choice-list" data-testid="rev-items">
+          <legend>{t("event.items")}</legend>
+          <p className="notice">{t("event.itemsHelp")}</p>
+          <div className="form-row">
+            {e.details.items.map((i) => (
+              <TextField
+                key={i.referenceId}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={99}
+                label={title(i.referenceId)}
+                value={qty[i.referenceId] ?? ""}
+                error={errors[`qty:${i.referenceId}`]}
+                onChange={(ev) => setQty({ ...qty, [i.referenceId]: ev.target.value })}
+                data-testid={`rev-qty-${i.referenceId}`}
+              />
+            ))}
+          </div>
+        </fieldset>
         <div className="bp-field">
           <label className="bp-field__label" htmlFor={noteId}>
             {t("event.note")}

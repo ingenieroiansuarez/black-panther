@@ -217,6 +217,17 @@ export const s = StyleSheet.create({
     borderColor: color.border.default,
   },
   cardTitle: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700" },
+  bubble: {
+    borderWidth: 1,
+    borderColor: color.border.default,
+    borderRadius: radius.md,
+    padding: spacing(3),
+    gap: spacing(1),
+    marginRight: spacing(8),
+    backgroundColor: color.bg.raised,
+  },
+  bubbleMine: { marginRight: 0, marginLeft: spacing(8), borderColor: color.brand.pink },
+  bubbleMeta: { color: color.text.secondary, fontSize: typography.size.xs },
   link: {
     color: color.brand.pink,
     fontSize: typography.size.md,
@@ -226,3 +237,48 @@ export const s = StyleSheet.create({
     paddingVertical: spacing(3),
   },
 });
+
+/** A tappable card that opens another screen. */
+export function CardLink({
+  onPress,
+  children,
+  testID,
+  label,
+}: {
+  onPress: () => void;
+  children: ReactNode;
+  testID?: string;
+  label?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={s.card}
+      testID={testID}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** One message in a conversation; own messages sit on the right. */
+export function Bubble({
+  mine,
+  meta,
+  children,
+  testID,
+}: {
+  mine: boolean;
+  meta: string;
+  children: ReactNode;
+  testID?: string;
+}) {
+  return (
+    <View style={[s.bubble, mine ? s.bubbleMine : null]} testID={testID}>
+      <Text style={s.bubbleMeta}>{meta}</Text>
+      <Text style={s.p}>{children}</Text>
+    </View>
+  );
+}

@@ -22,6 +22,7 @@ export default function CheckoutPage() {
   const session = useAsync(() => api.getCheckout(id), [api, id]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const catalog = useAsync(() => api.listCatalog(), [api]);
+  const wallet = useAsync(() => api.getWallet(), [api]);
 
   const [addressId, setAddressId] = useState<string>("");
   const [showNewAddress, setShowNewAddress] = useState(false);
@@ -205,7 +206,11 @@ export default function CheckoutPage() {
 
       {cs.state === "FAILED" ? (
         <section className="panel panel--danger" role="alert" data-testid="checkout-declined">
-          <p>{t("checkout.declined")}</p>
+          <p>
+            {cs.failureCode === "WALLET_INSUFFICIENT"
+              ? t("checkout.walletInsufficient")
+              : t("checkout.declined")}
+          </p>
           <Button
             onClick={() => void retryWithNewSession()}
             loading={busy}
@@ -336,7 +341,15 @@ export default function CheckoutPage() {
                 onChange={() => setMethod(m)}
                 data-testid={`pay-${m}`}
               />
-              <span>{t(`checkout.payment.${m}`)}</span>
+              <span>
+                {t(`checkout.payment.${m}`)}
+                {m === "SIM_WALLET" && wallet.data ? (
+                  <span className="muted" data-testid="wallet-available">
+                    {" · "}
+                    {t("checkout.walletBalance", { amount: money(wallet.data.balance.minorUnits) })}
+                  </span>
+                ) : null}
+              </span>
             </label>
           ))}
         </fieldset>

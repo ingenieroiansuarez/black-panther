@@ -76,10 +76,15 @@ export function CatalogGrid({
   kinds,
   limit,
   testId,
+  filter,
+  emptyTitle,
 }: {
   kinds: CatalogItem["kind"][];
   limit?: number;
   testId?: string;
+  /** Client-side refinement (search text, provider); the kinds still scope the request. */
+  filter?: (item: CatalogItem) => boolean;
+  emptyTitle?: string;
 }) {
   const { api, t, errorText } = useApp();
   const priceLabel = usePriceLabel();
@@ -89,7 +94,8 @@ export function CatalogGrid({
 
   if (loading && !data) return <GridSkeleton count={limit ?? 4} />;
   if (error) return <ErrorState message={errorText(error)} onRetry={reload} />;
-  const items = (data ?? []).slice(0, limit);
+  const items = (data ?? []).filter((c) => !filter || filter(c)).slice(0, limit);
+  if (!items.length && emptyTitle) return <EmptyState title={emptyTitle} testId="catalog-empty" />;
   return (
     <div className="grid" data-testid={testId}>
       {items.map((item) => (

@@ -261,6 +261,7 @@ function EventCard({ event: e }: { event: EventRecord }) {
       <p>
         {t("event.guests")}: {e.details.guestCount} · {t("event.quote")}: {money(e.quoteTotal.minorUnits)}
       </p>
+      <EventMessages event={e} />
       {next.length ? (
         <div className="ops-actions">
           {next.map((to) => (
@@ -278,5 +279,78 @@ function EventCard({ event: e }: { event: EventRecord }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** The team side of the organizer chat (SCR-CW-033). Replies need event.operate; reading needs event.read. */
+function EventMessages({ event: e }: { event: EventRecord }) {
+  const { t, ops, actor, dateTime, showToast, errorText } = useOps();
+  const q = useOpsQuery((o) => o.listEventMessages(e.id));
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const closed = e.state === "COMPLETED" || e.state === "CANCELLED";
+  const canReply = can(actor, "event.operate") && !closed;
+
+  const send = async () => {
+    if (!text.trim()) return setError(t("form.required"));
+    setBusy(true);
+    try {
+      const m = await ops.postEventMessage(e.id, text);
+      q.setData([...(q.data ?? []), m]);
+      setText("");
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const count = q.data?.length ?? 0;
+  return (
+    <details className="ops-details" data-testid="event-messages">
+      <summary>{t("ops.events.messages", { count })}</summary>
+      {q.error ? (
+        <p className="ops-warning" role="alert">
+          {errorText(q.error)}
+        </p>
+      ) : count ? (
+        <ol className="ops-lines" aria-live="polite">
+          {q.data!.map((m) => (
+            <li key={m.id} data-testid={`event-msg-${m.author}`}>
+              <strong>{t(`ops.events.author.${m.author}`)}</strong> · {dateTime(m.at)}: {m.body}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="ops-muted">{t("event.chatEmpty")}</p>
+      )}
+      {canReply ? (
+        <form
+          className="ops-inline-form"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void send();
+          }}
+        >
+          <TextField
+            label={t("ops.events.reply")}
+            value={text}
+            maxLength={1000}
+            error={error}
+            onChange={(ev) => {
+              setText(ev.target.value);
+              setError(undefined);
+            }}
+            data-testid="event-reply"
+          />
+          <Button type="submit" loading={busy} data-testid="event-reply-send">
+            {t("event.chatSend")}
+          </Button>
+        </form>
+      ) : closed ? (
+        <p className="ops-muted">{t("event.chatClosed")}</p>
+      ) : null}
+    </details>
   );
 }
