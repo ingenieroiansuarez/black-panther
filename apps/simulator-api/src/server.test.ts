@@ -243,6 +243,24 @@ describe("simulator-api", () => {
     ])
       expect(all).not.toContain(leak);
 
+    // Reads get their own ids too, so two reads in a row never share a trace.
+    const r1 = await s.rpc(ACTOR.customerA, "customer", "getCart");
+    const r2 = await s.rpc(ACTOR.customerA, "customer", "listOrders");
+    expect(r1.correlationId).not.toBe(r2.correlationId);
+    // A caller-chosen method name is never recorded: telemetry only names allowlisted methods.
+    const junk = `Jane Doe ${"x".repeat(5000)}`;
+    expect((await s.rpc(ACTOR.customerA, "customer", junk)).status).toBe(404);
+    const latest = (await s.get("/v1/sim/traces?limit=500", ACTOR.orgAdmin)).body.data as any[];
+    expect(
+      latest.filter((t) => t.traceId === r1.correlationId || t.traceId === r2.correlationId)
+    ).toHaveLength(2);
+    expect(latest[0]).toMatchObject({
+      name: "customer.(unknown)",
+      flow: "other",
+      outcome: "RESOURCE_NOT_FOUND",
+    });
+    expect(JSON.stringify(latest)).not.toContain("Jane Doe");
+
     const metrics = (await s.get("/v1/sim/metrics", ACTOR.orgAdmin)).body.data;
     const checkout = metrics.byFlow.find((f: any) => f.key === "checkout");
     expect(checkout.calls).toBeGreaterThanOrEqual(3);

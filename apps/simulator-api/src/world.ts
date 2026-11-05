@@ -115,6 +115,7 @@ export class World {
   private projectionSeq = 0;
   private listeners = new Set<Listener>();
   /** Structured JSON logs go to stdout only when SIM_TRACE_LOG=1; spans are always kept in memory. */
+  private callSeq = 0;
   private tracer = new Tracer(process.env.SIM_TRACE_LOG === "1" ? (line) => console.log(line) : undefined);
 
   constructor(
@@ -253,7 +254,9 @@ export class World {
     idempotencyKey?: string
   ): Promise<CallResult> {
     return this.serial(() =>
-      this.traced(actorId, facet, method, () => this.run(actorId, facet, method, args, idempotencyKey))
+      this.traced(actorId, facet, method, (corr) =>
+        this.run(corr, actorId, facet, method, args, idempotencyKey)
+      )
     );
   }
 
@@ -262,18 +265,20 @@ export class World {
     actorId: string,
     facet: RpcFacet,
     method: string,
-    run: () => Promise<CallResult>
+    run: (correlationId: string) => Promise<CallResult>
   ): Promise<CallResult> {
     const t0 = performance.now();
-    const corr = `sim-${this.meta.generation}-${this.log.length + 1}`;
+    // One id per call, reads included: it names the span, the response header and any error envelope.
+    const traceId = `sim-${this.meta.generation}-${++this.callSeq}`;
     const before = this.audit().at(-1)?.sequence ?? 0;
-    const result = await run();
+    const result = await run(traceId);
     const added = result.replayed ? [] : this.eventsAfter(before);
-    const traceId = "error" in result.body ? result.body.error.correlationId : corr;
+    // A caller-chosen method name never reaches telemetry unless it is on the allowlist.
+    const known = Object.hasOwn(METHODS_BY_FACET, facet) && METHODS_BY_FACET[facet].includes(method);
     this.tracer.record({
       traceId,
-      name: `${facet}.${method}`,
-      flow: flowOf(method),
+      name: known ? `${facet}.${method}` : `${facet}.(unknown)`,
+      flow: known ? flowOf(method) : "other",
       actorRole: ACTORS.find((a) => a.id === actorId)?.role ?? "UNKNOWN",
       simulationId: this.meta.simulationId,
       generation: this.meta.generation,
@@ -297,6 +302,7 @@ export class World {
   }
 
   private async run(
+    corr: string,
     actorId: string,
     facet: RpcFacet,
     method: string,
@@ -304,7 +310,6 @@ export class World {
     idempotencyKey?: string
   ): Promise<CallResult> {
     {
-      const corr = `sim-${this.meta.generation}-${this.log.length + 1}`;
       const actor = ACTORS.find((a) => a.id === actorId);
       if (!actor) return errorBody("AUTH_REQUIRED", "Unknown demo actor", corr);
       if (!Object.hasOwn(METHODS_BY_FACET, facet) || !METHODS_BY_FACET[facet].includes(method))
