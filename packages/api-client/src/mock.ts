@@ -357,6 +357,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       const o = s.orders[id]!;
       s.orders[id] = transitionOrder(o, to, who, iso());
       record(actor, "ORDER", id, s.orders[id]!.version, `order.${to.toLowerCase()}`);
+      // An order that ends (rejected or cancelled) has nothing left to substitute.
+      if (to === "REJECTED" || to === "CANCELLED") {
+        const pending = pendingSubFor(id);
+        if (pending) setSub(actor, pending, "EXPIRED", { decidedAt: iso() });
+      }
     }
     return s.orders[id]!;
   }
@@ -419,10 +424,17 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   /** Removes a line the customer did not accept; an order left empty is cancelled with a simulated refund. */
   function removeOrderLine(a: Actor, x: Substitution) {
     const o = s.orders[x.orderId]!;
+    // Defensive: an order that already ended is never modified (its proposal is retired with it).
+    if (["REJECTED", "CANCELLED", "FULFILLED", "FULFILLMENT_FAILED"].includes(o.state)) return;
     const refund = multiply(x.originalUnitPrice, x.quantity);
     const lines = o.lines.filter((l) => l.itemId !== x.originalItemId);
     if (!lines.length) {
-      moveOrder(o.id, ["CANCEL_REQUESTED", "CANCELLED"], "SYSTEM", a);
+      moveOrder(
+        o.id,
+        o.state === "CANCEL_REQUESTED" ? ["CANCELLED"] : ["CANCEL_REQUESTED", "CANCELLED"],
+        "SYSTEM",
+        a
+      );
     } else {
       s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
       record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.line_removed", { itemId: x.originalItemId });
@@ -459,7 +471,23 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     }
     for (const [draftId, orderIds] of drafts) {
       const d = s.drafts[draftId];
-      if (!d || Object.values(s.events).some((e) => e.draftId === draftId)) continue;
+      const existing = Object.values(s.events).find((e) => e.draftId === draftId);
+      if (existing) {
+        // A later partial checkout of the same draft: link its orders (details and version unchanged).
+        const added = [...orderIds].filter((x) => !existing.orderIds.includes(x));
+        if (added.length) {
+          s.events[existing.id] = EventRecord.parse({
+            ...existing,
+            orderIds: [...existing.orderIds, ...added].sort(),
+            updatedAt: iso(),
+          });
+          record(CUSTOMER, "EVENT", existing.id, existing.version, "event.orders_linked", {
+            orderIds: added,
+          });
+        }
+        continue;
+      }
+      if (!d) continue;
       if (!d.dateTime || !d.guestCount || !d.venue || !d.title) continue;
       const details = EventDetails.parse({
         title: d.title,
@@ -525,7 +553,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         issues: parsed.error.issues.map((i) => i.path.join(".")),
       });
     const details = parsed.data!;
-    if (Date.parse(details.dateTime) <= now().getTime())
+    // Only rescheduling must point to the future; a live event keeps its (past) start time.
+    if (details.dateTime !== e.details.dateTime && Date.parse(details.dateTime) <= now().getTime())
       fail("VALIDATION_FAILED", "Event time must be in the future");
     if (JSON.stringify(details) === JSON.stringify(e.details)) fail("VALIDATION_FAILED", "Nothing changed");
     const r: EventRevision = EventRevision.parse({
@@ -904,9 +933,17 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           fail("AVAILABILITY_CHANGED", "The alternative is no longer in stock", { itemId: alt.id });
         if (alt.available !== null) setStock(alt.id, alt.available - x.quantity);
         const o = s.orders[x.orderId]!;
-        const lines = o.lines.map((l) =>
-          l.itemId === x.originalItemId ? { ...l, itemId: alt.id, title: alt.title, unitPrice: alt.price } : l
-        );
+        // One line per item: if the order already has the replacement, add to that line.
+        const existing = o.lines.find((l) => l.itemId === alt.id);
+        const lines = existing
+          ? o.lines
+              .filter((l) => l.itemId !== x.originalItemId)
+              .map((l) => (l.itemId === alt.id ? { ...l, quantity: l.quantity + x.quantity } : l))
+          : o.lines.map((l) =>
+              l.itemId === x.originalItemId
+                ? { ...l, itemId: alt.id, title: alt.title, unitPrice: alt.price }
+                : l
+            );
         s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
         record(CUSTOMER, "ORDER", o.id, s.orders[o.id]!.version, "order.line_substituted", {
           from: x.originalItemId,

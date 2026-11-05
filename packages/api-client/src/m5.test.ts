@@ -278,3 +278,73 @@ describe("support (REQ-COM-01, E2E-009)", () => {
     expect((await w.support.assignTicket(t.id)).state).toBe("ASSIGNED");
   });
 });
+
+describe("M5.1 review fixes", () => {
+  it("rejecting an order retires its pending proposal; the clock and other orders keep working", async () => {
+    const w = world();
+    const o = await roseOrder(w, 1);
+    const sub = await w.harbor.reportShortage(o.id, ITEM.sparkling, "Shelf empty");
+    await w.harbor.rejectOrder(o.id, "Closing early");
+    expect((await w.api.listSubstitutions()).find((x) => x.id === sub.id)!.state).toBe("EXPIRED");
+    expect(await code(w.admin.sim.advanceClock(31))).toBe("OK");
+    expect((await w.api.getOrder(o.id)).state).toBe("REJECTED");
+    expect(await code(w.api.decideSubstitution(sub.id, true))).toBe("INVALID_TRANSITION");
+  });
+
+  it("approving a replacement the order already has merges into that line", async () => {
+    const w = world();
+    await w.api.addToCart(ITEM.sparkling, 2);
+    await w.api.addToCart(ITEM.cava, 1);
+    const done = await checkoutAll(w.api, "merge-order");
+    const o = await w.api.getOrder(done.orderIds[0]!);
+    const sub = await w.harbor.reportShortage(o.id, ITEM.sparkling, "Shelf empty");
+    await w.api.decideSubstitution(sub.id, true, sub.version);
+    const after = await w.api.getOrder(o.id);
+    expect(after.lines).toHaveLength(1);
+    expect(after.lines[0]).toMatchObject({ itemId: ITEM.cava, quantity: 3 });
+    expect(after.total.minorUnits).toBe(3 * 2800);
+  });
+
+  it("a LIVE event past its start can still change guests; only rescheduling must be in the future", async () => {
+    const { api, admin, event } = await eventWorld();
+    await admin.advanceEvent(event.id, "PREPARING");
+    await admin.advanceEvent(event.id, "LIVE");
+    await admin.sim.advanceClock(3 * 24 * 60);
+    const r = await api.proposeEventRevision(event.id, {
+      baseVersion: 1,
+      details: { ...event.details, guestCount: event.details.guestCount + 5 },
+      note: "",
+    });
+    expect(r.state).toBe("REVIEWING");
+    await api.withdrawEventRevision(r.id);
+    const past = new Date(Date.parse(event.details.dateTime) + 60 * 60 * 1000).toISOString();
+    expect(
+      await code(
+        api.proposeEventRevision(event.id, {
+          baseVersion: 1,
+          details: { ...event.details, dateTime: past },
+          note: "",
+        })
+      )
+    ).toBe("VALIDATION_FAILED");
+  });
+
+  it("checking out an event's lines in two parts links both orders to one workspace", async () => {
+    const w = world();
+    const d = await w.api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    const cart = await w.api.addEventDraftToCart(d.id);
+    expect(cart.lines.length).toBeGreaterThan(1);
+    const [first, ...rest] = cart.lines;
+    for (const [i, ids] of [[first!.id], rest.map((l) => l.id)].entries()) {
+      const cs = await w.api.createCheckout(
+        { cartId: cart.id, selectedLineIds: ids, mode: i === 0 ? "PARTIAL" : "COMBINED" },
+        `part-${i}-create`
+      );
+      await w.api.confirmCheckout(cs.id, confirm, `part-${i}-confirm`);
+    }
+    const events = await w.api.listEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]!.version).toBe(1);
+    expect(events[0]!.orderIds.length).toBe((await w.api.listOrders()).length);
+  });
+});

@@ -37,7 +37,7 @@ M5: "Complete screen coverage, contract tests, E2E suite, accessibility audit, C
 | `pnpm format` / `format:check` | pass |
 | `pnpm lint` | 17/17 tasks pass |
 | `pnpm typecheck` | 17/17 tasks pass |
-| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 6, api-client 31, simulator-api 8 (all 10 scenarios with replay parity), simulator-sdk 6, ops-web 11, customer-web 2, customer-mobile 8, driver-mobile 3 |
+| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 6, api-client 35, simulator-api 8 (all 10 scenarios with replay parity), simulator-sdk 6, ops-web 11, customer-web 2, customer-mobile 8, driver-mobile 3 |
 | `pnpm build` | 6/6 pass |
 | `pnpm test:e2e` | 57 passed: customer-web 32, customer-mobile 2, partners-web 8, professionals-web 4, admin-web 4, driver-mobile 1, **cross-app 6** (3 from M4, 3 new: E2E-004, 007, 009, each ending with replay parity) |
 
