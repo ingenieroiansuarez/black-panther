@@ -1,11 +1,15 @@
 "use client";
 
+import { isApiError, type CustomerApi } from "@bp/api-client";
+import type { Cart } from "@bp/contracts";
 import {
+  catalogs,
   createTranslator,
   defaultLocale,
   formatMoney,
   isLocale,
   type Locale,
+  type MessageKey,
   type Translate,
 } from "@bp/i18n";
 import {
@@ -14,75 +18,59 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { cartReducer, emptyCart, isCartState, type CartAction, type CartState } from "./cart";
+import { getApi } from "./api";
 
 const LOCALE_KEY = "bp.locale";
-const CART_KEY = "bp.demoCart";
 
 interface AppState {
+  api: CustomerApi;
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: Translate;
   money: (minor: number) => string;
-  cart: CartState;
-  dispatch: (a: CartAction) => void;
+  dateTime: (iso: string) => string;
+  /** Translated message for any thrown error (ApiError codes map to error.* keys). */
+  errorText: (e: unknown) => string;
+  cart: Cart | null;
+  setCart: (c: Cart) => void;
+  refreshCart: () => Promise<void>;
   toast: string | null;
   showToast: (message: string) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
 
-function safeGet(storage: () => Storage, key: string): string | null {
-  try {
-    return storage().getItem(key);
-  } catch {
-    return null;
-  }
-}
-function safeSet(storage: () => Storage, key: string, value: string) {
-  try {
-    storage().setItem(key, value);
-  } catch {
-    /* storage unavailable (private mode); demo continues in memory */
-  }
-}
-
-/**
- * Client state for the M1 prototype. The cart lives in sessionStorage only as a demo
- * convenience; it is NOT the system of record. M4 moves it to simulator-api (ADR-003).
- */
 export function AppProvider({ children }: { children: ReactNode }) {
+  const api = useMemo(() => getApi(), []);
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
-  const [cart, dispatch] = useReducer(cartReducer, emptyCart);
+  const [cart, setCart] = useState<Cart | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  // State (not a ref) so persistence only runs after the restored cart has rendered;
-  // otherwise Strict Mode's effect replay can overwrite storage with the empty initial cart.
-  const [hydrated, setHydrated] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    const storedLocale = safeGet(() => localStorage, LOCALE_KEY);
-    if (isLocale(storedLocale)) setLocaleState(storedLocale);
-    const raw = safeGet(() => sessionStorage, CART_KEY);
-    if (raw) {
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (isCartState(parsed)) dispatch({ type: "replace", state: parsed });
-      } catch {
-        /* ignore corrupt demo state */
-      }
+    try {
+      const stored = localStorage.getItem(LOCALE_KEY);
+      if (isLocale(stored)) setLocaleState(stored);
+    } catch {
+      /* ignore */
     }
-    setHydrated(true);
   }, []);
 
+  const refreshCart = useCallback(async () => {
+    try {
+      setCart(await api.getCart());
+    } catch {
+      /* the cart badge keeps its last value; pages show their own errors */
+    }
+  }, [api]);
+
   useEffect(() => {
-    if (hydrated) safeSet(() => sessionStorage, CART_KEY, JSON.stringify(cart));
-  }, [hydrated, cart]);
+    void refreshCart();
+  }, [refreshCart]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -90,7 +78,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setLocale = useCallback((l: Locale) => {
     setLocaleState(l);
-    safeSet(() => localStorage, LOCALE_KEY, l);
+    try {
+      localStorage.setItem(LOCALE_KEY, l);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const showToast = useCallback((message: string) => {
@@ -101,17 +93,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => {
     const t = createTranslator(locale);
+    const dtf = new Intl.DateTimeFormat(locale === "es" ? "es-US" : "en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "America/Los_Angeles",
+    });
     return {
+      api,
       locale,
       setLocale,
       t,
       money: (m) => formatMoney(m, "USD", locale),
+      dateTime: (iso) => dtf.format(new Date(iso)),
+      errorText: (e) => {
+        const key = isApiError(e) ? `error.${e.code}` : "";
+        return key in catalogs.en ? t(key as MessageKey) : t("error.generic");
+      },
       cart,
-      dispatch,
+      setCart,
+      refreshCart,
       toast,
       showToast,
     };
-  }, [locale, setLocale, cart, toast, showToast]);
+  }, [api, locale, setLocale, cart, refreshCart, toast, showToast]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

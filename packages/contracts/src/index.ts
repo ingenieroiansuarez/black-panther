@@ -1,0 +1,241 @@
+/**
+ * Runtime schemas (Zod) for the customer slice. They mirror and extend the seed in
+ * contracts/openapi.yaml (see ADR-014). Every mock response is parsed with these schemas,
+ * so the prototype cannot drift from the published contract.
+ */
+import { z } from "zod";
+
+export const Uuid = z.string().uuid();
+export const Timestamp = z.string().datetime({ offset: true });
+
+export const ItemKind = z.enum(["PRODUCT", "SERVICE", "RENTAL", "PACKAGE", "CUSTOM"]);
+export type ItemKind = z.infer<typeof ItemKind>;
+
+export const Money = z.object({
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  minorUnits: z.number().int(),
+});
+export type Money = z.infer<typeof Money>;
+
+export const PriceUnit = z.enum(["UNIT", "HOUR", "FROM"]);
+export type PriceUnit = z.infer<typeof PriceUnit>;
+
+export const Provider = z.object({
+  id: Uuid,
+  name: z.string().min(1),
+  /** AUTO confirms bookings immediately, MANUAL needs provider acceptance (REQ-PRO-01). */
+  confirmationMode: z.enum(["AUTO", "MANUAL"]),
+});
+export type Provider = z.infer<typeof Provider>;
+
+export const CatalogItem = z.object({
+  id: Uuid,
+  kind: ItemKind,
+  title: z.string().min(1),
+  description: z.string(),
+  providerId: Uuid,
+  price: Money,
+  priceUnit: PriceUnit,
+  /** Units available now; null means capacity is checked per time slot instead. */
+  available: z.number().int().min(0).nullable(),
+  imageUrl: z.string().url().optional(),
+});
+export type CatalogItem = z.infer<typeof CatalogItem>;
+
+export const CartLine = z.object({
+  id: Uuid,
+  itemId: Uuid,
+  kind: ItemKind,
+  providerId: Uuid,
+  quantity: z.number().int().min(1).max(99),
+  priceSnapshot: Money,
+  selected: z.boolean(),
+});
+export type CartLine = z.infer<typeof CartLine>;
+
+export const Cart = z.object({
+  id: Uuid,
+  version: z.number().int().min(0),
+  lines: z.array(CartLine),
+});
+export type Cart = z.infer<typeof Cart>;
+
+export const Address = z.object({
+  id: Uuid,
+  label: z.string().min(1).max(40),
+  line1: z.string().min(1).max(120),
+  city: z.string().min(1),
+  postalCode: z.string().regex(/^\d{5}$/),
+  deliveryNotes: z.string().max(200).optional(),
+});
+export type Address = z.infer<typeof Address>;
+export const NewAddress = Address.omit({ id: true });
+export type NewAddress = z.infer<typeof NewAddress>;
+
+export const TimeWindow = z.object({
+  kind: z.enum(["ASAP", "SCHEDULED"]),
+  start: Timestamp.optional(),
+  timeZone: z.literal("America/Los_Angeles"),
+});
+export type TimeWindow = z.infer<typeof TimeWindow>;
+
+/** Simulated methods only. No real card data is ever accepted (REQ-PAY-01, docs/12). */
+export const PaymentMethod = z.enum(["SIM_CARD_OK", "SIM_CARD_DECLINE", "SIM_WALLET"]);
+export type PaymentMethod = z.infer<typeof PaymentMethod>;
+
+export const CheckoutState = z.enum([
+  "DRAFT",
+  "VALIDATING",
+  "REQUIRES_ACTION",
+  "AWAITING_PAYMENT",
+  "PROCESSING",
+  "COMPLETED",
+  "PARTIALLY_COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
+export type CheckoutState = z.infer<typeof CheckoutState>;
+
+export const CheckoutIssue = z.object({
+  lineId: Uuid,
+  code: z.enum(["AVAILABILITY_CHANGED", "OUT_OF_STOCK"]),
+  available: z.number().int().min(0),
+});
+export type CheckoutIssue = z.infer<typeof CheckoutIssue>;
+
+export const FulfillmentGroup = z.object({
+  providerId: Uuid,
+  lineIds: z.array(Uuid).min(1),
+  subtotal: Money,
+});
+export type FulfillmentGroup = z.infer<typeof FulfillmentGroup>;
+
+export const CheckoutSession = z.object({
+  id: Uuid,
+  cartId: Uuid,
+  mode: z.enum(["COMBINED", "PARTIAL"]),
+  state: CheckoutState,
+  selectedLineIds: z.array(Uuid).min(1),
+  retainedLineIds: z.array(Uuid),
+  committedLineIds: z.array(Uuid),
+  groups: z.array(FulfillmentGroup),
+  issues: z.array(CheckoutIssue),
+  total: Money,
+  orderIds: z.array(Uuid),
+  failureCode: z.string().optional(),
+});
+export type CheckoutSession = z.infer<typeof CheckoutSession>;
+
+export const CreateCheckoutSession = z.object({
+  cartId: Uuid,
+  selectedLineIds: z.array(Uuid).min(1),
+  mode: z.enum(["COMBINED", "PARTIAL"]),
+});
+export type CreateCheckoutSession = z.infer<typeof CreateCheckoutSession>;
+
+export const ConfirmCheckout = z.object({
+  addressId: Uuid,
+  window: TimeWindow,
+  paymentMethod: PaymentMethod,
+});
+export type ConfirmCheckout = z.infer<typeof ConfirmCheckout>;
+
+export const OrderState = z.enum([
+  "CREATED",
+  "ACCEPTED",
+  "PREPARING",
+  "READY",
+  "FULFILLING",
+  "FULFILLED",
+  "REJECTED",
+  "CANCEL_REQUESTED",
+  "CANCELLED",
+  "CANCEL_DENIED",
+  "FULFILLMENT_FAILED",
+]);
+export type OrderState = z.infer<typeof OrderState>;
+
+export const OrderLine = z.object({
+  itemId: Uuid,
+  kind: ItemKind,
+  title: z.string(),
+  quantity: z.number().int().min(1),
+  unitPrice: Money,
+});
+export type OrderLine = z.infer<typeof OrderLine>;
+
+export const OrderTransition = z.object({
+  state: OrderState,
+  at: Timestamp,
+  actor: z.enum(["CUSTOMER", "PROVIDER", "SYSTEM"]),
+});
+export type OrderTransition = z.infer<typeof OrderTransition>;
+
+export const Order = z.object({
+  id: Uuid,
+  checkoutId: Uuid,
+  providerId: Uuid,
+  state: OrderState,
+  version: z.number().int().min(1),
+  lines: z.array(OrderLine).min(1),
+  total: Money,
+  addressId: Uuid,
+  window: TimeWindow,
+  createdAt: Timestamp,
+  history: z.array(OrderTransition).min(1),
+});
+export type Order = z.infer<typeof Order>;
+
+export const EventDraftItem = z.object({
+  kind: ItemKind,
+  referenceId: Uuid,
+  quantity: z.number().int().min(1),
+  note: z.string().optional(),
+});
+export type EventDraftItem = z.infer<typeof EventDraftItem>;
+
+/** Canonical event representation shared by the wizard and Panther AI (REQ-EVT-01). */
+export const EventDraft = z.object({
+  id: Uuid,
+  schemaVersion: z.literal(1),
+  title: z.string().max(80),
+  locale: z.string(),
+  dateTime: Timestamp.optional(),
+  timeZone: z.literal("America/Los_Angeles"),
+  durationHours: z.number().int().min(1).max(12),
+  guestCount: z.number().int().min(1).max(500).optional(),
+  venue: z.string().max(120).optional(),
+  theme: z.string().max(80).optional(),
+  items: z.array(EventDraftItem),
+  assumptions: z.array(z.string()),
+  missingFields: z.array(z.enum(["title", "dateTime", "guestCount", "venue"])),
+  source: z.enum(["WIZARD", "AI"]),
+});
+export type EventDraft = z.infer<typeof EventDraft>;
+
+export const ErrorCode = z.enum([
+  "AUTH_REQUIRED",
+  "FORBIDDEN_SCOPE",
+  "RESOURCE_NOT_FOUND",
+  "VERSION_CONFLICT",
+  "INVALID_TRANSITION",
+  "AVAILABILITY_CHANGED",
+  "BOOKING_CONFLICT",
+  "SUBSTITUTION_APPROVAL_REQUIRED",
+  "PAYMENT_SIMULATED_DECLINE",
+  "IDEMPOTENCY_CONFLICT",
+  "RATE_LIMITED",
+  "DEPENDENCY_UNAVAILABLE",
+  "VALIDATION_FAILED",
+]);
+export type ErrorCode = z.infer<typeof ErrorCode>;
+
+export const ErrorEnvelope = z.object({
+  error: z.object({
+    code: ErrorCode,
+    message: z.string(),
+    correlationId: z.string(),
+    details: z.record(z.unknown()).optional(),
+  }),
+});
+export type ErrorEnvelope = z.infer<typeof ErrorEnvelope>;

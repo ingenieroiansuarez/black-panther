@@ -40,10 +40,6 @@ test.describe("customer-web smoke (M1)", () => {
     await expect(page.getByTestId("cart-subtotal")).toHaveText("$32.00");
     await page.getByRole("button", { name: "Increase quantity of Sparkling Rosé, 750 ml" }).click();
     await expect(page.getByTestId("cart-subtotal")).toHaveText("$64.00");
-    await page.getByTestId("checkout").click();
-    await expect(page.getByRole("dialog", { name: "Checkout preview" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toBeHidden();
   });
 
   test("demo cart survives a page reload", async ({ page }) => {
@@ -54,7 +50,7 @@ test.describe("customer-web smoke (M1)", () => {
     await expect(page.getByTestId("cart-count")).toHaveText("1");
   });
 
-  test("Panther AI validates input, drafts a proposal and needs explicit approval", async ({ page }) => {
+  test("Panther AI validates input and drafts a proposal without touching the cart", async ({ page }) => {
     await page.goto("/ai");
     await page.getByTestId("ai-submit").click();
     await expect(page.getByRole("main").getByRole("alert")).toHaveText(
@@ -64,10 +60,8 @@ test.describe("customer-web smoke (M1)", () => {
     await page.getByTestId("ai-submit").click();
     const proposal = page.getByTestId("ai-proposal");
     await expect(proposal).toBeVisible();
+    await expect(proposal).toContainText("Mixologist, hourly");
     await expect(page.getByTestId("cart-count")).toHaveText("0");
-    await proposal.getByRole("button", { name: "Approve" }).click();
-    await expect(proposal.getByRole("status")).toContainText("Approved");
-    await expect(page.getByTestId("cart-count")).toHaveText("17");
   });
 
   test("language switch to Spanish changes copy", async ({ page }) => {

@@ -4,7 +4,6 @@ import { PantherMark } from "@bp/ui-web";
 import Link from "next/link";
 import { useApp } from "@/lib/app-state";
 import { CatalogGrid } from "@/lib/catalog-view";
-import { catalog, itemsByKind } from "@/lib/fixtures";
 
 export default function HomePage() {
   const { t } = useApp();
@@ -40,10 +39,10 @@ export default function HomePage() {
       </ul>
 
       <h2 className="section-title">{t("home.featured")}</h2>
-      <CatalogGrid items={catalog.filter((i) => i.kind === "PRODUCT").slice(0, 4)} testId="featured" />
+      <CatalogGrid kinds={["PRODUCT"]} limit={4} testId="featured" />
 
       <h2 className="section-title">{t("home.recommendedServices")}</h2>
-      <CatalogGrid items={itemsByKind("SERVICE")} testId="services-preview" />
+      <CatalogGrid kinds={["SERVICE"]} testId="services-preview" />
     </>
   );
 }
