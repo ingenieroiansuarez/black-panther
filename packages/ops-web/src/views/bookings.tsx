@@ -183,14 +183,14 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
 }
 
 /** SCR-PR-009/010/017: one booking with accept/decline and check-in, start and complete. */
-export function BookingDetailView({ id }: { id: string }) {
+export function BookingDetailView({ id, backHref = "/" }: { id: string; backHref?: string }) {
   const { t, dateTime } = useOps();
   const L = useOpsLink();
   const q = useOpsQuery(async (ops) => (await ops.listBookings()).find((b) => b.id === id) ?? null);
   return (
     <section aria-labelledby="bd-title" className="ops-view">
       <p>
-        <L href="/">{t("ops.bookings.back")}</L>
+        <L href={backHref}>{t("ops.bookings.back")}</L>
       </p>
       <h1 id="bd-title">{t("ops.bookings.detail", { id: shortId(id) })}</h1>
       <QueryState

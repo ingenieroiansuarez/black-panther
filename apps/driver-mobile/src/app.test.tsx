@@ -93,3 +93,20 @@ describe("driver-mobile (M3)", () => {
     expect(await screen.findByText("No finished deliveries yet")).toBeInTheDocument();
   });
 });
+
+describe("driver-mobile (M5.3b)", () => {
+  it("history shows delivery counts with an honest pay note; profile shows status, permissions and help", async () => {
+    const api = createMockApi({ seed: 1, latencyMs: 0, now: () => new Date("2026-11-05T20:00:00Z") });
+    const user = setup(api);
+    await user.click(await screen.findByTestId("tab-history"));
+    expect(await screen.findByTestId("summary-delivered")).toHaveTextContent("Delivered: 0");
+    expect(screen.getByTestId("earnings")).toHaveTextContent("Pay is not calculated in the prototype");
+
+    await user.click(screen.getByTestId("tab-profile"));
+    expect(await screen.findByTestId("profile-status")).toHaveTextContent("You are online");
+    expect(screen.getByTestId("profile-permissions")).toHaveTextContent("Go online or offline");
+    expect(screen.getByTestId("profile-help")).toHaveTextContent("Report a problem");
+    await user.click(screen.getByTestId("profile-language"));
+    expect(await screen.findByText("Perfil y ajustes")).toBeInTheDocument();
+  });
+});

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useOps, useOpsQuery } from "../provider";
 import { QueryState, useOpsLink } from "../shell";
 import { eventTone, Forbidden, RevisionImpactList, revisionTone } from "./events";
-import { inStage, orderTone, shortId } from "./orders";
+import { inStage, orderTone, providerName, shortId } from "./orders";
 
 const LOW_STOCK = 3;
 
@@ -153,29 +153,45 @@ const KINDS: ItemKind[] = ["PRODUCT", "RENTAL", "SERVICE", "PACKAGE"];
 export function CatalogView({
   kinds = KINDS,
   titleKey = "ops.catalog.title",
+  providerId,
+  embedded = false,
 }: {
   kinds?: ItemKind[];
   titleKey?: MessageKey;
+  /** Only this provider's listings (the platform's partner detail). */
+  providerId?: string;
+  /** Rendered inside another page: a section heading instead of the page heading. */
+  embedded?: boolean;
 }) {
   const { t, actor } = useOps();
   const q = useOpsQuery((ops) => ops.listListings());
   if (!can(actor, "catalog.read")) return <Forbidden title={t(titleKey)} />;
+  // Providers edit price and visibility; the platform only moderates visibility (ADR-023).
+  const mode: ListingMode = can(actor, "catalog.edit")
+    ? "edit"
+    : can(actor, "catalog.moderate")
+      ? "moderate"
+      : "read";
+  const shown = (d: CatalogListing[]) =>
+    d.filter((l) => kinds.includes(l.kind) && (!providerId || l.providerId === providerId));
+  const Heading = embedded ? "h2" : "h1";
   return (
-    <section aria-labelledby="cat-title" className="ops-view">
-      <h1 id="cat-title">{t(titleKey)}</h1>
-      <p className="ops-muted">{t("ops.catalog.intro")}</p>
-      <QueryState
-        query={q}
-        isEmpty={(d) => !d.some((l) => kinds.includes(l.kind))}
-        emptyTitle={t("ops.catalog.empty")}
-      >
+    <section aria-labelledby="cat-title" className={embedded ? "ops-group" : "ops-view"}>
+      <Heading id="cat-title">{t(titleKey)}</Heading>
+      <p className="ops-muted">
+        {t(mode === "moderate" ? "ops.catalog.moderateIntro" : "ops.catalog.intro")}
+      </p>
+      <QueryState query={q} isEmpty={(d) => shown(d).length === 0} emptyTitle={t("ops.catalog.empty")}>
         {(d) => (
           <ul className="ops-cards" data-testid="catalog-list">
-            {d
-              .filter((l) => kinds.includes(l.kind))
-              .map((l) => (
-                <ListingCard key={`${l.id}:${l.version}`} listing={l} editable={can(actor, "catalog.edit")} />
-              ))}
+            {shown(d).map((l) => (
+              <ListingCard
+                key={`${l.id}:${l.version}`}
+                listing={l}
+                mode={mode}
+                showProvider={!actor.organizationId && !providerId}
+              />
+            ))}
           </ul>
         )}
       </QueryState>
@@ -183,7 +199,17 @@ export function CatalogView({
   );
 }
 
-function ListingCard({ listing: l, editable }: { listing: CatalogListing; editable: boolean }) {
+type ListingMode = "edit" | "moderate" | "read";
+
+function ListingCard({
+  listing: l,
+  mode,
+  showProvider,
+}: {
+  listing: CatalogListing;
+  mode: ListingMode;
+  showProvider: boolean;
+}) {
   const { t, ops, money, showToast, errorText, refresh } = useOps();
   const [price, setPrice] = useState((l.price.minorUnits / 100).toFixed(2));
   const [error, setError] = useState<string>();
@@ -209,6 +235,19 @@ function ListingCard({ listing: l, editable }: { listing: CatalogListing; editab
     void send("save", { priceMinor: minor });
   };
 
+  const toggle = (
+    <Button
+      type="button"
+      variant="secondary"
+      loading={busy === "toggle"}
+      disabled={!!busy}
+      onClick={() => void send("toggle", { active: !l.active })}
+      data-testid="listing-toggle"
+    >
+      {l.active ? t("ops.catalog.hide") : t("ops.catalog.show")}
+    </Button>
+  );
+
   return (
     <li className="ops-card" data-testid={`listing-${l.id}`}>
       <div className="ops-card__head">
@@ -219,10 +258,11 @@ function ListingCard({ listing: l, editable }: { listing: CatalogListing; editab
         />
       </div>
       <p className="ops-muted">
+        {showProvider ? `${providerName(l.providerId)} · ` : ""}
         {t(`catalog.kind.${l.kind}`)} · {money(l.price.minorUnits)}
         {l.available !== null ? ` · ${t("ops.catalog.stock", { n: l.available })}` : ""}
       </p>
-      {editable ? (
+      {mode === "edit" ? (
         <form
           className="ops-inline-form"
           noValidate
@@ -246,25 +286,20 @@ function ListingCard({ listing: l, editable }: { listing: CatalogListing; editab
             <Button type="submit" loading={busy === "save"} disabled={!!busy} data-testid="listing-save">
               {t("ops.catalog.savePrice")}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              loading={busy === "toggle"}
-              disabled={!!busy}
-              onClick={() => void send("toggle", { active: !l.active })}
-              data-testid="listing-toggle"
-            >
-              {l.active ? t("ops.catalog.hide") : t("ops.catalog.show")}
-            </Button>
+            {toggle}
           </div>
         </form>
+      ) : mode === "moderate" ? (
+        <div className="ops-actions">{toggle}</div>
       ) : null}
     </li>
   );
 }
 
 /** SCR-PA-022, SCR-PR-022: new work and customer decisions for this organization. */
-export function ProviderNotificationsView() {
+export function ProviderNotificationsView({
+  emptyBodyKey = "ops.notify.emptyBody",
+}: { emptyBodyKey?: MessageKey } = {}) {
   const { t, ops, dateTime, showToast, errorText, refresh } = useOps();
   const L = useOpsLink();
   const q = useOpsQuery((o) => o.listNotifications());
@@ -299,7 +334,7 @@ export function ProviderNotificationsView() {
         query={q}
         isEmpty={(d) => d.items.length === 0}
         emptyTitle={t("notify.empty")}
-        emptyBody={t("ops.notify.emptyBody")}
+        emptyBody={t(emptyBodyKey)}
       >
         {(d) => (
           <ul className="ops-list" data-testid="notify-list">

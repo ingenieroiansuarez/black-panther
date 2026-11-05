@@ -341,6 +341,7 @@ function ShortageForm({ order: o, line, onDone }: { order: Order; line: OrderLin
 /** Read-only board of every order (Control Center). */
 export function OrdersBoardView() {
   const { t, money } = useOps();
+  const L = useOpsLink();
   const q = useOpsQuery((ops) => ops.listOrders());
   return (
     <section aria-labelledby="board-title" className="ops-view">
@@ -366,7 +367,9 @@ export function OrdersBoardView() {
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id}>
-                    <td>{shortId(o.id)}</td>
+                    <td>
+                      <L href={`/orders/${o.id}`}>{shortId(o.id)}</L>
+                    </td>
                     <td>{providerName(o.providerId)}</td>
                     <td>
                       <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
@@ -385,7 +388,7 @@ export function OrdersBoardView() {
 }
 
 /** SCR-PA-010: one order with its full history and delivery, plus the same actions as the queue. */
-export function PartnerOrderDetailView({ id }: { id: string }) {
+export function PartnerOrderDetailView({ id, backHref = "/" }: { id: string; backHref?: string }) {
   const { t, dateTime } = useOps();
   const L = useOpsLink();
   const q = useOpsQuery(async (ops) => {
@@ -399,7 +402,7 @@ export function PartnerOrderDetailView({ id }: { id: string }) {
   return (
     <section aria-labelledby="od-title" className="ops-view">
       <p>
-        <L href="/">{t("ops.orders.back")}</L>
+        <L href={backHref}>{t("ops.orders.back")}</L>
       </p>
       <h1 id="od-title">{t("ops.orders.detail", { id: shortId(id) })}</h1>
       <QueryState

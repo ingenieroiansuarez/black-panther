@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from "react";
 
-export type Tab = "work" | "history";
+export type Tab = "work" | "history" | "profile";
 
 const DRIVERS: Actor[] = ACTORS.filter((a) => a.id === ACTOR.driverA || a.id === ACTOR.driverB);
 
