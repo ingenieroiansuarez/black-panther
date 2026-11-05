@@ -10,12 +10,12 @@ import { useAsync } from "@/lib/use-async";
 
 export default function ItemPage() {
   const { id } = useParams<{ id: string }>();
-  const { api, t, errorText } = useApp();
+  const { api, t, errorText, live } = useApp();
   const priceLabel = usePriceLabel();
   const providerName = useProviders();
   const { add, busy } = useAddToCart();
   const [qty, setQty] = useState(1);
-  const { data: item, error, loading, reload } = useAsync(() => api.getItem(id), [api, id]);
+  const { data: item, error, loading, reload } = useAsync(() => api.getItem(id), [api, id, live]);
 
   if (loading && !item) return <LoadingSkeleton label={t("common.loading")} variant="card" lines={4} />;
   if (error || !item) return <ErrorState message={errorText(error)} onRetry={reload} />;

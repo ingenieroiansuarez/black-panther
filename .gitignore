@@ -11,3 +11,4 @@ test-results/
 .DS_Store
 next-env.d.ts
 apps/customer-mobile/.expo/
+.data/

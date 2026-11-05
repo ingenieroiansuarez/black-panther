@@ -6,9 +6,9 @@ import { useApp, useAsync } from "../state";
 import { ErrorState, H1, H2, Notice, P, Panel, Screen, orderTone, s, useProviders } from "../ui";
 
 export function OrdersScreen() {
-  const { api, t, money, dateTime, errorText, navigate, reset } = useApp();
+  const { api, t, money, dateTime, errorText, navigate, reset, live } = useApp();
   const providerName = useProviders();
-  const { data, error, loading, reload } = useAsync(() => api.listOrders(), [api]);
+  const { data, error, loading, reload } = useAsync(() => api.listOrders(), [api, live]);
   if (loading && !data) return <LoadingSkeleton label={t("common.loading")} lines={5} />;
   if (error) return <ErrorState message={errorText(error)} onRetry={reload} />;
   if (!data?.length) {
@@ -52,9 +52,9 @@ export function OrdersScreen() {
 }
 
 export function OrderScreen({ id }: { id: string }) {
-  const { api, t, money, dateTime, errorText, showToast } = useApp();
+  const { api, t, money, dateTime, errorText, showToast, live } = useApp();
   const providerName = useProviders();
-  const order = useAsync(() => api.getOrder(id), [api, id]);
+  const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const [busy, setBusy] = useState(false);
   const o = order.data;

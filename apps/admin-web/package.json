@@ -18,6 +18,7 @@
     "@bp/domain": "workspace:*",
     "@bp/i18n": "workspace:*",
     "@bp/ops-web": "workspace:*",
+    "@bp/simulator-sdk": "workspace:*",
     "@bp/ui-web": "workspace:*",
     "next": "^15.5.0",
     "react": "^19.1.0",

@@ -18,7 +18,11 @@ const NextLink: LinkComponent = (props) => <Link {...props} />;
 export function Portal({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
-    <OpsProvider storageKey="bp.partners" actorIds={ACTOR_IDS}>
+    <OpsProvider
+      storageKey="bp.partners"
+      actorIds={ACTOR_IDS}
+      simUrl={process.env.NEXT_PUBLIC_SIM_API_URL ?? null}
+    >
       <OpsShell
         titleKey="ops.app.partners"
         nav={NAV}

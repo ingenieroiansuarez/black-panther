@@ -1,0 +1,16 @@
+{
+  "name": "@bp/e2e-cross-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint specs playwright.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@bp/api-client": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.15.0"
+  }
+}

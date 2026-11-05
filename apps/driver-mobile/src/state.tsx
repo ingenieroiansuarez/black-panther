@@ -1,4 +1,5 @@
 import { ACTOR, ACTORS, createMockApi, isApiError, type MockApi, type OpsApi } from "@bp/api-client";
+import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
 import type { Actor } from "@bp/contracts";
 import {
   catalogs,
@@ -47,9 +48,10 @@ interface DriverState {
 const Ctx = createContext<DriverState | null>(null);
 
 let defaultApi: MockApi | null = null;
-/** In-memory simulated world (ADR-017); M4 replaces it with the shared simulator-api. */
+/** The shared simulator-api when configured (ADR-019), otherwise an in-memory world (ADR-017). */
 function getDefaultApi(): MockApi {
-  defaultApi ??= createMockApi({ seed: 1, latencyMs: 250 });
+  const shared = resolveSimUrl(process.env.EXPO_PUBLIC_SIM_API_URL ?? null);
+  defaultApi ??= shared ? createHttpApi({ baseUrl: shared }) : createMockApi({ seed: 1, latencyMs: 250 });
   return defaultApi;
 }
 
@@ -72,6 +74,19 @@ export function DriverProvider({ children, api: injected }: { children: ReactNod
     timer.current = setTimeout(() => setToast(null), 4000);
   }, []);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
+  // Shared mode: dispatch offers and other apps' changes refresh this driver's screens.
+  useEffect(() => {
+    if (!isSharedApi(api)) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const off = api.subscribe(driver.id, () => {
+      clearTimeout(t);
+      t = setTimeout(() => setTick((n) => n + 1), 80);
+    });
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [api, driver.id]);
   const switchDriver = useCallback(() => {
     setDriverIdx((i) => (i + 1) % DRIVERS.length);
     setTick((n) => n + 1);

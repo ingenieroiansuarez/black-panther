@@ -1,6 +1,7 @@
 "use client";
 
 import { ACTOR, ACTORS, createMockApi, isApiError, type MockApi, type OpsApi } from "@bp/api-client";
+import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
 import type { Actor } from "@bp/contracts";
 import {
   catalogs,
@@ -30,6 +31,8 @@ interface OpsState {
   ops: OpsApi;
   /** Simulation operator: the developer console acts with sim.control rights, clearly labelled. */
   sim: OpsApi;
+  /** simulator-api origin when this portal uses the shared world, else null. */
+  sharedUrl: string | null;
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: Translate;
@@ -47,11 +50,16 @@ const Ctx = createContext<OpsState | null>(null);
 
 const apis = new Map<string, MockApi>();
 /**
- * One in-browser simulated world per portal, persisted to sessionStorage for demo continuity
- * only (ADR-015/017). Cross-app shared state arrives with simulator-api in M4.
+ * The portal's world: the shared simulator-api when one is configured (ADR-019), otherwise an
+ * in-browser world persisted to sessionStorage for demo continuity only (ADR-017).
  */
-export function getOpsApi(storageKey: string, latencyMs = 150): MockApi {
-  let api = apis.get(storageKey);
+export function getOpsApi(storageKey: string, simUrl: string | null = null, latencyMs = 150): MockApi {
+  const cacheKey = simUrl ? `http:${simUrl}` : storageKey;
+  let api = apis.get(cacheKey);
+  if (!api && simUrl) {
+    api = createHttpApi({ baseUrl: simUrl });
+    apis.set(cacheKey, api);
+  }
   if (!api) {
     api = createMockApi({
       seed: 1,
@@ -73,7 +81,7 @@ export function getOpsApi(storageKey: string, latencyMs = 150): MockApi {
         },
       },
     });
-    apis.set(storageKey, api);
+    apis.set(cacheKey, api);
   }
   return api;
 }
@@ -84,10 +92,15 @@ export interface OpsProviderProps {
   children: ReactNode;
   /** Injected world for tests. */
   api?: MockApi;
+  /** Build-time simulator-api URL (NEXT_PUBLIC_SIM_API_URL); `?sim=` can override it per tab. */
+  simUrl?: string | null;
 }
 
-export function OpsProvider({ storageKey, actorIds, children, api: injected }: OpsProviderProps) {
-  const api = useMemo(() => injected ?? getOpsApi(storageKey), [injected, storageKey]);
+export function OpsProvider({ storageKey, actorIds, children, api: injected, simUrl }: OpsProviderProps) {
+  const api = useMemo(
+    () => injected ?? getOpsApi(storageKey, resolveSimUrl(simUrl)),
+    [injected, storageKey, simUrl]
+  );
   const actors = useMemo(() => ACTORS.filter((a) => actorIds.includes(a.id)), [actorIds]);
   const [actorId, setActorIdState] = useState(actors[0]!.id);
   const [locale, setLocale] = useState<Locale>("en");
@@ -127,6 +140,20 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected }: O
   }, []);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
+  // Shared mode: any committed change in another app refetches this portal's views.
+  useEffect(() => {
+    if (!isSharedApi(api)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = api.subscribe(actorId, () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setTick((n) => n + 1), 80);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [api, actorId]);
+
   const actor = actors.find((a) => a.id === actorId) ?? actors[0]!;
   // Stable per actor, so refreshes keep data on screen while an actor switch clears it.
   const ops = useMemo(() => api.ops(actor.id), [api, actor.id]);
@@ -146,6 +173,7 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected }: O
       setActorId,
       ops,
       sim,
+      sharedUrl: isSharedApi(api) ? api.baseUrl : null,
       locale,
       setLocale,
       t,

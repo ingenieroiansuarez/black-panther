@@ -66,6 +66,9 @@ import {
   type OpsApi,
 } from "./types";
 
+/** The in-process engine; simulator-api also reads its state for snapshots and replay parity. */
+export type MockEngine = MockApi & { exportState(): string };
+
 export interface MockStorage {
   load(): string | null;
   save(state: string): void;
@@ -132,7 +135,7 @@ function initialState(seed: number): State {
  * functions; all responses are validated against @bp/contracts schemas before returning.
  * State can be persisted for demo continuity but is not a system of record (ADR-012/015).
  */
-export function createMockApi(opts: MockApiOptions = {}): MockApi {
+export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   const seed = opts.seed ?? 1;
   const latency = opts.latencyMs ?? 0;
   const realNow = opts.now ?? (() => new Date());
@@ -1136,5 +1139,5 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     };
   }
 
-  return Object.assign(api, { ops });
+  return Object.assign(api, { ops, exportState: () => JSON.stringify(s) });
 }

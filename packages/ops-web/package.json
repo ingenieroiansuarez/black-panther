@@ -17,7 +17,8 @@
     "@bp/contracts": "workspace:*",
     "@bp/domain": "workspace:*",
     "@bp/i18n": "workspace:*",
-    "@bp/ui-web": "workspace:*"
+    "@bp/ui-web": "workspace:*",
+    "@bp/simulator-sdk": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.0.0",

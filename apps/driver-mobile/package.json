@@ -17,6 +17,7 @@
     "@bp/contracts": "workspace:*",
     "@bp/design-tokens": "workspace:*",
     "@bp/i18n": "workspace:*",
+    "@bp/simulator-sdk": "workspace:*",
     "@bp/ui-mobile": "workspace:*",
     "@expo/metro-runtime": "~6.1.2",
     "expo": "~54.0.38",

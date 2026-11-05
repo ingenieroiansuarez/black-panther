@@ -11,9 +11,9 @@ import { useAsync } from "@/lib/use-async";
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { api, t, money, dateTime, errorText, showToast } = useApp();
+  const { api, t, money, dateTime, errorText, showToast, live } = useApp();
   const providerName = useProviders();
-  const order = useAsync(() => api.getOrder(id), [api, id]);
+  const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const [busy, setBusy] = useState(false);
 

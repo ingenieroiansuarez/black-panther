@@ -106,7 +106,7 @@ export function OpsShell({
 
 /** Developer console for the simulated backend (docs/10). Acts as Org Admin, clearly labelled. */
 export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
-  const { api, sim, t, dateTime, showToast, refresh, tick, errorText } = useOps();
+  const { api, sim, t, dateTime, showToast, refresh, tick, errorText, sharedUrl } = useOps();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<string | null>(null);
   useEffect(() => {
@@ -137,6 +137,9 @@ export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
     <aside className="ops-sim" aria-labelledby="ops-sim-title" data-testid="sim-console">
       <h2 id="ops-sim-title">{t("ops.sim.title")}</h2>
       <p className="ops-muted">{t("ops.sim.notice")}</p>
+      <p className="ops-muted" data-testid="sim-mode">
+        {sharedUrl ? t("ops.sim.shared", { url: sharedUrl }) : t("ops.sim.local")}
+      </p>
       <p data-testid="sim-clock">{now ? t("ops.sim.clock", { time: dateTime(now) }) : t("common.loading")}</p>
       <div className="ops-sim__actions">
         <Button
