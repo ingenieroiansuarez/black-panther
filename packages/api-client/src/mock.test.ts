@@ -218,6 +218,24 @@ describe("mock CustomerApi", () => {
     expect((await api.getCart()).lines).toHaveLength(0);
   });
 
+  it("never silently caps quoted event quantities above the cart line limit", async () => {
+    const api = createMockApi({ now: () => NOW });
+    const d = await api.newEventDraft({});
+    const saved = await api.saveEventDraft({
+      ...d,
+      title: "Big night",
+      dateTime: "2027-01-15T04:00:00.000Z",
+      guestCount: 500,
+      venue: "Rooftop",
+      items: [{ kind: "SERVICE", referenceId: ITEM.bartender, quantity: 156 }],
+    });
+    const q = await api.quoteEventDraft(saved.id);
+    expect(q.overLimit).toEqual([ITEM.bartender]);
+    expect(q.confirmable).toBe(false);
+    expect(await code(api.addEventDraftToCart(saved.id))).toBe("VALIDATION_FAILED");
+    expect((await api.getCart()).lines).toHaveLength(0);
+  });
+
   it("persists through storage and restores", async () => {
     let saved: string | null = null;
     const storage = { load: () => saved, save: (x: string) => void (saved = x) };
