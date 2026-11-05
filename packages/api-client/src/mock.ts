@@ -612,11 +612,66 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     "booking.confirmed": "BOOKING",
     "event.revision.applied": "EVENT_REVISION",
   };
+  /** What platform roles must act on: deliveries without a driver or that failed, new help requests, changes to approve. */
+  const PLATFORM_NOTIFY: Record<string, { aggregateType: Notification["aggregateType"]; action: OpsAction }> =
+    {
+      "delivery.created": { aggregateType: "DELIVERY", action: "delivery.assign" },
+      "delivery.offer_declined": { aggregateType: "DELIVERY", action: "delivery.assign" },
+      "delivery.delivery_failed": { aggregateType: "DELIVERY", action: "delivery.assign" },
+      "ticket.opened": { aggregateType: "TICKET", action: "ticket.work" },
+      "ticket.reopened": { aggregateType: "TICKET", action: "ticket.work" },
+      "event.revision.proposed": { aggregateType: "EVENT_REVISION", action: "event.approve" },
+    };
+
+  function platformFeed(a: Actor): NotificationFeed {
+    const actions = new Set(Object.values(PLATFORM_NOTIFY).map((x) => x.action));
+    if (![...actions].some((action) => can(a, action)))
+      fail("FORBIDDEN_SCOPE", "This role has no notification feed");
+    const items: Notification[] = [];
+    const read = s.opsReadSeq[a.id] ?? 0;
+    for (let i = s.audit.length - 1; i >= 0 && items.length < 50; i--) {
+      const ev = s.audit[i]!;
+      const rule = PLATFORM_NOTIFY[ev.eventType];
+      if (!rule || ev.aggregateType !== rule.aggregateType || ev.actorId === a.id || !can(a, rule.action))
+        continue;
+      let href = "/";
+      const params: Record<string, string> = {};
+      if (rule.aggregateType === "DELIVERY") {
+        const d = s.deliveries[ev.aggregateId];
+        if (!d) continue;
+        href = "/dispatch";
+        params.order = short(d.orderId);
+      } else if (rule.aggregateType === "TICKET") {
+        const t = s.tickets[ev.aggregateId];
+        if (!t) continue;
+        href = "/support";
+        params.ticket = short(t.id);
+      } else {
+        const r = s.revisions[ev.aggregateId];
+        if (!r) continue;
+        href = "/events";
+        params.title = s.events[r.eventId]?.details.title ?? "";
+      }
+      items.push(
+        Notification.parse({
+          id: ev.eventId,
+          sequence: ev.sequence,
+          type: ev.eventType.replace(/\./g, "_"),
+          aggregateType: rule.aggregateType,
+          aggregateId: ev.aggregateId,
+          href,
+          params,
+          at: ev.occurredAt,
+          read: ev.sequence <= read,
+        })
+      );
+    }
+    return { unread: items.filter((n) => !n.read).length, items };
+  }
 
   function opsFeed(a: Actor): NotificationFeed {
-    const org =
-      a.organizationId ??
-      fail("FORBIDDEN_SCOPE", "The provider feed is for partner and professional organizations");
+    if (!a.organizationId) return platformFeed(a);
+    const org = a.organizationId;
     const items: Notification[] = [];
     const read = s.opsReadSeq[a.id] ?? 0;
     for (let i = s.audit.length - 1; i >= 0 && items.length < 50; i--) {
@@ -1747,7 +1802,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       updateListing: (itemId, patch, v) =>
         cmd(CatalogListing, (a) => {
           const c = CATALOG.find((x) => x.id === itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
-          guard(a, "catalog.edit", c.providerId);
+          // Providers edit their own listings; the platform may only hide or show one (moderation).
+          const moderating = !can(a, "catalog.edit") && can(a, "catalog.moderate");
+          if (moderating) {
+            if (patch.priceMinor !== undefined)
+              fail("FORBIDDEN_SCOPE", "Only the provider sets its prices", { action: "catalog.edit" });
+          } else guard(a, "catalog.edit", c.providerId);
           const before = listing(itemId);
           assertVersion(before.version, v);
           const priceMinor = patch.priceMinor ?? before.price.minorUnits;
@@ -1761,8 +1821,14 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
             priceBefore: before.price.minorUnits,
             priceAfter: priceMinor,
             active,
+            ...(moderating ? { moderated: true } : {}),
           });
           return listing(itemId);
+        }),
+      listDirectory: () =>
+        cmd(null, (a) => {
+          guard(a, "directory.read");
+          return { actors: structuredClone(ACTORS), providers: structuredClone(PROVIDERS) };
         }),
       listNotifications: () => cmd(NotificationFeed, (a) => opsFeed(a)),
       markNotificationsRead: (upTo) =>

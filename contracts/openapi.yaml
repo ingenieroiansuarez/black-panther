@@ -189,7 +189,7 @@ paths:
   /partner/catalog/{itemId}:
     patch:
       operationId: updateListing
-      description: A provider changes the price or visibility of its own listing (catalog.edit, own organization).
+      description: A provider changes the price or visibility of its own listing (catalog.edit, own organization). The Org Admin may only change visibility (catalog.moderate).
       parameters:
         - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: true, schema: { type: string } }
@@ -213,6 +213,25 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/CatalogListing' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /admin/directory:
+    get:
+      operationId: listDirectory
+      description: Demo actors and provider organizations, names only (directory.read, Org Admin and Support).
+      responses:
+        '200':
+          description: Directory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [actors, providers]
+                    properties:
+                      actors: { type: array, items: { $ref: '#/components/schemas/Actor' } }
+                      providers: { type: array, items: { $ref: '#/components/schemas/Provider' } }
   /wallet:
     get:
       operationId: getWallet
@@ -316,6 +335,22 @@ components:
         imageUrl: { type: string, format: uri }
         active: { type: boolean }
         version: { type: integer, minimum: 1 }
+    Provider:
+      type: object
+      required: [id, name, confirmationMode]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        confirmationMode: { type: string, enum: [AUTO, MANUAL] }
+    Actor:
+      type: object
+      description: A demo actor. Names are fictional; no contact data.
+      required: [id, name, role, organizationId]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string, enum: [CUSTOMER, PARTNER_STAFF, PROFESSIONAL, DRIVER, DISPATCHER, SUPPORT_AGENT, ORG_ADMIN] }
+        organizationId: { type: string, format: uuid, nullable: true }
     Money:
       type: object
       required: [currency, minorUnits]
@@ -536,7 +571,7 @@ components:
         id: { type: string, format: uuid }
         sequence: { type: integer, minimum: 1 }
         type: { type: string }
-        aggregateType: { type: string, enum: [ORDER, SUBSTITUTION, EVENT, EVENT_REVISION, TICKET, BOOKING] }
+        aggregateType: { type: string, enum: [ORDER, SUBSTITUTION, EVENT, EVENT_REVISION, TICKET, BOOKING, DELIVERY] }
         aggregateId: { type: string, format: uuid }
         href: { type: string }
         params: { type: object }

@@ -106,7 +106,9 @@ export type OpsAction =
   | "ticket.work"
   | "ticket.resolve"
   | "catalog.read"
-  | "catalog.edit";
+  | "catalog.edit"
+  | "catalog.moderate"
+  | "directory.read";
 
 export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
   CUSTOMER: [],
@@ -134,6 +136,7 @@ export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
   DRIVER: ["delivery.read", "delivery.work", "driver.availability"],
   DISPATCHER: ["order.read", "delivery.read", "delivery.assign", "booking.read", "audit.read"],
   SUPPORT_AGENT: [
+    "directory.read",
     "order.read",
     "delivery.read",
     "booking.read",
@@ -158,6 +161,8 @@ export const ROLE_ACTIONS: Record<Role, readonly OpsAction[]> = {
     "ticket.work",
     "ticket.resolve",
     "catalog.read",
+    "catalog.moderate",
+    "directory.read",
   ],
 };
 

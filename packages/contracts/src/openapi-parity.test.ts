@@ -17,6 +17,8 @@ import {
   EventState,
   ItemKind,
   CatalogListing,
+  Actor,
+  Provider,
   Notification,
   NotificationFeed,
   OrderTracking,
@@ -108,6 +110,8 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       [EventMessage, "EventMessage"],
       [OrderTracking, "OrderTracking"],
       [CatalogListing, "CatalogListing"],
+      [Actor, "Actor"],
+      [Provider, "Provider"],
     ] as const)
       expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
     expect([...Notification.shape.aggregateType.options].sort()).toEqual(
