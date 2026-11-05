@@ -567,3 +567,82 @@ export const SupportTicket = z.object({
   updatedAt: Timestamp,
 });
 export type SupportTicket = z.infer<typeof SupportTicket>;
+
+/* ---------- M5.2: wallet, notifications, event timeline and team chat, tracking ---------- */
+
+/**
+ * Simulated wallet (docs/12: never a real transfer). CREDIT adds to the balance and DEBIT (paying
+ * with the demo wallet) takes from it. REFUND is shown for transparency and goes back to the
+ * simulated card, so it does not change the balance; money paid from the wallet comes back as CREDIT.
+ */
+export const WalletEntry = z.object({
+  id: Uuid,
+  kind: z.enum(["CREDIT", "REFUND", "DEBIT"]),
+  amount: Money,
+  source: z.object({ type: z.enum(["TICKET", "ORDER", "CHECKOUT"]), id: Uuid }),
+  /** i18n key explaining the entry. */
+  reasonKey: z.string(),
+  at: Timestamp,
+});
+export type WalletEntry = z.infer<typeof WalletEntry>;
+
+export const Wallet = z.object({
+  balance: Money,
+  entries: z.array(WalletEntry),
+});
+export type Wallet = z.infer<typeof Wallet>;
+
+/** Customer notification, derived from the audit journal (one source of truth). */
+export const Notification = z.object({
+  id: Uuid,
+  sequence: z.number().int().min(1),
+  /** i18n key suffix under `notify.` */
+  type: z.string(),
+  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET"]),
+  aggregateId: Uuid,
+  /** App-relative link to the record, e.g. `/orders/{id}`. */
+  href: z.string(),
+  params: z.record(z.string()),
+  at: Timestamp,
+  read: z.boolean(),
+});
+export type Notification = z.infer<typeof Notification>;
+
+export const NotificationFeed = z.object({
+  unread: z.number().int().min(0),
+  items: z.array(Notification),
+});
+export type NotificationFeed = z.infer<typeof NotificationFeed>;
+
+export const TimelineEntry = z.object({
+  sequence: z.number().int().min(1),
+  /** i18n key suffix under `timeline.` */
+  type: z.string(),
+  aggregateType: z.enum(["ORDER", "EVENT", "EVENT_REVISION", "SUBSTITUTION"]),
+  aggregateId: Uuid,
+  by: z.enum(["ORGANIZER", "TEAM", "PROVIDER", "SYSTEM"]),
+  at: Timestamp,
+});
+export type TimelineEntry = z.infer<typeof TimelineEntry>;
+
+export const EventMessage = z.object({
+  id: Uuid,
+  eventId: Uuid,
+  author: z.enum(["ORGANIZER", "TEAM"]),
+  authorId: Uuid,
+  body: z.string().min(1).max(1000),
+  at: Timestamp,
+});
+export type EventMessage = z.infer<typeof EventMessage>;
+
+/** What the customer may see of a delivery: no driver location history, no contact details. */
+export const OrderTracking = z.object({
+  orderId: Uuid,
+  deliveryState: DeliveryState.nullable(),
+  /** Demo driver display name only. */
+  driverName: z.string().nullable(),
+  /** 0..1 along the route, simulated from the delivery state. */
+  progress: z.number().min(0).max(1),
+  updatedAt: Timestamp,
+});
+export type OrderTracking = z.infer<typeof OrderTracking>;

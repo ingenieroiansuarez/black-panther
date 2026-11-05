@@ -30,7 +30,11 @@ export default function ItemPage() {
       <div className="detail__body">
         <StatusBadge tone="brand" label={t(`catalog.kind.${item.kind}`)} />
         <h1>{item.title}</h1>
-        <p className="lede">{t("catalog.provider", { provider: providerName(item.providerId) })}</p>
+        <p className="lede">
+          <Link href={`/providers/${item.providerId}`} data-testid="provider-link">
+            {t("catalog.provider", { provider: providerName(item.providerId) })}
+          </Link>
+        </p>
         <p>{item.description}</p>
         <p className="detail__price">{priceLabel(item)}</p>
         <p>

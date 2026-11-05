@@ -7,11 +7,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app-state";
+import { useAsync } from "@/lib/use-async";
 import { SimPanel } from "./sim-panel";
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { t, locale, setLocale, cart, toast } = useApp();
+  const { api, t, locale, setLocale, cart, toast, live } = useApp();
   const pathname = usePathname();
+  // Refetched on navigation too, so marking notifications read updates the badge.
+  const feed = useAsync(() => api.listNotifications(), [api, live, pathname]);
+  const unread = feed.data?.unread ?? 0;
   const count = cart ? itemCount(cart) : 0;
   const nav = [
     { href: "/delivery", label: t("nav.delivery") },
@@ -46,6 +50,30 @@ export function Shell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="topbar__end">
+          <Link href="/search" className="icon-link" aria-label={t("search.title")} data-testid="search-link">
+            <span aria-hidden="true">⌕</span>
+          </Link>
+          <Link
+            href="/notifications"
+            className="icon-link"
+            aria-label={t("notify.withCount", { count: unread })}
+            data-testid="notify-link"
+          >
+            <span aria-hidden="true">🔔</span>
+            {unread ? (
+              <span className="cart-link__count" aria-hidden="true" data-testid="notify-count">
+                {unread}
+              </span>
+            ) : null}
+          </Link>
+          <Link
+            href="/profile"
+            className="icon-link"
+            aria-label={t("profile.title")}
+            data-testid="profile-link"
+          >
+            <span aria-hidden="true">☺</span>
+          </Link>
           <label className="lang">
             <span className="bp-visually-hidden">{t("nav.language")}</span>
             <select

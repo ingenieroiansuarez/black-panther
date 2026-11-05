@@ -393,3 +393,15 @@ code {
 .ops-thread__msg--AI {
   border-style: dashed;
 }
+
+.ops-details {
+  border-top: 1px solid var(--bp-color-border-default);
+  padding-top: 8px;
+}
+.ops-details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+}

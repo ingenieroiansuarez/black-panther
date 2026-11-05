@@ -116,10 +116,15 @@ test.describe("M4 shared world across apps", () => {
     await expect(driver.getByTestId("offer").first()).toBeVisible();
     await shot(driver, "driver-offer");
     await driver.getByTestId("offer-accept").first().click();
+    // M5.2: the customer's open order shows schematic tracking with the driver, live.
+    await expect(customer.getByTestId("tracking")).toContainText("Driver A");
+    await expect(customer.getByTestId("tracking-state")).toHaveText("Driver assigned");
     await driver.getByTestId("job-arrive-pickup").click();
     await driver.getByTestId("pickup-note").fill("Sealed, count matches");
     await driver.getByTestId("job-pickup").click();
     await driver.getByTestId("job-depart").click();
+    await expect(customer.getByTestId("tracking-state")).toHaveText("On the way");
+    await shot(customer, "customer-tracking");
     await driver.getByTestId("job-arrive-dropoff").click();
     await expect(driver.getByTestId("verify")).toContainText("Never photograph or record a real ID");
     await driver.getByTestId("job-pass").click();

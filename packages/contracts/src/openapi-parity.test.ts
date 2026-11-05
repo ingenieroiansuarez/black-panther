@@ -11,15 +11,22 @@ import {
   DeliveryState,
   ErrorCode,
   EventDetails,
+  EventMessage,
   EventRecord,
   EventRevision,
   EventState,
   ItemKind,
+  Notification,
+  NotificationFeed,
+  OrderTracking,
   RevisionState,
   Substitution,
   SubstitutionState,
   SupportTicket,
   TicketState,
+  TimelineEntry,
+  Wallet,
+  WalletEntry,
 } from "./index";
 
 const spec = parse(readFileSync(fileURLToPath(new URL("../../../contracts/openapi.yaml", import.meta.url)), "utf8"));
@@ -83,5 +90,27 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
     expect([...AuditEvent.shape.aggregateType.options].sort()).toEqual(
       [...schemas.AuditEvent.properties.aggregateType.enum].sort()
     );
+  });
+
+  it("M5.2 wallet, notification, timeline, chat and tracking schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    for (const [z, name] of [
+      [WalletEntry, "WalletEntry"],
+      [Wallet, "Wallet"],
+      [Notification, "Notification"],
+      [NotificationFeed, "NotificationFeed"],
+      [TimelineEntry, "TimelineEntry"],
+      [EventMessage, "EventMessage"],
+      [OrderTracking, "OrderTracking"],
+    ] as const)
+      expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
+    expect([...Notification.shape.aggregateType.options].sort()).toEqual(
+      [...schemas.Notification.properties.aggregateType.enum].sort()
+    );
+    expect([...TimelineEntry.shape.by.options].sort()).toEqual([...schemas.TimelineEntry.properties.by.enum].sort());
   });
 });

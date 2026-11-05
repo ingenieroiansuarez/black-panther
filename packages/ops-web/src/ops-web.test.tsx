@@ -238,6 +238,31 @@ describe("M5 ops views", () => {
     expect(await screen.findByTestId("view-forbidden")).toBeInTheDocument();
   });
 
+  it("the events team answers the organizer's chat; support reads it without a reply box", async () => {
+    const api = world();
+    const d = await api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    await api.addEventDraftToCart(d.id);
+    await checkout(api, "chat");
+    const [event] = await api.listEvents();
+    await api.postEventMessage(event!.id, "Can we start at 7?");
+
+    mount(api, [ACTOR.orgAdmin, ACTOR.support], <EventsView />);
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.orgAdmin);
+    const box = await screen.findByTestId("event-messages");
+    await userEvent.click(within(box).getByText("Messages with the organizer (1)"));
+    expect(within(box).getByTestId("event-msg-ORGANIZER")).toHaveTextContent("Can we start at 7?");
+    await userEvent.click(within(box).getByTestId("event-reply-send"));
+    expect(within(box).getByText("Required")).toBeInTheDocument();
+    await userEvent.type(within(box).getByTestId("event-reply"), "Yes, 7 works");
+    await userEvent.click(within(box).getByTestId("event-reply-send"));
+    expect(await within(box).findByTestId("event-msg-TEAM")).toHaveTextContent("Yes, 7 works");
+    expect((await api.listEventMessages(event!.id)).map((m) => m.author)).toEqual(["ORGANIZER", "TEAM"]);
+
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.support);
+    expect(await screen.findByTestId("events-readonly")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("event-reply")).toBeNull());
+  });
+
   it("support assigns, replies and resolves with a credit capped at the order total", async () => {
     const api = world();
     await api.addToCart(ITEM.sparkling, 1);

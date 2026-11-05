@@ -9,6 +9,7 @@ import { useApp } from "@/lib/app-state";
 import { ErrorState, orderTone, useProviders } from "@/lib/catalog-view";
 import { useAsync } from "@/lib/use-async";
 import { SubstitutionPanel } from "./substitutions";
+import { TrackingPanel } from "./tracking";
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +18,7 @@ export default function OrderPage() {
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const subs = useAsync(() => api.listSubstitutions(), [api, id, live]);
+  const tracking = useAsync(() => api.getOrderTracking(id), [api, id, live]);
   const [busy, setBusy] = useState(false);
 
   const o = order.data;
@@ -55,6 +57,8 @@ export default function OrderPage() {
           subs.reload();
         }}
       />
+
+      <TrackingPanel tracking={tracking.data} />
 
       <section className="panel" aria-labelledby="tl-title">
         <h2 id="tl-title">{t("orders.timeline")}</h2>

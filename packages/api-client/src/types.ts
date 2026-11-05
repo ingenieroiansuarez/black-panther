@@ -16,8 +16,13 @@ import type {
   EventDraft,
   EventRecord,
   EventRevision,
+  EventMessage,
   EventState,
   ItemKind,
+  NotificationFeed,
+  OrderTracking,
+  TimelineEntry,
+  Wallet,
   ResolutionAction,
   Substitution,
   SupportTicket,
@@ -114,6 +119,19 @@ export interface CustomerApi {
   rebaseEventRevision(id: string): Promise<EventRevision>;
   setEventTask(eventId: string, taskId: string, done: boolean): Promise<EventRecord>;
 
+  /* ---------- M5.2: wallet, notifications, event timeline and chat, tracking ---------- */
+
+  /** Simulated credits (spendable later) and refunds (back to the simulated card). */
+  getWallet(): Promise<Wallet>;
+  /** Derived from the journal: what others did to the customer's records, newest first. */
+  listNotifications(): Promise<NotificationFeed>;
+  markNotificationsRead(upToSequence: number): Promise<NotificationFeed>;
+  getEventTimeline(eventId: string): Promise<TimelineEntry[]>;
+  listEventMessages(eventId: string): Promise<EventMessage[]>;
+  postEventMessage(eventId: string, body: string): Promise<EventMessage>;
+  /** Delivery progress without location history or driver contact details. */
+  getOrderTracking(orderId: string): Promise<OrderTracking>;
+
   listTickets(): Promise<SupportTicket[]>;
   getTicket(id: string): Promise<SupportTicket>;
   /** Panther AI triages the message; it can share status but never moves money or goods. */
@@ -208,6 +226,9 @@ export interface OpsApi {
   /** Approval applies atomically if the base version is still current; otherwise CONFLICT. */
   decideEventRevision(id: string, approve: boolean, note: string): Promise<EventRevision>;
   advanceEvent(id: string, to: EventState): Promise<EventRecord>;
+  listEventMessages(eventId: string): Promise<EventMessage[]>;
+  /** Events team replies in the event chat (event.operate). */
+  postEventMessage(eventId: string, body: string): Promise<EventMessage>;
 
   listTickets(): Promise<SupportTicket[]>;
   getTicket(id: string): Promise<SupportTicket>;

@@ -7,7 +7,10 @@ import { CatalogScreen, HomeScreen, ItemScreen } from "./screens/browse";
 import { CartScreen, CheckoutScreen } from "./screens/cart";
 import { AIScreen, EventsScreen, WizardScreen } from "./screens/events";
 import { OrderScreen, OrdersScreen } from "./screens/orders";
-import { AppProvider, useApp, type Route, type Tab } from "./state";
+import { AccountScreen, NotificationsScreen, WalletScreen } from "./screens/account";
+import { SupportScreen, TicketScreen } from "./screens/support";
+import { WorkspaceScreen } from "./screens/workspace";
+import { AppProvider, useApp, useAsync, type Route, type Tab } from "./state";
 
 const { color, spacing, typography, minTapTarget } = theme;
 
@@ -34,6 +37,18 @@ function CurrentScreen() {
       return <WizardScreen key={`${r.packageId}-${r.draftId}`} packageId={r.packageId} draftId={r.draftId} />;
     case "ai":
       return <AIScreen />;
+    case "workspace":
+      return <WorkspaceScreen key={r.id} id={r.id} />;
+    case "support":
+      return <SupportScreen key={r.orderId ?? ""} orderId={r.orderId} />;
+    case "ticket":
+      return <TicketScreen key={r.id} id={r.id} />;
+    case "account":
+      return <AccountScreen />;
+    case "wallet":
+      return <WalletScreen />;
+    case "notifications":
+      return <NotificationsScreen />;
   }
 }
 
@@ -48,10 +63,18 @@ const TAB_OF: Record<Route["name"], Tab> = {
   order: "orders",
   cart: "cart",
   checkout: "cart",
+  workspace: "events",
+  support: "orders",
+  ticket: "orders",
+  account: "home",
+  wallet: "home",
+  notifications: "home",
 };
 
 function Shell() {
-  const { t, route, canGoBack, back, reset, cart, toast, locale, setLocale } = useApp();
+  const { api, t, route, canGoBack, back, reset, navigate, cart, toast, locale, setLocale, live } = useApp();
+  const feed = useAsync(() => api.listNotifications(), [api, live, route]);
+  const unread = feed.data?.unread ?? 0;
   const count = cart ? itemCount(cart) : 0;
   const active = TAB_OF[route.name];
   const tabs: Array<{ tab: Tab; label: string; a11y?: string; go: Route }> = [
@@ -86,16 +109,39 @@ function Shell() {
             {t("app.name")}
           </Text>
         )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("nav.language")}
-          accessibilityHint={locale === "en" ? "ES" : "EN"}
-          onPress={() => setLocale(locale === "en" ? "es" : "en")}
-          style={st.headerBtn}
-          testID="language"
-        >
-          <Text style={st.headerText}>{locale === "en" ? "ES" : "EN"}</Text>
-        </Pressable>
+        <View style={st.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("notify.withCount", { count: unread })}
+            onPress={() => navigate({ name: "notifications" })}
+            style={st.headerBtn}
+            testID="notify-link"
+          >
+            <Text style={st.headerText}>
+              {"🔔"}
+              {unread ? <Text testID="notify-count"> {unread}</Text> : null}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("profile.title")}
+            onPress={() => navigate({ name: "account" })}
+            style={st.headerBtn}
+            testID="account-link"
+          >
+            <Text style={st.headerText}>{t("profile.title")}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("nav.language")}
+            accessibilityHint={locale === "en" ? "ES" : "EN"}
+            onPress={() => setLocale(locale === "en" ? "es" : "en")}
+            style={st.headerBtn}
+            testID="language"
+          >
+            <Text style={st.headerText}>{locale === "en" ? "ES" : "EN"}</Text>
+          </Pressable>
+        </View>
       </View>
       <View style={st.body}>
         <CurrentScreen />
@@ -149,6 +195,7 @@ const st = StyleSheet.create({
     minHeight: minTapTarget + spacing(2),
   },
   brand: { color: color.brand.pink, fontSize: typography.size.lg, fontWeight: "700" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: spacing(3) },
   headerBtn: { minHeight: minTapTarget, minWidth: minTapTarget, justifyContent: "center" },
   headerText: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700" },
   body: { flex: 1 },

@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 
-/** Screens of the M2 customer app. Params are plain ids so a route can be restored or deep-linked later. */
+/** Screens of the customer app. Params are plain ids so a route can be restored or deep-linked later. */
 export type Route =
   | { name: "home" }
   | { name: "catalog"; kind: "delivery" | "services" }
@@ -32,7 +32,13 @@ export type Route =
   | { name: "order"; id: string }
   | { name: "events" }
   | { name: "wizard"; packageId?: string; draftId?: string }
-  | { name: "ai" };
+  | { name: "ai" }
+  | { name: "workspace"; id: string }
+  | { name: "support"; orderId?: string }
+  | { name: "ticket"; id: string }
+  | { name: "account" }
+  | { name: "wallet" }
+  | { name: "notifications" };
 
 export type Tab = "home" | "catalog" | "events" | "orders" | "cart";
 

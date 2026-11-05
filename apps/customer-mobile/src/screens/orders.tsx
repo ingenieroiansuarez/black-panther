@@ -1,9 +1,11 @@
+import type { Order, Substitution } from "@bp/contracts";
 import { canRequestCancel, ORDER_PROGRESS } from "@bp/domain";
+import type { MessageKey } from "@bp/i18n";
 import { Button, EmptyState, LoadingSkeleton, StatusBadge, theme } from "@bp/ui-mobile";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useApp, useAsync } from "../state";
-import { ErrorState, H1, H2, Notice, P, Panel, Screen, orderTone, s, useProviders } from "../ui";
+import { ErrorState, H1, H2, Notice, P, Panel, Row, Screen, orderTone, s, useProviders } from "../ui";
 
 export function OrdersScreen() {
   const { api, t, money, dateTime, errorText, navigate, reset, live } = useApp();
@@ -52,9 +54,11 @@ export function OrdersScreen() {
 }
 
 export function OrderScreen({ id }: { id: string }) {
-  const { api, t, money, dateTime, errorText, showToast, live } = useApp();
+  const { api, t, money, dateTime, errorText, showToast, live, navigate } = useApp();
   const providerName = useProviders();
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
+  const subs = useAsync(() => api.listSubstitutions(), [api, live]);
+  const tracking = useAsync(() => api.getOrderTracking(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const [busy, setBusy] = useState(false);
   const o = order.data;
@@ -84,6 +88,43 @@ export function OrderScreen({ id }: { id: string }) {
       <View testID="order-state">
         <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
       </View>
+      <Substitutions
+        order={o}
+        subs={subs.data ?? []}
+        onChanged={() => {
+          subs.reload();
+          order.reload();
+        }}
+      />
+      {tracking.data?.deliveryState ? (
+        <Panel testID="tracking">
+          <H2>{t("tracking.title")}</H2>
+          <P testID="tracking-state">{t(`delivery.${tracking.data.deliveryState}`)}</P>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={t("tracking.progress")}
+            accessibilityValue={{ min: 0, max: 100, now: Math.round(tracking.data.progress * 100) }}
+            style={{ height: 8, borderRadius: 4, backgroundColor: theme.color.bg.raised }}
+          >
+            <View
+              style={{
+                height: 8,
+                borderRadius: 4,
+                width: `${Math.round(tracking.data.progress * 100)}%`,
+                backgroundColor: theme.color.brand.pink,
+              }}
+            />
+          </View>
+          <Notice>
+            {tracking.data.driverName
+              ? t("tracking.driver", { name: tracking.data.driverName })
+              : t("tracking.noDriver")}{" "}
+            · {t("tracking.updated", { time: dateTime(tracking.data.updatedAt) })}
+          </Notice>
+          <Notice>{t("tracking.schematic")}</Notice>
+        </Panel>
+      ) : null}
       <Panel>
         <H2>{t("orders.timeline")}</H2>
         {steps.map((st) => {
@@ -143,6 +184,12 @@ export function OrderScreen({ id }: { id: string }) {
       ) : (
         <Notice>{t("orders.cancelNotAllowed")}</Notice>
       )}
+      <Button
+        variant="secondary"
+        label={t("orders.getHelp")}
+        onPress={() => navigate({ name: "support", orderId: o.id })}
+        testID="order-help"
+      />
       <Panel>
         <H2>{t("sim.title")}</H2>
         <Notice>{t("orders.simNotice")}</Notice>
@@ -155,5 +202,107 @@ export function OrderScreen({ id }: { id: string }) {
         />
       </Panel>
     </Screen>
+  );
+}
+
+/** CM-027: the customer answers a proposed substitution. Nothing changes until they do. */
+function Substitutions({
+  order,
+  subs,
+  onChanged,
+}: {
+  order: Order;
+  subs: Substitution[];
+  onChanged: () => void;
+}) {
+  const { api, t, money, dateTime, errorText, showToast } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
+  const mine = subs.filter((x) => x.orderId === order.id);
+  if (!mine.length) return null;
+
+  const decide = async (x: Substitution, approve: boolean) => {
+    setBusy(`${x.id}:${approve}`);
+    try {
+      await api.decideSubstitution(x.id, approve, x.version);
+      showToast(t(approve ? "sub.approved" : "sub.removed"));
+    } catch (e) {
+      showToast(errorText(e));
+    } finally {
+      setBusy(null);
+      onChanged();
+    }
+  };
+  const signed = (minor: number) =>
+    minor > 0
+      ? t("sub.priceUp", { amount: money(minor) })
+      : minor < 0
+        ? t("sub.priceDown", { amount: money(-minor) })
+        : t("sub.priceSame");
+
+  return (
+    <>
+      {mine.map((x) => {
+        if (x.state !== "AWAITING_APPROVAL") {
+          return x.state === "APPROVED" || x.state === "REJECTED" || x.state === "EXPIRED" ? (
+            <Notice key={x.id}>
+              {t(`sub.history.${x.state}`, { original: x.originalTitle, proposed: x.proposedTitle ?? "" })}
+            </Notice>
+          ) : null;
+        }
+        const delta = x.proposedUnitPrice
+          ? (x.proposedUnitPrice.minorUnits - x.originalUnitPrice.minorUnits) * x.quantity
+          : 0;
+        return (
+          <Panel key={x.id} tone="warning" testID="substitution" alert>
+            <H2>{t("sub.title")}</H2>
+            <P>{t("sub.body", { qty: x.quantity, original: x.originalTitle, reason: x.reason })}</P>
+            {x.proposedItemId && x.proposedUnitPrice ? (
+              <>
+                <Text style={[s.p, { fontWeight: "700" }]} testID="substitution-proposal">
+                  {t("sub.proposal", {
+                    proposed: x.proposedTitle ?? "",
+                    price: money(x.proposedUnitPrice.minorUnits),
+                  })}
+                </Text>
+                <P testID="substitution-total">
+                  {t("sub.newTotal", {
+                    total: money(order.total.minorUnits + delta),
+                    delta: signed(delta),
+                  })}
+                </P>
+              </>
+            ) : (
+              <P>{t("sub.none")}</P>
+            )}
+            <Notice>{t("sub.why.title")}</Notice>
+            {x.rationale.map((r) => (
+              <Notice key={r}>• {t(r as MessageKey)}</Notice>
+            ))}
+            <Notice>{t("sub.deadline", { time: dateTime(x.expiresAt) })}</Notice>
+            <Row>
+              {x.proposedItemId ? (
+                <Button
+                  label={t("sub.approve")}
+                  loading={busy === `${x.id}:true`}
+                  loadingLabel={t("common.loading")}
+                  disabled={!!busy}
+                  onPress={() => void decide(x, true)}
+                  testID="substitution-approve"
+                />
+              ) : null}
+              <Button
+                variant="secondary"
+                label={t("sub.remove")}
+                loading={busy === `${x.id}:false`}
+                loadingLabel={t("common.loading")}
+                disabled={!!busy}
+                onPress={() => void decide(x, false)}
+                testID="substitution-remove"
+              />
+            </Row>
+          </Panel>
+        );
+      })}
+    </>
   );
 }

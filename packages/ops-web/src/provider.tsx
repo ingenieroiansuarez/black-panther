@@ -229,7 +229,7 @@ export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>) {
       active = false;
     };
   }, [ops, tick]);
-  return { data, error, loading };
+  return { data, error, loading, setData };
 }
 
 /**
