@@ -37,6 +37,8 @@ export default function EventWorkspacePage() {
   const event = useAsync(() => api.getEvent(id), [api, id, live]);
   const revisions = useAsync(() => api.listEventRevisions(id), [api, id, live]);
   const [busy, setBusy] = useState<string | null>(null);
+  // Ticks show immediately; a failed save reverts to the server's value.
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
 
   const e = event.data;
   if (event.loading && !e) return <LoadingSkeleton label={t("common.loading")} lines={8} />;
@@ -103,11 +105,18 @@ export default function EventWorkspacePage() {
               <label>
                 <input
                   type="checkbox"
-                  checked={task.done}
+                  checked={ticked[task.id] ?? task.done}
                   disabled={!!busy}
-                  onChange={(ev) =>
-                    void act(`task:${task.id}`, () => api.setEventTask(e.id, task.id, ev.target.checked))
-                  }
+                  onChange={(ev) => {
+                    const done = ev.target.checked;
+                    setTicked((m) => ({ ...m, [task.id]: done }));
+                    void act(`task:${task.id}`, () =>
+                      api.setEventTask(e.id, task.id, done).catch((err: unknown) => {
+                        setTicked(({ [task.id]: _, ...m }) => m);
+                        throw err;
+                      })
+                    );
+                  }}
                   data-testid="event-task"
                 />
                 <span>{t(task.key as MessageKey)}</span>
