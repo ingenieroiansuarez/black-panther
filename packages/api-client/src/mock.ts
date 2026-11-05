@@ -1351,6 +1351,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           fail("VALIDATION_FAILED", "There is no alternative to approve; remove the item");
         // Approval revalidates price and stock, then applies only if both still hold (docs/05).
         const alt = item(x.proposedItemId!) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+        if (!isActive(alt.id))
+          fail("AVAILABILITY_CHANGED", "The alternative is no longer offered", { itemId: alt.id });
         if (alt.price.minorUnits !== x.proposedUnitPrice!.minorUnits)
           fail("AVAILABILITY_CHANGED", "The alternative's price changed", { itemId: alt.id });
         if (alt.available !== null && alt.available < x.quantity)
@@ -2099,7 +2101,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           const pick = suggestSubstitute(
             original,
             line.quantity,
-            CATALOG.map((x) => item(x.id)!),
+            // Hidden listings are not for sale, so they are never offered as a substitute.
+            CATALOG.filter((x) => isActive(x.id)).map((x) => item(x.id)!),
             SIMILAR_ITEMS
           );
           const x: Substitution = Substitution.parse({

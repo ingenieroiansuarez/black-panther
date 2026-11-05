@@ -159,6 +159,11 @@ describe("professional portal (M5.3a)", () => {
     const events = await screen.findByTestId("provider-events");
     expect(events).toHaveTextContent("Rooftop");
     expect(within(events).getByTestId("pevent-orders")).toHaveTextContent(booking!.title.split(",")[0]!);
+    // A service order opens its booking, since the professional portal has no order page.
+    expect(within(within(events).getByTestId("pevent-orders")).getAllByRole("link")[0]).toHaveAttribute(
+      "href",
+      `/bookings/${booking!.id}`
+    );
   });
 
   it("a dispatcher is refused the catalog and provider events", async () => {

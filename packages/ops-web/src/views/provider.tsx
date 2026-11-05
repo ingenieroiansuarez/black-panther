@@ -362,12 +362,15 @@ export function TeamView() {
 export function ProviderEventsView() {
   const { t, actor } = useOps();
   const q = useOpsQuery(async (ops) => {
-    const [events, revisions, orders] = await Promise.all([
+    const [events, revisions, orders, bookings] = await Promise.all([
       ops.listEvents(),
       ops.listEventRevisions(),
       ops.listOrders(),
+      can(actor, "booking.read") ? ops.listBookings() : Promise.resolve([]),
     ]);
-    return { events, revisions, orders };
+    // A service order is worked as its booking, so it links to the booking detail.
+    const bookingFor = Object.fromEntries(bookings.map((b) => [b.orderId, b.id]));
+    return { events, revisions, orders, bookingFor };
   });
   if (!can(actor, "event.read")) return <Forbidden title={t("ops.pevents.title")} />;
   return (
@@ -387,6 +390,7 @@ export function ProviderEventsView() {
                 key={e.id}
                 event={e}
                 orders={d.orders.filter((o) => e.orderIds.includes(o.id))}
+                bookingFor={d.bookingFor}
                 revisions={d.revisions.filter((r) => r.eventId === e.id)}
               />
             ))}
@@ -401,10 +405,12 @@ function ProviderEventCard({
   event: e,
   orders,
   revisions,
+  bookingFor,
 }: {
   event: EventRecord;
   orders: Order[];
   revisions: EventRevision[];
+  bookingFor: Record<string, string>;
 }) {
   const { t, dateTime, actor } = useOps();
   const L = useOpsLink();
@@ -424,7 +430,9 @@ function ProviderEventCard({
       <ul className="ops-lines" data-testid="pevent-orders">
         {orders.map((o) => (
           <li key={o.id}>
-            <L href={`/orders/${o.id}`}>{shortId(o.id)}</L>{" "}
+            <L href={bookingFor[o.id] ? `/bookings/${bookingFor[o.id]}` : `/orders/${o.id}`}>
+              {shortId(o.id)}
+            </L>{" "}
             <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} /> ·{" "}
             {o.lines.map((l) => `${l.quantity} × ${l.title}`).join(", ")}
           </li>

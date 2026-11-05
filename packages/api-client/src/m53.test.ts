@@ -87,6 +87,28 @@ describe("provider listings (SCR-PA-003/004, SCR-PR-004)", () => {
   });
 });
 
+describe("hidden listings and substitutions", () => {
+  it("a hidden listing is never offered as a substitute, and hiding it after the offer blocks approval", async () => {
+    const w = world();
+    await w.harbor.updateListing(ITEM.cava, { active: false }, 1);
+    await w.api.addToCart(ITEM.sparkling, 1);
+    let done = await checkoutAll(w.api, "sub-hidden");
+    await w.harbor.acceptOrder(done.orderIds[0]!);
+    const sub = await w.harbor.reportShortage(done.orderIds[0]!, ITEM.sparkling, "Shelf empty");
+    expect(sub.proposedItemId).not.toBe(ITEM.cava);
+
+    // Offered while visible, hidden before the customer answers.
+    const w2 = world();
+    await w2.api.addToCart(ITEM.sparkling, 1);
+    done = await checkoutAll(w2.api, "sub-hide-later");
+    await w2.harbor.acceptOrder(done.orderIds[0]!);
+    const offer = await w2.harbor.reportShortage(done.orderIds[0]!, ITEM.sparkling, "Shelf empty");
+    expect(offer.proposedItemId).toBe(ITEM.cava);
+    await w2.harbor.updateListing(ITEM.cava, { active: false }, 1);
+    expect(await code(w2.api.decideSubstitution(offer.id, true, offer.version))).toBe("AVAILABILITY_CHANGED");
+  });
+});
+
 describe("provider notifications and team (SCR-PA-020/022, SCR-PR-022/024)", () => {
   it("a partner hears about its own new orders and customer decisions, not its own actions or other stores", async () => {
     const w = world();

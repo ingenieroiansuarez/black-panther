@@ -46,7 +46,7 @@ M5: "Complete screen coverage, …". M5.3a covers the SCR-PA and SCR-PR screens 
 | `pnpm format` / `format:check` | pass |
 | `pnpm lint` | 17/17 tasks pass |
 | `pnpm typecheck` | 17/17 tasks pass |
-| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 51, simulator-api 8, simulator-sdk 6, ops-web 18, customer-web 2, customer-mobile 11, driver-mobile 3 |
+| `pnpm test` | 13/13 tasks pass: design-tokens 23, ui-web 16, ui-mobile 8, i18n 11, domain 28, contracts 7, api-client 52, simulator-api 8, simulator-sdk 6, ops-web 18, customer-web 2, customer-mobile 11, driver-mobile 3 |
 | `pnpm build` | 6/6 pass |
 | `pnpm test:e2e` | 77 passed: customer-web 38, customer-mobile 2, partners-web 14 (6 new), professionals-web 8 (4 new), admin-web 4, driver-mobile 1, **cross-app 10** (2 new), each cross-app test ending with replay parity |
 
