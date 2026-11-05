@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useApp } from "@/lib/app-state";
 import { ErrorState, orderTone, useProviders } from "@/lib/catalog-view";
 import { useAsync } from "@/lib/use-async";
+import { SubstitutionPanel } from "./substitutions";
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
@@ -15,6 +16,7 @@ export default function OrderPage() {
   const providerName = useProviders();
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
+  const subs = useAsync(() => api.listSubstitutions(), [api, id, live]);
   const [busy, setBusy] = useState(false);
 
   const o = order.data;
@@ -44,6 +46,15 @@ export default function OrderPage() {
       </p>
       <h1>{providerName(o.providerId)}</h1>
       <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
+
+      <SubstitutionPanel
+        order={o}
+        subs={subs.data ?? []}
+        onChanged={() => {
+          order.reload();
+          subs.reload();
+        }}
+      />
 
       <section className="panel" aria-labelledby="tl-title">
         <h2 id="tl-title">{t("orders.timeline")}</h2>
@@ -95,6 +106,9 @@ export default function OrderPage() {
       </section>
 
       <div className="order-actions">
+        <Link href={`/support?order=${o.id}`} className="bp-btn bp-btn--secondary" data-testid="order-help">
+          {t("orders.getHelp")}
+        </Link>
         {canRequestCancel(o.state) ? (
           <Button
             variant="destructive"

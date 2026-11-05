@@ -2,7 +2,25 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { AuditEvent, BookingState, CheckoutState, CreateCheckoutSession, Delivery, DeliveryState, ErrorCode, ItemKind } from "./index";
+import {
+  AuditEvent,
+  BookingState,
+  CheckoutState,
+  CreateCheckoutSession,
+  Delivery,
+  DeliveryState,
+  ErrorCode,
+  EventDetails,
+  EventRecord,
+  EventRevision,
+  EventState,
+  ItemKind,
+  RevisionState,
+  Substitution,
+  SubstitutionState,
+  SupportTicket,
+  TicketState,
+} from "./index";
 
 const spec = parse(readFileSync(fileURLToPath(new URL("../../../contracts/openapi.yaml", import.meta.url)), "utf8"));
 const schemas = spec.components.schemas;
@@ -39,5 +57,31 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
         .sort();
     expect(required(Delivery.shape)).toEqual([...schemas.Delivery.required].sort());
     expect(required(AuditEvent.shape)).toEqual([...schemas.AuditEvent.required].sort());
+  });
+
+  it("M5 substitution, event, revision and ticket schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    const pairs: Array<[{ options: readonly string[] }, string]> = [
+      [SubstitutionState, "SubstitutionState"],
+      [EventState, "EventState"],
+      [RevisionState, "RevisionState"],
+      [TicketState, "TicketState"],
+    ];
+    for (const [z, name] of pairs) expect([...z.options].sort(), name).toEqual([...schemas[name].enum].sort());
+    for (const [z, name] of [
+      [Substitution, "Substitution"],
+      [EventDetails, "EventDetails"],
+      [EventRecord, "EventRecord"],
+      [EventRevision, "EventRevision"],
+      [SupportTicket, "SupportTicket"],
+    ] as const)
+      expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
+    expect([...AuditEvent.shape.aggregateType.options].sort()).toEqual(
+      [...schemas.AuditEvent.properties.aggregateType.enum].sort()
+    );
   });
 });

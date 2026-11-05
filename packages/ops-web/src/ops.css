@@ -344,3 +344,52 @@ code {
   border: 1px solid var(--bp-color-brand-pink);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
+
+/* ---------- M5 ---------- */
+.ops-inbox {
+  display: grid;
+  gap: 24px;
+}
+@media (min-width: 1000px) {
+  .ops-inbox {
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .ops-inbox > .ops-group {
+    margin-top: 0;
+  }
+}
+.ops-card--button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ops-card--button[aria-pressed="true"],
+.ops-card--button:hover {
+  border-color: var(--bp-color-brand-pink);
+}
+.ops-thread {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 8px;
+}
+.ops-thread__msg {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--bp-radius-md);
+  border: 1px solid var(--bp-color-border-default);
+}
+.ops-thread__msg--CUSTOMER {
+  border-color: var(--bp-color-brand-pink);
+}
+.ops-thread__msg--AI {
+  border-style: dashed;
+}

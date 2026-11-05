@@ -1,6 +1,7 @@
 "use client";
 
-import type { Delivery, Order, OrderState } from "@bp/contracts";
+import type { Delivery, Order, OrderLine, OrderState, Substitution } from "@bp/contracts";
+import { can } from "@bp/domain";
 import { PROVIDERS } from "@bp/api-client";
 import { Button, StatusBadge, TextField, type StatusTone } from "@bp/ui-web";
 import { useState } from "react";
@@ -32,8 +33,12 @@ export function PartnerOrdersView() {
   const { t } = useOps();
   const [filter, setFilter] = useState<"open" | "all">("open");
   const q = useOpsQuery(async (ops) => {
-    const [orders, deliveries] = await Promise.all([ops.listOrders(), ops.listDeliveries()]);
-    return { orders, deliveries };
+    const [orders, deliveries, subs] = await Promise.all([
+      ops.listOrders(),
+      ops.listDeliveries(),
+      ops.listSubstitutions(),
+    ]);
+    return { orders, deliveries, subs };
   });
   return (
     <section aria-labelledby="orders-title" className="ops-view">
@@ -66,6 +71,7 @@ export function PartnerOrdersView() {
                   key={o.id}
                   order={o}
                   delivery={d.deliveries.find((x) => x.orderId === o.id)}
+                  subs={d.subs.filter((x) => x.orderId === o.id)}
                 />
               ))}
           </ul>
@@ -75,8 +81,22 @@ export function PartnerOrdersView() {
   );
 }
 
-function PartnerOrderCard({ order: o, delivery }: { order: Order; delivery?: Delivery }) {
-  const { t, ops, money, dateTime } = useOps();
+/** Lines a partner may report as unavailable: stocked kinds, before the order leaves the kitchen. */
+const SHORTAGE_STATES: readonly OrderState[] = ["CREATED", "ACCEPTED", "PREPARING"];
+
+function PartnerOrderCard({
+  order: o,
+  delivery,
+  subs,
+}: {
+  order: Order;
+  delivery?: Delivery;
+  subs: Substitution[];
+}) {
+  const { t, ops, money, dateTime, actor } = useOps();
+  const pending = subs.find((x) => x.state === "AWAITING_APPROVAL");
+  const canReport = can(actor, "substitution.propose") && SHORTAGE_STATES.includes(o.state) && !pending;
+  const [shortage, setShortage] = useState<OrderLine | null>(null);
   const { run, busy } = useCommand();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -98,10 +118,46 @@ function PartnerOrderCard({ order: o, delivery }: { order: Order; delivery?: Del
       <ul className="ops-lines">
         {o.lines.map((l) => (
           <li key={l.itemId}>
-            {l.quantity} × {l.title}
+            {l.quantity} × {l.title}{" "}
+            {canReport && (l.kind === "PRODUCT" || l.kind === "RENTAL") && !shortage ? (
+              <Button
+                variant="tertiary"
+                onClick={() => setShortage(l)}
+                aria-label={t("ops.sub.reportFor", { item: l.title })}
+                data-testid="order-shortage"
+              >
+                {t("ops.sub.report")}
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
+      {shortage && canReport ? (
+        <ShortageForm order={o} line={shortage} onDone={() => setShortage(null)} />
+      ) : null}
+      {subs.map((x) => (
+        <p
+          key={x.id}
+          className={x.state === "AWAITING_APPROVAL" ? "ops-warning" : "ops-muted"}
+          data-testid="order-substitution"
+        >
+          {x.state === "AWAITING_APPROVAL"
+            ? x.proposedTitle
+              ? t("ops.sub.waiting", { original: x.originalTitle, proposed: x.proposedTitle })
+              : t("ops.sub.waitingNone", { original: x.originalTitle })
+            : x.state === "APPROVED" || x.state === "REJECTED" || x.state === "EXPIRED"
+              ? t(`ops.sub.decided.${x.state}`, {
+                  original: x.originalTitle,
+                  proposed: x.proposedTitle ?? t("ops.sub.noSubstitute"),
+                })
+              : null}
+        </p>
+      ))}
+      {pending && (o.state === "ACCEPTED" || o.state === "PREPARING") ? (
+        <p className="ops-muted" data-testid="order-sub-blocked">
+          {t("ops.sub.blocked")}
+        </p>
+      ) : null}
       <p>
         {t("ops.col.total")}: {money(o.total.minorUnits)}
       </p>
@@ -127,7 +183,7 @@ function PartnerOrderCard({ order: o, delivery }: { order: Order; delivery?: Del
             </Button>
           </>
         ) : null}
-        {o.state === "ACCEPTED" ? (
+        {o.state === "ACCEPTED" && !pending ? (
           <Button
             loading={busy === key("prep")}
             onClick={() => void run(key("prep"), () => ops.startPreparing(o.id, o.version))}
@@ -136,7 +192,7 @@ function PartnerOrderCard({ order: o, delivery }: { order: Order; delivery?: Del
             {t("ops.orders.prepare")}
           </Button>
         ) : null}
-        {o.state === "PREPARING" ? (
+        {o.state === "PREPARING" && !pending ? (
           <Button
             loading={busy === key("ready")}
             onClick={() => void run(key("ready"), () => ops.markReady(o.id, o.version))}
@@ -205,6 +261,50 @@ function PartnerOrderCard({ order: o, delivery }: { order: Order; delivery?: Del
         </form>
       ) : null}
     </li>
+  );
+}
+
+function ShortageForm({ order: o, line, onDone }: { order: Order; line: OrderLine; onDone: () => void }) {
+  const { t, ops } = useOps();
+  const { run, busy } = useCommand();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string>();
+  const submit = async () => {
+    if (!reason.trim()) return setError(t("ops.reason.required"));
+    if (
+      await run("shortage", () => ops.reportShortage(o.id, line.itemId, reason, o.version), t("ops.sub.sent"))
+    )
+      onDone();
+  };
+  return (
+    <form
+      className="ops-inline-form"
+      aria-label={t("ops.sub.reportFor", { item: line.title })}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <TextField
+        label={t("ops.sub.reason")}
+        value={reason}
+        maxLength={280}
+        error={error}
+        onChange={(e) => {
+          setReason(e.target.value);
+          setError(undefined);
+        }}
+        data-testid="shortage-reason"
+      />
+      <div className="ops-actions">
+        <Button type="submit" loading={busy === "shortage"} data-testid="shortage-send">
+          {t("ops.sub.send")}
+        </Button>
+        <Button type="button" variant="tertiary" onClick={onDone}>
+          {t("ops.cancel")}
+        </Button>
+      </div>
+    </form>
   );
 }
 

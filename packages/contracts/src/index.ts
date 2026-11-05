@@ -358,7 +358,17 @@ export type InventoryPosition = z.infer<typeof InventoryPosition>;
 export const AuditEvent = z.object({
   eventId: Uuid,
   sequence: z.number().int().min(1),
-  aggregateType: z.enum(["ORDER", "DELIVERY", "BOOKING", "INVENTORY", "SIMULATION"]),
+  aggregateType: z.enum([
+    "ORDER",
+    "DELIVERY",
+    "BOOKING",
+    "INVENTORY",
+    "SIMULATION",
+    "SUBSTITUTION",
+    "EVENT",
+    "EVENT_REVISION",
+    "TICKET",
+  ]),
   aggregateId: z.string(),
   aggregateVersion: z.number().int().min(0),
   eventType: z.string(),
@@ -369,3 +379,191 @@ export const AuditEvent = z.object({
   payload: z.record(z.unknown()),
 });
 export type AuditEvent = z.infer<typeof AuditEvent>;
+
+/* ---------- M5 domains: substitutions, event workspace and revisions, support (docs/04, docs/05) ---------- */
+
+export const SubstitutionState = z.enum([
+  "DETECTED",
+  "PROPOSED",
+  "AWAITING_APPROVAL",
+  "APPROVED",
+  "REJECTED",
+  "EXPIRED",
+]);
+export type SubstitutionState = z.infer<typeof SubstitutionState>;
+
+/** A short item on an order and the alternative Panther AI proposes; never applied without approval (REQ-SUB-01). */
+export const Substitution = z.object({
+  id: Uuid,
+  orderId: Uuid,
+  providerId: Uuid,
+  originalItemId: Uuid,
+  originalTitle: z.string(),
+  originalUnitPrice: Money,
+  quantity: z.number().int().min(1),
+  /** null when no suitable alternative is in stock: the customer can only remove the item. */
+  proposedItemId: Uuid.nullable(),
+  proposedTitle: z.string().nullable(),
+  proposedUnitPrice: Money.nullable(),
+  /** i18n keys explaining the suggestion (deterministic, no model output). */
+  rationale: z.array(z.string()),
+  reason: z.string().max(280),
+  state: SubstitutionState,
+  version: z.number().int().min(1),
+  createdAt: Timestamp,
+  expiresAt: Timestamp,
+  decidedAt: Timestamp.optional(),
+});
+export type Substitution = z.infer<typeof Substitution>;
+
+export const EventState = z.enum([
+  "DRAFT",
+  "QUOTED",
+  "CONFIRMED",
+  "PREPARING",
+  "LIVE",
+  "COMPLETED",
+  "CANCELLED",
+  "ON_HOLD",
+]);
+export type EventState = z.infer<typeof EventState>;
+
+/** The editable part of an event; a revision proposes a full replacement of these fields. */
+export const EventDetails = z.object({
+  title: z.string().min(1).max(80),
+  dateTime: Timestamp,
+  durationHours: z.number().int().min(1).max(12),
+  guestCount: z.number().int().min(1).max(500),
+  venue: z.string().min(1).max(120),
+  items: z.array(EventDraftItem).min(1),
+});
+export type EventDetails = z.infer<typeof EventDetails>;
+
+export const EventTask = z.object({
+  id: Uuid,
+  /** i18n key for the task label. */
+  key: z.string(),
+  done: z.boolean(),
+  doneAt: Timestamp.optional(),
+});
+export type EventTask = z.infer<typeof EventTask>;
+
+/** Event workspace (docs/04 `Event`): created when an event draft's lines are checked out. */
+export const EventRecord = z.object({
+  id: Uuid,
+  ownerId: Uuid,
+  draftId: Uuid,
+  orderIds: z.array(Uuid),
+  state: EventState,
+  /** Applied revision number; revisions must be proposed against the current version (invariant 4). */
+  version: z.number().int().min(1),
+  details: EventDetails,
+  quoteTotal: Money,
+  tasks: z.array(EventTask),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type EventRecord = z.infer<typeof EventRecord>;
+
+export const RevisionState = z.enum([
+  "PROPOSED",
+  "REVIEWING",
+  "APPROVED",
+  "REJECTED",
+  "WITHDRAWN",
+  "APPLIED",
+  "CONFLICT",
+]);
+export type RevisionState = z.infer<typeof RevisionState>;
+
+export const RevisionImpact = z.object({
+  quoteBefore: Money,
+  quoteAfter: Money,
+  guestDelta: z.number().int(),
+  durationDelta: z.number().int(),
+  timeChanged: z.boolean(),
+  venueChanged: z.boolean(),
+  itemsChanged: z.boolean(),
+  /** Providers whose lines change; they are notified when the revision applies. */
+  affectedProviderIds: z.array(Uuid),
+});
+export type RevisionImpact = z.infer<typeof RevisionImpact>;
+
+export const EventRevision = z.object({
+  id: Uuid,
+  eventId: Uuid,
+  baseVersion: z.number().int().min(1),
+  state: RevisionState,
+  proposedBy: Uuid,
+  details: EventDetails,
+  impact: RevisionImpact,
+  note: z.string().max(280),
+  decidedBy: Uuid.optional(),
+  decisionNote: z.string().max(280).optional(),
+  appliedVersion: z.number().int().min(2).optional(),
+  /** Set on a revision created by rebasing a conflicted one. */
+  rebasedFrom: Uuid.optional(),
+  createdAt: Timestamp,
+  decidedAt: Timestamp.optional(),
+});
+export type EventRevision = z.infer<typeof EventRevision>;
+
+export const TicketState = z.enum([
+  "OPEN",
+  "TRIAGED",
+  "ASSIGNED",
+  "WAITING_CUSTOMER",
+  "WAITING_PROVIDER",
+  "RESOLVED",
+  "CLOSED",
+  "REOPENED",
+]);
+export type TicketState = z.infer<typeof TicketState>;
+
+export const TicketCategory = z.enum(["ORDER_STATUS", "MISSING_ITEM", "DAMAGED", "BOOKING", "OTHER"]);
+export type TicketCategory = z.infer<typeof TicketCategory>;
+
+export const TicketMessage = z.object({
+  id: Uuid,
+  author: z.enum(["CUSTOMER", "AI", "AGENT", "SYSTEM"]),
+  authorId: Uuid.nullable(),
+  /** Plain text, or an i18n key when `keyed` (AI and system messages). */
+  body: z.string().min(1).max(1000),
+  keyed: z.boolean(),
+  /** Values for a keyed message's placeholders. */
+  params: z.record(z.string()).optional(),
+  at: Timestamp,
+});
+export type TicketMessage = z.infer<typeof TicketMessage>;
+
+export const ResolutionAction = z.enum(["CREDIT", "REDELIVERY", "NO_ACTION"]);
+export type ResolutionAction = z.infer<typeof ResolutionAction>;
+
+export const SupportTicket = z.object({
+  id: Uuid,
+  customerId: Uuid,
+  orderId: Uuid.nullable(),
+  category: TicketCategory,
+  state: TicketState,
+  version: z.number().int().min(1),
+  assigneeId: Uuid.nullable(),
+  /** Panther AI triage: suggests, never performs an irreversible action (FLOW-007). */
+  ai: z.object({
+    category: TicketCategory,
+    suggestion: z.enum(["SHARE_STATUS", "HUMAN_REVIEW"]),
+    requiresHuman: z.boolean(),
+  }),
+  messages: z.array(TicketMessage).min(1),
+  resolution: z
+    .object({
+      action: ResolutionAction,
+      amount: Money.nullable(),
+      note: z.string().max(280),
+      byActorId: Uuid,
+      at: Timestamp,
+    })
+    .nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type SupportTicket = z.infer<typeof SupportTicket>;

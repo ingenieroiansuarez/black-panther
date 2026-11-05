@@ -13,6 +13,8 @@ const NAV: NavItem[] = [
   { href: "/", labelKey: "ops.nav.overview" },
   { href: "/dispatch", labelKey: "ops.nav.dispatch" },
   { href: "/orders", labelKey: "ops.nav.orders" },
+  { href: "/events", labelKey: "ops.nav.events" },
+  { href: "/support", labelKey: "ops.nav.support" },
   { href: "/journal", labelKey: "ops.nav.journal" },
 ];
 const NextLink: LinkComponent = (props) => <Link {...props} />;

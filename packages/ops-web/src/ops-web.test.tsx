@@ -1,4 +1,4 @@
-import { ACTOR, ITEM, createMockApi, type MockApi } from "@bp/api-client";
+import { ACTOR, ITEM, SEED_ADDRESSES, createMockApi, type MockApi } from "@bp/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   BookingsView,
   DispatchView,
+  EventsView,
   InventoryView,
   JournalView,
   OpsProvider,
@@ -13,6 +14,8 @@ import {
   OverviewView,
   PartnerOrdersView,
   stepOtherActors,
+  SupportView,
+  parseAmount,
 } from "./index";
 
 const NOW = new Date("2026-11-05T20:00:00Z");
@@ -159,5 +162,120 @@ describe("ops web kit", () => {
       .map((r) => Number(r.firstElementChild!.textContent));
     expect(seqs.length).toBeGreaterThan(2);
     expect(seqs).toEqual([...seqs].sort((a, b) => b - a));
+  });
+});
+
+async function checkout(api: MockApi, key: string) {
+  const cart = await api.getCart();
+  const cs = await api.createCheckout(
+    { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+    `${key}-checkout-create`
+  );
+  return api.confirmCheckout(
+    cs.id,
+    {
+      addressId: SEED_ADDRESSES[0]!.id,
+      window: { kind: "ASAP", timeZone: "America/Los_Angeles" },
+      paymentMethod: "SIM_CARD_OK",
+    },
+    `${key}-checkout-confirm`
+  );
+}
+
+describe("M5 ops views", () => {
+  it("partner reports an unavailable item; preparation is blocked until the customer answers", async () => {
+    const api = world();
+    await api.addToCart(ITEM.sparkling, 2);
+    const done = await checkout(api, "sub");
+    const id = done.orderIds[0]!;
+    mount(api, [ACTOR.partnerHarbor], <PartnerOrdersView />);
+    const card = await screen.findByTestId(`order-${id}`);
+    await userEvent.click(within(card).getByTestId("order-accept"));
+    await userEvent.click(await within(card).findByTestId("order-shortage"));
+    await userEvent.click(within(card).getByTestId("shortage-send"));
+    expect(within(card).getByText("A reason is required")).toBeInTheDocument();
+    await userEvent.type(within(card).getByTestId("shortage-reason"), "Shelf empty");
+    await userEvent.click(within(card).getByTestId("shortage-send"));
+    expect(await within(card).findByTestId("order-substitution")).toHaveTextContent(
+      "Waiting for the customer: Sparkling Rosé, 750 ml → Brut Cava, 750 ml"
+    );
+    expect(within(card).getByTestId("order-sub-blocked")).toBeInTheDocument();
+    expect(within(card).queryByTestId("order-prepare")).toBeNull();
+    expect(within(card).queryByTestId("order-shortage")).toBeNull();
+  });
+
+  it("org admin approves a change with its impact; support sees events read-only; dispatcher is refused", async () => {
+    const api = world();
+    const d = await api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    await api.addEventDraftToCart(d.id);
+    await checkout(api, "ev");
+    const [event] = await api.listEvents();
+    await api.proposeEventRevision(event!.id, {
+      baseVersion: 1,
+      details: { ...event!.details, guestCount: 40 },
+      note: "Ten more friends",
+    });
+
+    mount(api, [ACTOR.orgAdmin, ACTOR.support, ACTOR.dispatcher], <EventsView />);
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.orgAdmin);
+    const pending = await screen.findByTestId("revisions-pending");
+    expect(within(pending).getByTestId("revision-impact")).toHaveTextContent("Guests +10");
+    await userEvent.click(within(pending).getByTestId("revision-reject"));
+    expect(within(pending).getByText("A reason is required")).toBeInTheDocument();
+    await userEvent.click(within(pending).getByTestId("revision-approve"));
+    expect(await screen.findByText("Change applied.")).toBeInTheDocument();
+    expect(await screen.findByTestId("revisions-pending-empty")).toBeInTheDocument();
+    expect((await api.getEvent(event!.id)).details.guestCount).toBe(40);
+    await userEvent.click(screen.getByTestId("event-advance-PREPARING"));
+    expect(await screen.findByTestId("event-advance-LIVE")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.support);
+    expect(await screen.findByTestId("events-readonly")).toBeInTheDocument();
+    await screen.findByTestId("events-list");
+    expect(screen.queryByTestId("event-advance-LIVE")).toBeNull();
+
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.dispatcher);
+    expect(await screen.findByTestId("view-forbidden")).toBeInTheDocument();
+  });
+
+  it("support assigns, replies and resolves with a credit capped at the order total", async () => {
+    const api = world();
+    await api.addToCart(ITEM.sparkling, 1);
+    const done = await checkout(api, "tk");
+    const tk = await api.openTicket({ orderId: done.orderIds[0]!, message: "A bottle arrived broken" });
+    mount(api, [ACTOR.support, ACTOR.dispatcher], <SupportView />);
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.support);
+    await userEvent.click(await screen.findByTestId(`ticket-${tk.id}`));
+    const detail = await screen.findByTestId("ticket-detail");
+    expect(within(detail).getByText(/Needs a person/)).toBeInTheDocument();
+    await userEvent.click(within(detail).getByTestId("ticket-assign"));
+    const reply = await screen.findByTestId("ticket-reply");
+    await userEvent.type(reply, "Sorry about that, checking now.");
+    await userEvent.click(screen.getByTestId("ticket-reply-send"));
+    await waitFor(async () => expect((await api.getTicket(tk.id)).state).toBe("WAITING_CUSTOMER"));
+
+    await userEvent.selectOptions(await screen.findByTestId("ticket-action"), "CREDIT");
+    await userEvent.type(screen.getByTestId("ticket-amount"), "99.00");
+    await userEvent.type(screen.getByTestId("ticket-note"), "Broken in transit");
+    await userEvent.click(screen.getByTestId("ticket-resolve"));
+    expect(screen.getByText(/Enter an amount like 32.00/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByTestId("ticket-amount"));
+    await userEvent.type(screen.getByTestId("ticket-amount"), "32");
+    await userEvent.click(screen.getByTestId("ticket-resolve"));
+    expect(await screen.findByTestId("ticket-resolution")).toHaveTextContent("A credit of $32.00");
+    expect((await api.getTicket(tk.id)).state).toBe("RESOLVED");
+
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.dispatcher);
+    expect(await screen.findByTestId("view-forbidden")).toBeInTheDocument();
+  });
+
+  it("parses credit amounts strictly", () => {
+    expect(parseAmount("32")).toBe(3200);
+    expect(parseAmount("32.5")).toBe(3250);
+    expect(parseAmount("0.01")).toBe(1);
+    expect(parseAmount("0")).toBeNull();
+    expect(parseAmount("1.234")).toBeNull();
+    expect(parseAmount("-5")).toBeNull();
+    expect(parseAmount("abc")).toBeNull();
   });
 });
