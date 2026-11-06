@@ -429,7 +429,7 @@ export const SCENARIOS: ScenarioDef[] = [
         { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
         "scn-010-cs2"
       );
-      await api.sim.injectFault("NEXT_REQUEST_TIMEOUT");
+      await api.ops(ACTOR.orgAdmin).sim.injectFault("NEXT_REQUEST_TIMEOUT");
       check(
         "timed-out confirm changes nothing",
         await codeOf(api.confirmCheckout(cs2.id, confirm(), "scn-010-ok")),

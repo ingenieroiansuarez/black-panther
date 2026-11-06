@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   ACTOR,
   ACTORS,
-  ApiError,
   METHODS_BY_FACET,
   READ_METHODS,
   createMockApi,
@@ -316,6 +315,9 @@ export class World {
         return errorBody("RESOURCE_NOT_FOUND", "Unknown method", corr);
       if ((facet === "customer" || facet === "customer.sim") && actor.role !== "CUSTOMER")
         return errorBody("FORBIDDEN_SCOPE", "Customer endpoints act as the signed-in customer only", corr);
+      // In a shared world the simulation belongs to the Org Admin (docs/12, docs/17). A customer app
+      // keeps these controls only for its private in-app world.
+      if (facet === "customer.sim") return errorBody("FORBIDDEN_SCOPE", "Simulation control only", corr);
 
       const isRead = READ_METHODS.has(method);
       const fingerprint = createHash("sha256")
@@ -404,8 +406,9 @@ export class World {
       at = new Date(c.at);
       try {
         await dispatch(engine, c.actorId, c.facet, c.method, c.args);
-      } catch (e) {
-        if (!(e instanceof ApiError)) throw e;
+      } catch {
+        // Failed commands are logged like any other, whether the domain or the input refused them:
+        // a failed command rolls back, so replay just moves on, as the live world did.
       }
     }
     const replayHash = stateHash(engine.exportState());

@@ -405,8 +405,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       const o = s.orders[id]!;
       s.orders[id] = transitionOrder(o, to, who, iso());
       record(actor, "ORDER", id, s.orders[id]!.version, `order.${to.toLowerCase()}`);
-      // An order that ends (rejected or cancelled) has nothing left to substitute.
-      if (to === "REJECTED" || to === "CANCELLED") {
+      // An order that ends unfulfilled has nothing left to substitute.
+      if (to === "REJECTED" || to === "CANCELLED" || to === "FULFILLMENT_FAILED") {
         const pending = pendingSubFor(id);
         if (pending) setSub(actor, pending, "EXPIRED", { decidedAt: iso() });
         // Payment is simulated: an order that ends unfulfilled is refunded to the simulated card.
@@ -434,6 +434,15 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     const all = (...st: Booking["state"][]) => bs.every((b) => st.includes(b.state));
     const o = s.orders[orderId]!;
     if (isTerminal(o.state)) return;
+    // A cancellation is pending: nothing moves the order forward until it is decided, but once no
+    // booking is left to honor there is nothing to decide, and the customer gets their money back.
+    if (o.state === "CANCEL_REQUESTED") {
+      if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED")) {
+        releaseOrderStock(o);
+        moveOrder(orderId, ["CANCELLED"], "PROVIDER", a);
+      }
+      return;
+    }
     if (all("DECLINED", "EXPIRED") && o.state === "CREATED") moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
     else if (all("COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
@@ -449,6 +458,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   }
   function releaseStock(lines: readonly { itemId: string; quantity: number }[]) {
     for (const l of lines) if (s.stock[l.itemId] != null) setStock(l.itemId, s.stock[l.itemId]! + l.quantity);
+  }
+  /** Releases an order's stock, except a line reported short: that shelf is empty (ADR-020 §1). */
+  function releaseOrderStock(o: Order) {
+    const short = pendingSubFor(o.id)?.originalItemId;
+    releaseStock(o.lines.filter((l) => l.itemId !== short));
   }
 
   /** One simulated professional step, with the same conflict rule as the professional portal. */
@@ -540,6 +554,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     "order.rejected": "ORDER",
     "order.fulfilling": "ORDER",
     "order.fulfilled": "ORDER",
+    "order.fulfillment_failed": "ORDER",
     "order.cancelled": "ORDER",
     "order.cancel_denied": "ORDER",
     "order.lines_changed": "ORDER",
@@ -741,6 +756,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     "order.ready",
     "order.fulfilling",
     "order.fulfilled",
+    "order.fulfillment_failed",
     "order.cancelled",
     "order.lines_changed",
     "order.line_substituted",
@@ -797,6 +813,9 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       if (!delta) continue;
       const c = item(id) ?? fail("VALIDATION_FAILED", "Unknown catalog item", { itemId: id });
       if (delta > 0) {
+        // A hidden listing is not for sale, by any route (ADR-022 §1).
+        if (!isActive(id))
+          fail("AVAILABILITY_CHANGED", `${c.title} is not available right now`, { itemId: id });
         if (c.available !== null && c.available < delta)
           fail("AVAILABILITY_CHANGED", `Only ${c.available} of ${c.title} available`, { itemId: id });
         const lines = extra.get(c.providerId) ?? [];
@@ -847,6 +866,14 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         });
     }
     if (extra.size && !template) fail("VALIDATION_FAILED", "This event has no order to extend");
+    // The event was paid from the wallet, so what it adds is too: the amount charged always equals
+    // the order total (ADR-021 §1), and a later refund must return money that was really taken.
+    const paidByWallet = template ? !!s.walletPaid[template.id] : false;
+    if (paidByWallet) {
+      const owed = [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0);
+      if (walletBalance() < owed)
+        fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
+    }
     for (const [providerId, lines] of [...extra].sort(([x], [y]) => (x < y ? -1 : 1))) {
       for (const l of lines) {
         const st = s.stock[l.itemId];
@@ -869,6 +896,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       s.orders[o.id] = o;
       orderIds.push(o.id);
       onOrderCreated(o);
+      if (paidByWallet) {
+        s.walletPaid[o.id] = true;
+        walletAdd("DEBIT", o.total, { type: "ORDER", id: o.id }, "wallet.reason.event_change_charge");
+      }
       record(a, "ORDER", o.id, o.version, "order.lines_changed", { eventId: e.id, supplementary: true });
     }
     return orderIds.sort();
@@ -1061,7 +1092,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     extra: Partial<SupportTicket> = {},
     eventType?: string
   ) {
-    if (to && to !== t.state) assertTicketTransition(t.state, to);
+    // Staying in WAITING_CUSTOMER is the one repeat that is legal: an agent may reply twice.
+    if (to && !(to === t.state && to === "WAITING_CUSTOMER")) assertTicketTransition(t.state, to);
     const next = SupportTicket.parse({
       ...t,
       ...extra,
@@ -1097,6 +1129,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     addToCart: (itemId, quantity = 1) =>
       call(Cart, () => {
         const it = item(itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
+        // A package has no date or guests of its own: it is bought through an event draft (REQ-EVT-01).
+        if (it.kind === "PACKAGE") fail("VALIDATION_FAILED", "Packages are booked through the event planner");
         if (!isActive(itemId))
           fail("AVAILABILITY_CHANGED", "This item is not available right now", { itemId });
         s.cart = addLine(s.cart, it, quantity, newId);
@@ -1413,14 +1447,16 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         if (alt.available !== null && alt.available < x.quantity)
           fail("AVAILABILITY_CHANGED", "The alternative is no longer in stock", { itemId: alt.id });
         const o = s.orders[x.orderId]!;
+        // One line per item: if the order already has the replacement, add to that line.
+        const existing = o.lines.find((l) => l.itemId === alt.id);
         // A wallet-paid order settles the price difference in the wallet, so the amount charged
         // always equals the order total and a later full refund returns exactly what was paid.
-        const diff = (alt.price.minorUnits - x.originalUnitPrice.minorUnits) * x.quantity;
+        // Merged units take the existing line's price, so that is the price to settle against.
+        const newUnit = existing ? existing.unitPrice.minorUnits : alt.price.minorUnits;
+        const diff = (newUnit - x.originalUnitPrice.minorUnits) * x.quantity;
         if (s.walletPaid[o.id] && diff > 0 && walletBalance() < diff)
           fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover the price difference");
         if (alt.available !== null) setStock(alt.id, alt.available - x.quantity);
-        // One line per item: if the order already has the replacement, add to that line.
-        const existing = o.lines.find((l) => l.itemId === alt.id);
         const lines = existing
           ? o.lines
               .filter((l) => l.itemId !== x.originalItemId)
@@ -1638,7 +1674,6 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     sim: {
       advanceOrders: () =>
         call(Order.array(), () => {
-          const at = iso();
           for (const o of Object.values(s.orders)) {
             if (isTerminal(o.state)) continue;
             // Deliveries are worked in the operations apps (M3), never by this shortcut, and an
@@ -1652,17 +1687,17 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
               continue;
             }
             const next = nextSimulatedState(o.state);
-            if (next)
-              s.orders[o.id] = transitionOrder(
-                o,
-                next,
-                next === "CANCELLED"
-                  ? "PROVIDER"
-                  : o.state === "READY" || o.state === "FULFILLING"
-                    ? "SYSTEM"
-                    : "PROVIDER",
-                at
-              );
+            if (!next) continue;
+            // The same path as the real actors, so the journal, refund and stock stay right.
+            if (next === "CANCELLED") releaseOrderStock(o);
+            moveOrder(
+              o.id,
+              [next],
+              next !== "CANCELLED" && (o.state === "READY" || o.state === "FULFILLING")
+                ? "SYSTEM"
+                : "PROVIDER",
+              SYSTEM_ACTOR
+            );
           }
           return Object.values(s.orders);
         }),
@@ -1698,6 +1733,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       authorize(a, action, orgId);
     };
 
+    /** moveOrder skips steps already passed, so a repeated command must be refused here (docs/05). */
+    const assertNotAlready = (o: Order, to: Order["state"]) => {
+      if (o.state === to) fail("INVALID_TRANSITION", `Order is already ${to}`);
+    };
     const orderFor = (a: Actor, id: string, action: OpsAction, expected?: number) => {
       const o = s.orders[id] ?? fail("RESOURCE_NOT_FOUND", "Order not found");
       guard(a, action, o.providerId);
@@ -1848,7 +1887,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         }),
       acceptOrder: (id, v) =>
         cmd(Order, (a) => {
-          orderFor(a, id, "order.accept", v);
+          assertNotAlready(orderFor(a, id, "order.accept", v), "ACCEPTED");
           return moveOrder(id, ["ACCEPTED"], "PROVIDER", a);
         }),
       rejectOrder: (id, reason, v) =>
@@ -1858,9 +1897,9 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           if (o.state !== "CREATED")
             fail("INVALID_TRANSITION", `Order cannot go from ${o.state} to REJECTED`);
           if (!reason.trim()) fail("VALIDATION_FAILED", "A reason is required");
-          moveOrder(id, ["REJECTED"], "PROVIDER", a);
           // Release the stock this order reserved (invariant 3: held inventory is released).
-          releaseStock(o.lines);
+          releaseOrderStock(o);
+          moveOrder(id, ["REJECTED"], "PROVIDER", a);
           record(a, "ORDER", id, s.orders[id]!.version, "order.rejection_reason", {
             reason: reason.slice(0, 280),
           });
@@ -1868,13 +1907,14 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         }),
       startPreparing: (id, v) =>
         cmd(Order, (a) => {
-          orderFor(a, id, "order.prepare", v);
+          assertNotAlready(orderFor(a, id, "order.prepare", v), "PREPARING");
           blockOnSubstitution(a, id);
           return moveOrder(id, ["PREPARING"], "PROVIDER", a);
         }),
       markReady: (id, v) =>
         cmd(Order, (a) => {
           const o = orderFor(a, id, "order.prepare", v);
+          assertNotAlready(o, "READY");
           blockOnSubstitution(a, id);
           moveOrder(id, ["READY"], "PROVIDER", a);
           if (needsDelivery(o)) {
@@ -1902,11 +1942,16 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         }),
       decideCancellation: (id, approve, v) =>
         cmd(Order, (a) => {
-          const o = orderFor(a, id, "order.accept", v);
+          // A service order belongs to whoever works its bookings: stores have no say in those.
+          const o = orderFor(a, id, bookingsOf(id).length ? "booking.decide" : "order.accept", v);
           if (o.state !== "CANCEL_REQUESTED") fail("INVALID_TRANSITION", "No cancellation is pending");
           if (approve) {
-            releaseStock(o.lines);
-            for (const b of bookingsOf(id)) if (b.state === "CONFIRMED") setBooking(a, b, "CANCELLED");
+            releaseOrderStock(o);
+            for (const b of bookingsOf(id)) {
+              if (b.state === "CONFIRMED") setBooking(a, b, "CANCELLED");
+              if (b.state === "PENDING_ACCEPTANCE")
+                setBooking(a, b, "DECLINED", { declineReason: "Cancelled by the customer" });
+            }
             return moveOrder(id, ["CANCELLED"], "PROVIDER", a);
           }
           return moveOrder(id, ["CANCEL_DENIED", "PREPARING"], "PROVIDER", a);
@@ -1973,7 +2018,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         }),
       checkInBooking: (id, v) =>
         cmd(Booking, (a) => {
-          const next = setBooking(a, bookingFor(a, id, "booking.work", v), "CHECKED_IN");
+          const b = bookingFor(a, id, "booking.work", v);
+          if (s.orders[b.orderId]?.state === "CANCEL_REQUESTED")
+            fail("INVALID_TRANSITION", "The customer asked to cancel. Decide that first");
+          const next = setBooking(a, b, "CHECKED_IN");
           syncOrderWithBookings(a, next.orderId);
           return next;
         }),
@@ -2321,7 +2369,22 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
             const o = t.orderId ? s.orders[t.orderId] : undefined;
             if (!o) fail("VALIDATION_FAILED", "This action needs a linked order");
             if (res.action === "CREDIT") {
-              assertCreditWithinOrder(res.amountMinor ?? 0, o!.total.minorUnits);
+              // The limit is per order, not per ticket: credits already given and a refund count.
+              const credited = s.wallet
+                .filter(
+                  (w) =>
+                    w.kind === "CREDIT" &&
+                    w.source.type === "TICKET" &&
+                    s.tickets[w.source.id]?.orderId === o!.id
+                )
+                .reduce((n, w) => n + w.amount.minorUnits, 0);
+              const refunded = ["REJECTED", "CANCELLED", "FULFILLMENT_FAILED"].includes(o!.state)
+                ? o!.total.minorUnits
+                : 0;
+              assertCreditWithinOrder(
+                res.amountMinor ?? 0,
+                Math.max(0, o!.total.minorUnits - credited - refunded)
+              );
               amount = { currency: o!.total.currency, minorUnits: res.amountMinor! };
             }
           }

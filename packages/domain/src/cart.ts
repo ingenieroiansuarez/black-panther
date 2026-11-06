@@ -43,10 +43,19 @@ export function updateLine(
   ) {
     throw new DomainError("VALIDATION_FAILED", `Quantity must be between 1 and ${MAX_QTY}`);
   }
+  if (patch.selected !== undefined && typeof patch.selected !== "boolean") {
+    throw new DomainError("VALIDATION_FAILED", "Selected must be true or false");
+  }
+  // Only these two fields are the customer's to change. Price, provider and item stay authoritative
+  // (docs/04 invariants 1 and 7), whatever else arrives over the wire.
+  const change = {
+    ...(patch.quantity !== undefined ? { quantity: patch.quantity } : {}),
+    ...(patch.selected !== undefined ? { selected: patch.selected } : {}),
+  };
   return {
     ...cart,
     version: cart.version + 1,
-    lines: cart.lines.map((l) => (l.id === lineId ? { ...l, ...patch } : l)),
+    lines: cart.lines.map((l) => (l.id === lineId ? { ...l, ...change } : l)),
   };
 }
 

@@ -6,6 +6,7 @@ import {
   createTranslator,
   defaultLocale,
   formatMoney,
+  isLocale,
   type Locale,
   type MessageKey,
   type Translate,
@@ -20,6 +21,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+
+const LOCALE_KEY = "bp.locale";
 
 /** Screens of the customer app. Params are plain ids so a route can be restored or deep-linked later. */
 export type Route =
@@ -46,6 +49,10 @@ interface AppState {
   api: CustomerApi;
   locale: Locale;
   setLocale: (l: Locale) => void;
+  /** The last cart request failed. */
+  cartFailed: boolean;
+  /** simulator-api origin in shared mode, else null. */
+  sharedUrl: string | null;
   t: Translate;
   money: (minor: number) => string;
   dateTime: (iso: string) => string;
@@ -81,8 +88,25 @@ function getDefaultApi(): CustomerApi {
 
 export function AppProvider({ children, api: injected }: { children: ReactNode; api?: CustomerApi }) {
   const api = useMemo(() => injected ?? getDefaultApi(), [injected]);
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
+  const [locale, setLocaleState] = useState<Locale>(defaultLocale);
+  useEffect(() => {
+    try {
+      const stored = globalThis.localStorage?.getItem(LOCALE_KEY);
+      if (isLocale(stored)) setLocaleState(stored);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const setLocale = useCallback((l: Locale) => {
+    setLocaleState(l);
+    try {
+      globalThis.localStorage?.setItem(LOCALE_KEY, l);
+    } catch {
+      /* storage unavailable: the choice lasts until reload */
+    }
+  }, []);
   const [cart, setCart] = useState<Cart | null>(null);
+  const [cartFailed, setCartFailed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [live, setLive] = useState(0);
   const [stack, setStack] = useState<Route[]>([{ name: "home" }]);
@@ -91,8 +115,10 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
   const refreshCart = useCallback(async () => {
     try {
       setCart(await api.getCart());
+      setCartFailed(false);
     } catch {
-      /* the badge keeps its last value; screens show their own errors */
+      /* the badge keeps its last value; the cart screen offers a retry */
+      setCartFailed(true);
     }
   }, [api]);
 
@@ -146,6 +172,8 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
       cart,
       setCart,
       refreshCart,
+      cartFailed,
+      sharedUrl: isSharedApi(api) ? api.baseUrl : null,
       toast,
       showToast,
       route: stack[stack.length - 1]!,

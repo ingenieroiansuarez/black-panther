@@ -164,7 +164,7 @@ export function CatalogView({
   embedded?: boolean;
 }) {
   const { t, actor } = useOps();
-  const q = useOpsQuery((ops) => ops.listListings());
+  const q = useOpsQuery((ops) => ops.listListings(), can(actor, "catalog.read"));
   if (!can(actor, "catalog.read")) return <Forbidden title={t(titleKey)} />;
   // Providers edit price and visibility; the platform only moderates visibility (ADR-023).
   const mode: ListingMode = can(actor, "catalog.edit")
@@ -396,17 +396,20 @@ export function TeamView() {
  */
 export function ProviderEventsView() {
   const { t, actor } = useOps();
-  const q = useOpsQuery(async (ops) => {
-    const [events, revisions, orders, bookings] = await Promise.all([
-      ops.listEvents(),
-      ops.listEventRevisions(),
-      ops.listOrders(),
-      can(actor, "booking.read") ? ops.listBookings() : Promise.resolve([]),
-    ]);
-    // A service order is worked as its booking, so it links to the booking detail.
-    const bookingFor = Object.fromEntries(bookings.map((b) => [b.orderId, b.id]));
-    return { events, revisions, orders, bookingFor };
-  });
+  const q = useOpsQuery(
+    async (ops) => {
+      const [events, revisions, orders, bookings] = await Promise.all([
+        ops.listEvents(),
+        ops.listEventRevisions(),
+        ops.listOrders(),
+        can(actor, "booking.read") ? ops.listBookings() : Promise.resolve([]),
+      ]);
+      // A service order is worked as its booking, so it links to the booking detail.
+      const bookingFor = Object.fromEntries(bookings.map((b) => [b.orderId, b.id]));
+      return { events, revisions, orders, bookingFor };
+    },
+    can(actor, "event.read")
+  );
   if (!can(actor, "event.read")) return <Forbidden title={t("ops.pevents.title")} />;
   return (
     <section aria-labelledby="pev-title" className="ops-view">

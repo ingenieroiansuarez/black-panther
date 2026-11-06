@@ -20,14 +20,20 @@ import {
 } from "../ui";
 
 export function CartScreen() {
-  const { api, t, money, cart, setCart, refreshCart, errorText, showToast, navigate, reset } = useApp();
+  const { api, t, money, cart, setCart, refreshCart, cartFailed, errorText, showToast, navigate, reset } =
+    useApp();
   const providerName = useProviders();
   const catalog = useAsync(() => api.listCatalog(), [api]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const checkoutKey = useRef<string | null>(null);
 
-  if (!cart) return <LoadingSkeleton label={t("common.loading")} lines={4} />;
+  if (!cart)
+    return cartFailed ? (
+      <ErrorState message={t("cart.loadError")} onRetry={() => void refreshCart()} />
+    ) : (
+      <LoadingSkeleton label={t("common.loading")} lines={4} />
+    );
   if (cart.lines.length === 0) {
     return (
       <Screen testID="cart-empty">

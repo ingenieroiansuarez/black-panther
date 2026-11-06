@@ -88,6 +88,11 @@ function Group({
 
 export function BookingCard({ booking: b }: { booking: Booking }) {
   const { t, ops, dateTime, actor } = useOps();
+  const order = useOpsQuery(async (o) => {
+    if (!can(actor, "booking.decide")) return null;
+    return (await o.listOrders()).find((x) => x.id === b.orderId) ?? null;
+  }).data;
+  const cancelPending = order?.state === "CANCEL_REQUESTED";
   // Platform roles see bookings read-only; the adapter refuses them regardless (docs/12).
   const canDecide = can(actor, "booking.decide");
   const canWork = can(actor, "booking.work");
@@ -127,7 +132,24 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
       </p>
       {b.declineReason ? <p className="ops-muted">{b.declineReason}</p> : null}
       <div className="ops-actions">
-        {canDecide && b.state === "PENDING_ACCEPTANCE" && !declining ? (
+        {canDecide && cancelPending && order ? (
+          <>
+            <p className="ops-muted">{t("ops.bookings.cancelPending")}</p>
+            {act(
+              "approve-cancel",
+              t("ops.orders.approveCancel"),
+              () => ops.decideCancellation(order.id, true, order.version),
+              "secondary"
+            )}
+            {act(
+              "deny-cancel",
+              t("ops.orders.denyCancel"),
+              () => ops.decideCancellation(order.id, false, order.version),
+              "secondary"
+            )}
+          </>
+        ) : null}
+        {canDecide && b.state === "PENDING_ACCEPTANCE" && !declining && !cancelPending ? (
           <>
             {act("accept", t("ops.bookings.accept"), () => ops.acceptBooking(b.id, b.version))}
             <Button variant="secondary" onClick={() => setDeclining(true)} data-testid="bk-decline">
@@ -135,7 +157,7 @@ export function BookingCard({ booking: b }: { booking: Booking }) {
             </Button>
           </>
         ) : null}
-        {canWork && b.state === "CONFIRMED"
+        {canWork && b.state === "CONFIRMED" && !cancelPending
           ? act("checkin", t("ops.bookings.checkIn"), () => ops.checkInBooking(b.id, b.version))
           : null}
         {canWork && b.state === "CHECKED_IN"

@@ -49,10 +49,13 @@ function Permissions({ role, testId }: { role: Role; testId: string }) {
 export function DriversView() {
   const { t, actor } = useOps();
   const L = useOpsLink();
-  const q = useOpsQuery(async (ops) => {
-    const [drivers, deliveries] = await Promise.all([ops.listDrivers(), ops.listDeliveries()]);
-    return { drivers, deliveries };
-  });
+  const q = useOpsQuery(
+    async (ops) => {
+      const [drivers, deliveries] = await Promise.all([ops.listDrivers(), ops.listDeliveries()]);
+      return { drivers, deliveries };
+    },
+    can(actor, "delivery.assign")
+  );
   if (!can(actor, "delivery.assign")) return <Forbidden title={t("ops.drivers.title")} />;
   return (
     <section aria-labelledby="drv-title" className="ops-view">
@@ -107,13 +110,16 @@ export function DriversView() {
 export function DriverDetailView({ id }: { id: string }) {
   const { t, actor, dateTime } = useOps();
   const L = useOpsLink();
-  const q = useOpsQuery(async (ops) => {
-    const [drivers, deliveries] = await Promise.all([ops.listDrivers(), ops.listDeliveries()]);
-    return {
-      driver: drivers.find((x) => x.actor.id === id) ?? null,
-      jobs: deliveries.filter((d) => d.driverId === id || d.assignments.some((a) => a.driverId === id)),
-    };
-  });
+  const q = useOpsQuery(
+    async (ops) => {
+      const [drivers, deliveries] = await Promise.all([ops.listDrivers(), ops.listDeliveries()]);
+      return {
+        driver: drivers.find((x) => x.actor.id === id) ?? null,
+        jobs: deliveries.filter((d) => d.driverId === id || d.assignments.some((a) => a.driverId === id)),
+      };
+    },
+    can(actor, "delivery.assign")
+  );
   if (!can(actor, "delivery.assign")) return <Forbidden title={t("ops.drivers.title")} />;
   return (
     <section aria-labelledby="drd-title" className="ops-view">
@@ -179,14 +185,17 @@ export function DriverDetailView({ id }: { id: string }) {
 export function PartnersView() {
   const { t, actor } = useOps();
   const L = useOpsLink();
-  const q = useOpsQuery(async (ops) => {
-    const [dir, listings, orders] = await Promise.all([
-      ops.listDirectory(),
-      can(actor, "catalog.read") ? ops.listListings() : Promise.resolve([]),
-      ops.listOrders(),
-    ]);
-    return { providers: dir.providers, listings, orders };
-  });
+  const q = useOpsQuery(
+    async (ops) => {
+      const [dir, listings, orders] = await Promise.all([
+        ops.listDirectory(),
+        can(actor, "catalog.read") ? ops.listListings() : Promise.resolve([]),
+        ops.listOrders(),
+      ]);
+      return { providers: dir.providers, listings, orders };
+    },
+    can(actor, "directory.read")
+  );
   if (!can(actor, "directory.read")) return <Forbidden title={t("ops.partners.title")} />;
   return (
     <section aria-labelledby="pt-title" className="ops-view">
@@ -240,14 +249,17 @@ export function PartnersView() {
 export function PartnerDetailView({ id }: { id: string }) {
   const { t, actor, money } = useOps();
   const L = useOpsLink();
-  const q = useOpsQuery(async (ops) => {
-    const [dir, orders] = await Promise.all([ops.listDirectory(), ops.listOrders()]);
-    return {
-      provider: dir.providers.find((p) => p.id === id) ?? null,
-      team: dir.actors.filter((a) => a.organizationId === id),
-      orders: orders.filter((o) => o.providerId === id),
-    };
-  });
+  const q = useOpsQuery(
+    async (ops) => {
+      const [dir, orders] = await Promise.all([ops.listDirectory(), ops.listOrders()]);
+      return {
+        provider: dir.providers.find((p) => p.id === id) ?? null,
+        team: dir.actors.filter((a) => a.organizationId === id),
+        orders: orders.filter((o) => o.providerId === id),
+      };
+    },
+    can(actor, "directory.read")
+  );
   if (!can(actor, "directory.read")) return <Forbidden title={t("ops.partners.title")} />;
   return (
     <section aria-labelledby="ptd-title" className="ops-view">
@@ -314,7 +326,7 @@ export function UsersView() {
   const { t, actor } = useOps();
   const L = useOpsLink();
   const [role, setRole] = useState<Role | "ALL">("ALL");
-  const q = useOpsQuery((ops) => ops.listDirectory());
+  const q = useOpsQuery((ops) => ops.listDirectory(), can(actor, "directory.read"));
   if (!can(actor, "directory.read")) return <Forbidden title={t("ops.users.title")} />;
   const orgName = (a: Actor) => (a.organizationId ? providerName(a.organizationId) : t("ops.users.platform"));
   return (
@@ -394,7 +406,10 @@ export function UsersView() {
 export function UserDetailView({ id }: { id: string }) {
   const { t, actor } = useOps();
   const L = useOpsLink();
-  const q = useOpsQuery(async (ops) => (await ops.listDirectory()).actors.find((a) => a.id === id) ?? null);
+  const q = useOpsQuery(
+    async (ops) => (await ops.listDirectory()).actors.find((a) => a.id === id) ?? null,
+    can(actor, "directory.read")
+  );
   if (!can(actor, "directory.read")) return <Forbidden title={t("ops.users.title")} />;
   return (
     <section aria-labelledby="ud-title" className="ops-view">

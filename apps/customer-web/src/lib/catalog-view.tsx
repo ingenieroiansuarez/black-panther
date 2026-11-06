@@ -3,6 +3,7 @@
 import type { CatalogItem, OrderState } from "@bp/contracts";
 import { Button, EmptyState, LoadingSkeleton, ProductCard, type StatusTone } from "@bp/ui-web";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "./app-state";
 import { useAsync } from "./use-async";
@@ -90,6 +91,7 @@ export function CatalogGrid({
   const priceLabel = usePriceLabel();
   const providerName = useProviders();
   const { add, busy } = useAddToCart();
+  const router = useRouter();
   const { data, error, loading, reload } = useAsync(() => api.listCatalog(kinds), [api, kinds.join()]);
 
   if (loading && !data) return <GridSkeleton count={limit ?? 4} />;
@@ -106,11 +108,23 @@ export function CatalogGrid({
             priceLabel={priceLabel(item)}
             providerLabel={t("catalog.provider", { provider: providerName(item.providerId) })}
             kindLabel={t(`catalog.kind.${item.kind}`)}
-            actionLabel={busy === item.id ? t("common.loading") : t("catalog.addToCart")}
-            actionAccessibleLabel={t("catalog.addToCartLabel", { title: item.title })}
+            actionLabel={
+              item.kind === "PACKAGE"
+                ? t("catalog.customize")
+                : busy === item.id
+                  ? t("common.loading")
+                  : t("catalog.addToCart")
+            }
+            actionAccessibleLabel={
+              item.kind === "PACKAGE"
+                ? `${t("catalog.customize")}: ${item.title}`
+                : t("catalog.addToCartLabel", { title: item.title })
+            }
             unavailable={item.available === 0}
             unavailableLabel={t("catalog.outOfStock")}
-            onAction={() => void add(item)}
+            onAction={() =>
+              item.kind === "PACKAGE" ? router.push(`/events/new?package=${item.id}`) : void add(item)
+            }
           />
           <Link className="card-link" href={`/items/${item.id}`}>
             {t("catalog.viewDetails")}

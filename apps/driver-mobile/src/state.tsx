@@ -5,6 +5,7 @@ import {
   catalogs,
   createTranslator,
   defaultLocale,
+  isLocale,
   type Locale,
   type MessageKey,
   type Translate,
@@ -19,6 +20,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+
+const LOCALE_KEY = "bp.locale";
 
 export type Tab = "work" | "history" | "profile";
 
@@ -58,7 +61,23 @@ function getDefaultApi(): MockApi {
 export function DriverProvider({ children, api: injected }: { children: ReactNode; api?: MockApi }) {
   const api = useMemo(() => injected ?? getDefaultApi(), [injected]);
   const [driverIdx, setDriverIdx] = useState(0);
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
+  const [locale, setLocaleState] = useState<Locale>(defaultLocale);
+  useEffect(() => {
+    try {
+      const stored = globalThis.localStorage?.getItem(LOCALE_KEY);
+      if (isLocale(stored)) setLocaleState(stored);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const setLocale = useCallback((l: Locale) => {
+    setLocaleState(l);
+    try {
+      globalThis.localStorage?.setItem(LOCALE_KEY, l);
+    } catch {
+      /* storage unavailable: the choice lasts until reload */
+    }
+  }, []);
   const [tab, setTab] = useState<Tab>("work");
   const [tick, setTick] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
