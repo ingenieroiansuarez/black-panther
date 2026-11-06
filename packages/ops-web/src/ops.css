@@ -304,6 +304,11 @@ code {
   color: var(--bp-color-brand-gold);
 }
 
+/* Grid children: without this a wide table pushes the page sideways at phone width. */
+.ops-main,
+.ops-view {
+  min-width: 0;
+}
 .ops-table-wrap {
   overflow-x: auto;
   border-radius: var(--bp-radius-md);

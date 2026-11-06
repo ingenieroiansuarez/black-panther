@@ -15,6 +15,8 @@ export interface SimServerOptions {
 
 const SIM_ID = /^[a-z0-9-]{1,40}$/;
 const MAX_BODY = 1_000_000;
+/** Past this an oversized upload is cut off; below it, it's read and dropped so the client hears why. */
+const MAX_DRAIN = 8_000_000;
 /** Deepest nesting any RPC argument needs (an event draft is about four levels). */
 const MAX_ARG_DEPTH = 12;
 
@@ -122,16 +124,18 @@ export function createSimServer(opts: SimServerOptions = {}): {
     send(res, errorBody(code, message, "sim-http"));
 
   async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-    // The rest of an oversized body is never read, so that connection is closed after the answer.
+    // Answering while the client is still sending can reset the connection before it reads the
+    // answer, so an oversized body is read and dropped first. The connection closes afterwards.
     const tooLarge = new BadRequest("Body too large", true);
-    if (Number(req.headers["content-length"] ?? 0) > MAX_BODY) throw tooLarge;
+    if (Number(req.headers["content-length"] ?? 0) > MAX_DRAIN) throw tooLarge;
     let size = 0;
     const chunks: Buffer[] = [];
     for await (const c of req) {
       size += (c as Buffer).length;
-      if (size > MAX_BODY) throw tooLarge;
-      chunks.push(c as Buffer);
+      if (size > MAX_DRAIN) break;
+      if (size <= MAX_BODY) chunks.push(c as Buffer);
     }
+    if (size > MAX_BODY) throw tooLarge;
     if (!chunks.length) return {};
     let v: unknown;
     try {
@@ -248,7 +252,10 @@ export function createSimServer(opts: SimServerOptions = {}): {
         }
         const scenario = /^\/v1\/sim\/scenarios\/([A-Z0-9-]{1,20})\/run$/.exec(path);
         if (req.method === "POST" && scenario) {
-          const r = await runScenario(world, scenario[1]!, body.seed === undefined ? 1 : Number(body.seed));
+          const seed = body.seed === undefined ? 1 : Number(body.seed);
+          if (!Number.isInteger(seed) || seed < 1 || seed > 1_000_000)
+            return err(res, "VALIDATION_FAILED", "seed must be an integer from 1 to 1000000");
+          const r = await runScenario(world, scenario[1]!, seed);
           return r ? ok(res, r) : err(res, "RESOURCE_NOT_FOUND", "Unknown scenario");
         }
         if (req.method === "POST" && path === "/v1/sim/clock/advance") {

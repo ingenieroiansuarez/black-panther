@@ -21,35 +21,38 @@ export function SimPanel() {
             ? t("ops.sim.shared", { url: sharedUrl })
             : t("ops.sim.local")}
       </p>
-      <div className="sim-panel__actions">
-        <Button
-          variant="secondary"
-          data-testid="sim-reset"
-          onClick={() =>
-            void run(async () => {
-              await api.sim.reset();
-              await refreshCart();
-              window.location.assign("/");
-            })
-          }
-        >
-          {t("sim.reset")}
-        </Button>
-        <Button
-          variant="secondary"
-          data-testid="sim-timeout"
-          onClick={() => void run(() => api.sim.injectFault("NEXT_REQUEST_TIMEOUT"))}
-        >
-          {t("sim.timeout")}
-        </Button>
-        <Button
-          variant="secondary"
-          data-testid="sim-stock-drop"
-          onClick={() => void run(() => api.sim.injectFault("STOCK_DROP"))}
-        >
-          {t("sim.stockDrop")}
-        </Button>
-      </div>
+      {/* In a shared world these belong to the Org Admin; the simulator refuses a customer. */}
+      {sharedUrl !== null ? null : (
+        <div className="sim-panel__actions">
+          <Button
+            variant="secondary"
+            data-testid="sim-reset"
+            onClick={() =>
+              void run(async () => {
+                await api.sim.reset();
+                await refreshCart();
+                window.location.assign("/");
+              })
+            }
+          >
+            {t("sim.reset")}
+          </Button>
+          <Button
+            variant="secondary"
+            data-testid="sim-timeout"
+            onClick={() => void run(() => api.sim.injectFault("NEXT_REQUEST_TIMEOUT"))}
+          >
+            {t("sim.timeout")}
+          </Button>
+          <Button
+            variant="secondary"
+            data-testid="sim-stock-drop"
+            onClick={() => void run(() => api.sim.injectFault("STOCK_DROP"))}
+          >
+            {t("sim.stockDrop")}
+          </Button>
+        </div>
+      )}
     </details>
   );
 }

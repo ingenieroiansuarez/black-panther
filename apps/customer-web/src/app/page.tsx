@@ -1,12 +1,17 @@
 "use client";
 
+import { greetingKey } from "@bp/i18n";
 import { PantherMark } from "@bp/ui-web";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app-state";
 import { CatalogGrid } from "@/lib/catalog-view";
 
 export default function HomePage() {
   const { t } = useApp();
+  // The hour is the visitor's, so it is only known after hydration.
+  const [hour, setHour] = useState<number | null>(null);
+  useEffect(() => setHour(new Date().getHours()), []);
   const entries = [
     { href: "/delivery", key: "delivery", className: "" },
     { href: "/services", key: "services", className: "" },
@@ -18,7 +23,7 @@ export default function HomePage() {
     <>
       <section className="hero" aria-labelledby="hero-title">
         <div>
-          <p className="hero__eyebrow">{t("home.greeting")}</p>
+          <p className="hero__eyebrow">{t(hour === null ? "home.greeting" : greetingKey(hour))}</p>
           <h1 id="hero-title">{t("home.heroTitle")}</h1>
           <p>{t("home.heroBody")}</p>
         </div>

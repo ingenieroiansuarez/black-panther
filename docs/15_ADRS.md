@@ -120,3 +120,20 @@ Status PROPOSED.
 (5) **Dependency audit.** CI fails on high or critical advisories in shipped dependencies (`pnpm audit --prod --audit-level high`). PostCSS (under Next.js) is overridden to a patched 8.5 release. Three advisories are accepted in `pnpm.auditConfig.ignoreGhsas`, each with a reason: Zod GHSA-mrhx-c7xc-m3w5 (fixed only in Zod 4, a major migration; the simulator caps request bodies at 1 MB and argument nesting at 12 levels, which bounds what Zod is asked to validate) and image-size GHSA-5p2g-fcmc-qvqq and GHSA-w3rx-r6r6-pgpr (used only by the Expo bundler at build time on images in the repository, never on user uploads; its fix is a major version Metro does not support yet). Moderate and low advisories are reported but do not fail the build. Revisit all three before any production work.
 (6) **Traceability and sign-off.** `docs/17_TRACEABILITY_MATRIX.md` maps every REQ id to screens, contracts, scenarios and tests, marks each Met or Partial, and says what is not built and why. `docs/18_DEMO_CHECKLIST.md` is the walkthrough with a sign-off column.
 Status PROPOSED.
+
+## ADR-025: M5 self-review fixes and the decisions behind them
+
+A full review before M5 sign-off exercised the engine directly and crawled every web screen in both languages. It found defects the suites had not tried. Every fix has a regression in `packages/api-client/src/qa.test.ts`, `apps/simulator-api/src/qa.test.ts` or `tests/e2e/specs/qa.spec.ts`.
+(1) **Authoritative fields.** A cart update changes quantity and selection only. A package can't be added without an event draft (REQ-EVT-01); customer web offers "Customize" instead.
+(2) **Simulation control.** `customer.sim` is refused on the shared simulator, so only the Org Admin changes a shared world (docs/12, docs/17). Customer apps keep those controls for their private in-app world and hide them in shared mode.
+(3) **Support credits.** The limit is per order: earlier credits and any refund count against it. A resolved or closed ticket can't be resolved or closed again, so a resolution is never overwritten.
+(4) **Repeated commands.** Accepting, preparing or marking ready twice is refused, so a repeat can't create a second delivery.
+(5) **Refund on failed delivery (reversible default).** docs/05 says "where policy permits" and no policy existed. A returned delivery now refunds the order and notifies the customer. The opposite policy is a one-line change in `moveOrder`.
+(6) **Service order cancellation (reversible default).** The professional decides it, from the booking card, because stores have no say in bookings. An undecided cancellation ends with a refund once no booking is left to honor. Check-in is refused while one is pending.
+(7) **Revisions on a wallet-paid event** charge what they add, or are refused if the wallet can't cover it. Merged substitutions settle against the price the line keeps, so a full refund returns what was paid.
+(8) **Stock.** A line reported short stays at zero when its order ends. Hidden listings can't be added through a revision.
+(9) **Replay** continues past any command the live world refused, not only domain errors.
+(10) **Oversized bodies** up to 8 MB are read and dropped before the answer, so the client gets the 422 instead of a reset connection.
+(11) **Client state.** Shared-mode text renders after hydration (it caused React error 418 on every web app). The language choice persists in the portals and mobile apps. Views skip queries the actor has no permission for.
+Open decisions are listed in `docs/IMPLEMENTATION_STATUS.md` §6a.
+Status PROPOSED.

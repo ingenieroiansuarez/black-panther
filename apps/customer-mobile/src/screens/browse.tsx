@@ -1,4 +1,5 @@
 import type { CatalogItem, ItemKind } from "@bp/contracts";
+import { greetingKey } from "@bp/i18n";
 import { Button, LoadingSkeleton, ProductCard, StatusBadge } from "@bp/ui-mobile";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -69,7 +70,7 @@ export function HomeScreen() {
   ] as const;
   return (
     <Screen testID="home">
-      <Notice>{t("home.greeting")}</Notice>
+      <Notice>{t(greetingKey(new Date().getHours()))}</Notice>
       <H1>{t("home.heroTitle")}</H1>
       <P>{t("home.heroBody")}</P>
       {entries.map((e) => (

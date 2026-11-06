@@ -7,10 +7,10 @@ import {
   catalogs,
   createTranslator,
   formatMoney,
+  isLocale,
   type Locale,
   type MessageKey,
   type Translate,
-  isLocale,
 } from "@bp/i18n";
 import {
   createContext,
@@ -112,6 +112,7 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
   const [actorId, setActorIdState] = useState(actors[0]!.id);
   const [locale, setLocaleState] = useState<Locale>("en");
   const [tick, setTick] = useState(0);
+  // The server can't know the tab's `?sim=`, so shared mode only shows after hydration.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const [toast, setToast] = useState<string | null>(null);
@@ -239,8 +240,12 @@ export function useOps(): OpsState {
   return v;
 }
 
-/** Loads data for the current actor; refetches on actor change and after every mutation. */
-export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>) {
+/**
+ * Loads data for the current actor; refetches on actor change and after every mutation.
+ * Pass `enabled: false` when the actor lacks the permission, so a view that will show its Forbidden
+ * state doesn't first send a request the adapter has to refuse.
+ */
+export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>, enabled = true) {
   const { ops, tick, ready } = useOps();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
@@ -256,6 +261,10 @@ export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>) {
       lastOps.current = ops;
       setData(undefined);
     }
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     fnRef
       .current(ops)
@@ -269,7 +278,7 @@ export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>) {
     return () => {
       active = false;
     };
-  }, [ops, tick, ready]);
+  }, [ops, tick, ready, enabled]);
   return { data, error, loading, setData };
 }
 

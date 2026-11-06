@@ -12,6 +12,15 @@ export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && value in catalogs;
 }
 
+/** Greeting for a local hour of the day (0-23). */
+export function greetingKey(
+  hour: number
+): "home.greeting.morning" | "home.greeting.afternoon" | "home.greeting.evening" {
+  if (hour >= 5 && hour < 12) return "home.greeting.morning";
+  if (hour >= 12 && hour < 18) return "home.greeting.afternoon";
+  return "home.greeting.evening";
+}
+
 export type Params = Record<string, string | number>;
 
 /** Replace {name} placeholders. Unknown placeholders are left visible so gaps are noticed. */

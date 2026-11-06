@@ -73,6 +73,19 @@ curl -s -H "x-demo-actor: e0000000-0000-4000-8000-000000000009" "http://localhos
   - the RPC bridge stands in for the docs/06 REST matrix
   - the Spanish copy needs a native review
 
+## 6a. Self-review before sign-off (ADR-025)
+
+Results on the review branch, local on Windows with Node 22.18 and pnpm 10.28: lint and typecheck pass, 238 unit tests, 102 e2e tests (with #11 merged), contract and security suites pass. `pnpm format:check` flags line endings only on a Windows checkout with `core.autocrlf=true`.
+
+Decisions for the product owner, each with its current behavior:
+
+- Should a package be sold with no one to operate it? Event Company 1 and Coastal Sound DJ have no demo actor, so their orders can't be worked from a portal.
+- Cancelling an event leaves its orders and bookings running. No document sets the rule.
+- Approved reschedules and added service hours don't reach bookings (ADR-021 §3 covers quantities only).
+- The customer side of a service booking still reads as a delivery: "Quantity" for hours, "Delivery address", and Preparing, On the way, Delivered as its states.
+
+Found by the review and not built, not yet in `docs/17`: customer-mobile search and filters; address edit and delete, and addresses on mobile; order change and chat; offline states; a conversational Panther AI; personalized Home; several SCR-PA and SCR-PR inventory screens; `not-found` and `error` pages; plural forms; scenario titles and some data-borne text in Spanish.
+
 ## 7. QA pass before sign-off (branch `claude/m5-qa-pass`)
 
 A crawler visited every reachable screen of the six apps in English and Spanish (104 web pages in each language, plus the mobile tabs), and a sweep clicked 108 buttons one at a time. Both looked for console and page errors, failed requests, overflow at phone width, untranslated text, raw keys and controls that do nothing. Found and fixed:

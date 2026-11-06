@@ -19,6 +19,9 @@ export const es: Catalog = {
   "nav.mainLabel": "Navegación principal",
 
   "home.greeting": "Hola de nuevo",
+  "home.greeting.morning": "Buenos días",
+  "home.greeting.afternoon": "Buenas tardes",
+  "home.greeting.evening": "Buenas noches",
   "home.heroTitle": "¿Qué celebramos esta noche?",
   "home.heroBody": "Pide bebidas premium, reserva un bartender o planea toda la fiesta con Panther AI.",
   "home.entry.delivery.title": "Entregas",
@@ -97,6 +100,7 @@ export const es: Catalog = {
 
   "modal.close": "Cerrar",
   "common.loading": "Cargando…",
+  "cart.loadError": "No pudimos cargar tu carrito.",
   "common.retry": "Reintentar",
   "common.backHome": "Volver al inicio",
   "common.error.title": "Algo salió mal",
@@ -256,6 +260,7 @@ export const es: Catalog = {
   "ops.orders.ready": "Marcar listo para recoger",
   "ops.orders.approveCancel": "Aprobar cancelación",
   "ops.orders.denyCancel": "Rechazar cancelación",
+  "ops.bookings.cancelPending": "El cliente pidió cancelar el pedido de esta reserva.",
   "ops.orders.cancelPending": "El cliente pidió cancelar este pedido.",
   "ops.orders.placed": "Realizado {date}",
   "ops.orders.delivery": "Entrega: {state}",
@@ -651,6 +656,9 @@ export const es: Catalog = {
     "Cobro de la diferencia de precio de un sustituto que aprobaste (billetera de demostración).",
   "wallet.reason.substitution_cheaper":
     "Reembolso de la diferencia de precio de un sustituto más barato (simulado).",
+  "wallet.reason.event_change_charge":
+    "Cargo a tu billetera de demostración por artículos añadidos en un cambio del evento.",
+  "wallet.reason.order_fulfillment_failed": "Reembolso: no se pudo completar la entrega (simulado).",
   "wallet.reason.paid_order": "Pago de un pedido con la billetera de demostración.",
   "notify.title": "Notificaciones",
   "notify.markAll": "Marcar todo como leído",
@@ -662,6 +670,7 @@ export const es: Catalog = {
   "notify.order_rejected": "La tienda rechazó el pedido {order}",
   "notify.order_fulfilling": "El pedido {order} va en camino",
   "notify.order_fulfilled": "Se entregó el pedido {order}",
+  "notify.order_fulfillment_failed": "No se pudo entregar el pedido {order}. Se reembolsó (simulado)",
   "notify.order_cancelled": "Se canceló el pedido {order}",
   "notify.order_cancel_denied": "Se rechazó la cancelación del pedido {order}",
   "notify.order_lines_changed": "El pedido {order} cambió tras una actualización del evento",
@@ -748,6 +757,7 @@ export const es: Catalog = {
   "timeline.order_ready": "Pedido listo",
   "timeline.order_fulfilling": "Pedido en camino",
   "timeline.order_fulfilled": "Pedido entregado",
+  "timeline.order_fulfillment_failed": "Pedido fallido",
   "timeline.order_cancelled": "Pedido cancelado",
   "timeline.order_lines_changed": "Cambiaron los artículos del pedido",
   "timeline.order_line_substituted": "Artículo sustituido",

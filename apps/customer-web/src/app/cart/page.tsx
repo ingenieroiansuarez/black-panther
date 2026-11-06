@@ -7,11 +7,11 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { newIdempotencyKey } from "@/lib/api";
 import { useApp } from "@/lib/app-state";
-import { useProviders } from "@/lib/catalog-view";
+import { ErrorState, useProviders } from "@/lib/catalog-view";
 import { useAsync } from "@/lib/use-async";
 
 export default function CartPage() {
-  const { api, t, money, cart, setCart, refreshCart, errorText, showToast } = useApp();
+  const { api, t, money, cart, setCart, refreshCart, cartFailed, errorText, showToast } = useApp();
   const router = useRouter();
   const providerName = useProviders();
   const { data: catalog } = useAsync(() => api.listCatalog(), [api]);
@@ -20,7 +20,12 @@ export default function CartPage() {
   // One key per checkout intent; reused if the user retries after a failure (idempotent).
   const checkoutKey = useRef<string | null>(null);
 
-  if (!cart) return <LoadingSkeleton label={t("common.loading")} lines={4} />;
+  if (!cart)
+    return cartFailed ? (
+      <ErrorState message={t("cart.loadError")} onRetry={() => void refreshCart()} />
+    ) : (
+      <LoadingSkeleton label={t("common.loading")} lines={4} />
+    );
 
   if (cart.lines.length === 0) {
     return (

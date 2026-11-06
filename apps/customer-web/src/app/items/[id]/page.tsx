@@ -48,7 +48,12 @@ export default function ItemPage() {
         </p>
         {!soldOut ? (
           <div className="detail__actions">
-            <div className="qty" role="group" aria-label={t("cart.quantity")}>
+            <div
+              className="qty"
+              role="group"
+              aria-label={t("cart.quantity")}
+              hidden={item.kind === "PACKAGE"}
+            >
               <Button
                 variant="secondary"
                 aria-label={t("cart.decrease", { title: item.title })}
@@ -69,15 +74,25 @@ export default function ItemPage() {
                 +
               </Button>
             </div>
-            <Button
-              size="lg"
-              loading={busy === item.id}
-              loadingLabel={t("common.loading")}
-              onClick={() => void add(item, qty)}
-              data-testid="detail-add"
-            >
-              {t("catalog.addToCart")}
-            </Button>
+            {item.kind === "PACKAGE" ? (
+              <Link
+                href={`/events/new?package=${item.id}`}
+                className="bp-btn bp-btn--primary"
+                data-testid="detail-customize"
+              >
+                {t("catalog.customize")}
+              </Link>
+            ) : (
+              <Button
+                size="lg"
+                loading={busy === item.id}
+                loadingLabel={t("common.loading")}
+                onClick={() => void add(item, qty)}
+                data-testid="detail-add"
+              >
+                {t("catalog.addToCart")}
+              </Button>
+            )}
           </div>
         ) : null}
         <Link href="/">{t("common.backHome")}</Link>

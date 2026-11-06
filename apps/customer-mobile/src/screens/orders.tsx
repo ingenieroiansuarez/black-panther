@@ -1,5 +1,5 @@
 import type { Order, Substitution } from "@bp/contracts";
-import { canRequestCancel, ORDER_PROGRESS } from "@bp/domain";
+import { canRequestCancel, isTerminal, ORDER_PROGRESS } from "@bp/domain";
 import type { MessageKey } from "@bp/i18n";
 import { Button, EmptyState, LoadingSkeleton, StatusBadge, theme } from "@bp/ui-mobile";
 import { useState } from "react";
@@ -54,7 +54,7 @@ export function OrdersScreen() {
 }
 
 export function OrderScreen({ id }: { id: string }) {
-  const { api, t, money, dateTime, errorText, showToast, live, navigate } = useApp();
+  const { api, t, money, dateTime, errorText, showToast, live, navigate, sharedUrl } = useApp();
   const providerName = useProviders();
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const subs = useAsync(() => api.listSubstitutions(), [api, live]);
@@ -181,7 +181,7 @@ export function OrderScreen({ id }: { id: string }) {
           onPress={() => void act(() => api.requestOrderCancel(o.id))}
           testID="order-cancel"
         />
-      ) : (
+      ) : isTerminal(o.state) ? null : (
         <Notice>{t("orders.cancelNotAllowed")}</Notice>
       )}
       <Button
@@ -190,17 +190,19 @@ export function OrderScreen({ id }: { id: string }) {
         onPress={() => navigate({ name: "support", orderId: o.id })}
         testID="order-help"
       />
-      <Panel>
-        <H2>{t("sim.title")}</H2>
-        <Notice>{t("orders.simNotice")}</Notice>
-        <Button
-          variant="secondary"
-          label={t("orders.simAdvance")}
-          disabled={busy}
-          onPress={() => void act(() => api.sim.advanceOrders())}
-          testID="order-advance"
-        />
-      </Panel>
+      {sharedUrl || isTerminal(o.state) ? null : (
+        <Panel>
+          <H2>{t("sim.title")}</H2>
+          <Notice>{t("orders.simNotice")}</Notice>
+          <Button
+            variant="secondary"
+            label={t("orders.simAdvance")}
+            disabled={busy}
+            onPress={() => void act(() => api.sim.advanceOrders())}
+            testID="order-advance"
+          />
+        </Panel>
+      )}
     </Screen>
   );
 }

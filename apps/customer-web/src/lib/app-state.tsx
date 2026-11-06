@@ -39,6 +39,8 @@ interface AppState {
   cart: Cart | null;
   setCart: (c: Cart) => void;
   refreshCart: () => Promise<void>;
+  /** The last cart request failed. */
+  cartFailed: boolean;
   toast: string | null;
   showToast: (message: string) => void;
   /** Bumped when another app changes the shared world; views add it to their fetch deps. */
@@ -54,13 +56,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const api = useMemo(() => getApi(), []);
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   const [cart, setCart] = useState<Cart | null>(null);
+  const [cartFailed, setCartFailed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [live, setLive] = useState(0);
+  // The server can't know the tab's `?sim=`, so shared mode only shows after hydration.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
+    setHydrated(true);
     try {
       const stored = localStorage.getItem(LOCALE_KEY);
       if (isLocale(stored)) setLocaleState(stored);
@@ -72,8 +77,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshCart = useCallback(async () => {
     try {
       setCart(await api.getCart());
+      setCartFailed(false);
     } catch {
-      /* the cart badge keeps its last value; pages show their own errors */
+      /* the cart badge keeps its last value; the cart page offers a retry */
+      setCartFailed(true);
     }
   }, [api]);
 
@@ -137,12 +144,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cart,
       setCart,
       refreshCart,
+      cartFailed,
       toast,
       showToast,
       live,
       sharedUrl: !hydrated ? undefined : isSharedApi(api) ? api.baseUrl : null,
     };
-  }, [api, locale, setLocale, cart, refreshCart, toast, showToast, live, hydrated]);
+  }, [api, locale, setLocale, cart, cartFailed, refreshCart, toast, showToast, live, hydrated]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

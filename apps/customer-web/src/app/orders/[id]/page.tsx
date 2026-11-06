@@ -1,6 +1,6 @@
 "use client";
 
-import { canRequestCancel, ORDER_PROGRESS } from "@bp/domain";
+import { canRequestCancel, isTerminal, ORDER_PROGRESS } from "@bp/domain";
 import { Button, LoadingSkeleton, StatusBadge } from "@bp/ui-web";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -13,7 +13,7 @@ import { TrackingPanel } from "./tracking";
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { api, t, money, dateTime, errorText, showToast, live } = useApp();
+  const { api, t, money, dateTime, errorText, showToast, live, sharedUrl } = useApp();
   const providerName = useProviders();
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
@@ -122,23 +122,25 @@ export default function OrderPage() {
           >
             {t("orders.requestCancel")}
           </Button>
-        ) : (
+        ) : isTerminal(o.state) ? null : (
           <p className="notice">{t("orders.cancelNotAllowed")}</p>
         )}
       </div>
 
-      <section className="panel panel--sim" aria-labelledby="sim-title">
-        <h2 id="sim-title">{t("sim.title")}</h2>
-        <p className="notice">{t("orders.simNotice")}</p>
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void act(() => api.sim.advanceOrders())}
-          data-testid="order-advance"
-        >
-          {t("orders.simAdvance")}
-        </Button>
-      </section>
+      {sharedUrl !== null || isTerminal(o.state) ? null : (
+        <section className="panel panel--sim" aria-labelledby="sim-title">
+          <h2 id="sim-title">{t("sim.title")}</h2>
+          <p className="notice">{t("orders.simNotice")}</p>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void act(() => api.sim.advanceOrders())}
+            data-testid="order-advance"
+          >
+            {t("orders.simAdvance")}
+          </Button>
+        </section>
+      )}
     </article>
   );
 }
