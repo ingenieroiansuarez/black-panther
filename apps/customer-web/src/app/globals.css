@@ -173,7 +173,9 @@ main:focus {
     border-top: 1px solid var(--bp-color-border-default);
   }
   .topnav {
-    gap: 0;
+    gap: 4px;
+    padding-left: 4px;
+    padding-right: 4px;
   }
   /* six tabs share the phone width; a long label wraps instead of pushing Help off screen */
   .topnav a {
@@ -182,7 +184,9 @@ main:focus {
     justify-content: center;
     padding: 0 2px;
     text-align: center;
-    font-size: var(--bp-font-size-sm);
+    /* 13px keeps "Delivery" and "Services" apart at 390 px */
+    font-size: 13px;
+    line-height: 1.15;
   }
 }
 

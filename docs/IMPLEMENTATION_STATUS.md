@@ -75,7 +75,7 @@ curl -s -H "x-demo-actor: e0000000-0000-4000-8000-000000000009" "http://localhos
 
 ## 6a. Self-review before sign-off (ADR-025)
 
-Results on the review branch, local on Windows with Node 22.18 and pnpm 10.28: lint and typecheck pass, 242 unit tests, 103 e2e tests (with #11 merged, plus the walkthrough fixes in `docs/18_DEMO_CHECKLIST.md`), contract and security suites pass. `pnpm format:check` flags line endings only on a Windows checkout with `core.autocrlf=true`.
+Results on the review branch, local on Windows with Node 22.18 and pnpm 10.28: lint and typecheck pass, 241 unit tests, 103 e2e tests (with #11 merged, plus the walkthrough fixes in `docs/18_DEMO_CHECKLIST.md`), contract and security suites pass. `pnpm format:check` flags line endings only on a Windows checkout with `core.autocrlf=true`.
 
 Decisions for the product owner, each with its current behavior:
 

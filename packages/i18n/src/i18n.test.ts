@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogs, createTranslator, format, formatMoney, isLocale, locales } from "./index";
+import { catalogs, createTranslator, foldForSearch, format, formatMoney, isLocale, locales } from "./index";
 
 describe("catalogs", () => {
   const enKeys = Object.keys(catalogs.en).sort();
@@ -45,5 +45,12 @@ describe("formatMoney", () => {
   });
   it("rejects non-integer amounts", () => {
     expect(() => formatMoney(45.5, "USD", "en")).toThrow();
+  });
+});
+
+describe("foldForSearch", () => {
+  it("matches without accents or case", () => {
+    expect(foldForSearch("Sparkling Rosé")).toContain("rose");
+    expect(foldForSearch("Reserve Tequila AÑEJO")).toContain("anejo");
   });
 });

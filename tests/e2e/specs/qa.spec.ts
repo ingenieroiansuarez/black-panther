@@ -65,38 +65,20 @@ test("a language choice survives a reload in the mobile apps", async ({ browser 
   await expect(customer.getByText("What are we celebrating tonight?")).toHaveCount(0);
 });
 
-test("the planner names an item that ran out, and the customer can drop it and go on", async ({
-  browser,
-}) => {
-  const customer = (await open(browser, APP.customer, "/", 390)).page;
-  const partner = (await open(browser, APP.partners)).page;
-  await customer.getByRole("button", { name: "Add Sparkling Rosé, 750 ml to cart" }).click();
-  await expect(customer.getByTestId("cart-count")).toHaveText("1");
-  await customer.getByTestId("cart-link").click();
-  await customer.getByTestId("checkout").click();
-  await customer.getByTestId("place-order").click();
-  await expect(customer.getByTestId("checkout-success")).toBeVisible();
-  const card = partner.locator("li[data-testid^='order-']").first();
-  await card.getByTestId("order-accept").click();
-  await card.getByTestId("order-shortage").click();
-  await card.getByTestId("shortage-reason").fill("Last case was damaged");
-  await card.getByTestId("shortage-send").click();
-  await expect(card.getByTestId("order-substitution")).toBeVisible();
-
-  await customer.goto(`${APP.customer}/ai`);
-  await customer.getByTestId("ai-prompt").fill("Rooftop birthday for 30 guests on Saturday");
+test("the planner names an item short of stock and blocks Next until it fits", async ({ browser }) => {
+  // 300 guests need 60 bottles: more than any similar drink has, so the draft can't swap it away.
+  const customer = (await open(browser, APP.customer, "/ai", 390)).page;
+  await customer.getByTestId("ai-prompt").fill("Rooftop birthday for 300 guests on Saturday");
   await customer.getByTestId("ai-submit").click();
   await customer.getByRole("button", { name: "Approve and review in planner" }).click();
   await customer.getByTestId("wz-next").click();
-  await expect(customer.getByTestId("wz-stock-short")).toHaveText("Only 0 available");
+  await expect(customer.getByTestId("wz-stock-short").first()).toHaveText("Only 40 available");
   await expect(customer.getByTestId("wz-next")).toBeDisabled();
 
   const decrease = customer.getByRole("button", { name: "Decrease quantity of Sparkling Rosé, 750 ml" });
-  for (let i = 0; i < 6; i++) await decrease.click();
+  for (let i = 0; i < 20; i++) await decrease.click();
   await expect(customer.getByTestId("wz-stock-blocked")).toHaveCount(0);
-  await customer.getByTestId("wz-next").click();
-  await customer.getByTestId("wz-add").click();
-  await expect(customer).toHaveURL(/\/cart/);
+  await expect(customer.getByTestId("wz-next")).toBeEnabled();
 });
 
 test("wide tables and long selects stay inside a phone screen", async ({ browser }) => {

@@ -42,9 +42,7 @@ Open the customer app at phone width (390 px), and the portals at desktop width.
 | 19 | Any app: switch the language to Spanish | Copy changes; nothing stays in English | `customer-web/e2e/smoke`, `i18n.test` | |
 | 20 | Any web app: press Tab once on load, then Enter | "Skip to main content" appears first and moves focus to the page | `x:a11y` keyboard | |
 
-The shared world is remembered per tab. A new tab needs `?sim=http://localhost:4000` on its URL, or it opens a private world of its own, as in step 12's second tab.
-
-Step 9 leaves Sparkling Rosé at zero. If you continue to step 12 in the same world, the planner marks it "Only 0 available": lower it to zero to remove it, or add stock in the Partner Portal first.
+Step 9 leaves Sparkling Rosé at zero, so the event drafted in step 11 proposes a similar drink in stock and says so in its assumptions. If no similar drink has enough stock, or you raise a quantity past it, the planner marks the item "Only N available" and blocks Next until you lower it.
 
 ## Accessibility pass (manual)
 
