@@ -304,3 +304,51 @@ describe("M5 ops views", () => {
     expect(parseAmount("abc")).toBeNull();
   });
 });
+
+describe("QA pass: reloads keep the portal's language and actor", () => {
+  it("the chosen language survives a reload", async () => {
+    const api = world();
+    const first = mount(api, [ACTOR.partnerHarbor], <PartnerOrdersView />);
+    await userEvent.selectOptions(await screen.findByTestId("locale-select"), "es");
+    expect(await screen.findByText("Saltar al contenido principal")).toBeInTheDocument();
+    first.unmount();
+    mount(api, [ACTOR.partnerHarbor], <PartnerOrdersView />);
+    expect(await screen.findByText("Saltar al contenido principal")).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("es");
+    localStorage.removeItem("bp.locale");
+  });
+
+  it("after a reload no query runs as the default actor before the saved one is restored", async () => {
+    const api = world();
+    await api.ops(ACTOR.orgAdmin).sim.placeDemoOrder("DELIVERY");
+    sessionStorage.setItem("test.restore.actor", ACTOR.partnerGaslamp);
+    const calls: string[] = [];
+    const spied = Object.create(api) as MockApi;
+    spied.ops = (id: string) =>
+      new Proxy(api.ops(id), {
+        get(target, key, receiver) {
+          const v = Reflect.get(target, key, receiver) as unknown;
+          if (typeof v !== "function") return v;
+          return (...args: unknown[]) => {
+            calls.push(id);
+            return (v as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      });
+    render(
+      <OpsProvider
+        storageKey="test.restore"
+        actorIds={[ACTOR.partnerHarbor, ACTOR.partnerGaslamp]}
+        api={spied}
+      >
+        <OpsShell titleKey="ops.app.partners" nav={[]} pathname="/" ownRoles={[]}>
+          <PartnerOrdersView />
+        </OpsShell>
+      </OpsProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId("actor-select")).toHaveValue(ACTOR.partnerGaslamp));
+    await waitFor(() => expect(calls).toContain(ACTOR.partnerGaslamp));
+    expect(calls).not.toContain(ACTOR.partnerHarbor);
+    sessionStorage.removeItem("test.restore.actor");
+  });
+});

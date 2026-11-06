@@ -15,10 +15,14 @@ export function SimPanel() {
     <details className="sim-panel" data-testid="sim-panel">
       <summary>{t("sim.title")}</summary>
       <p className="sim-panel__mode" data-testid="sim-mode">
-        {sharedUrl ? t("ops.sim.shared", { url: sharedUrl }) : t("ops.sim.local")}
+        {sharedUrl === undefined
+          ? null
+          : sharedUrl
+            ? t("ops.sim.shared", { url: sharedUrl })
+            : t("ops.sim.local")}
       </p>
       {/* In a shared world these belong to the Org Admin; the simulator refuses a customer. */}
-      {sharedUrl ? null : (
+      {sharedUrl !== null ? null : (
         <div className="sim-panel__actions">
           <Button
             variant="secondary"

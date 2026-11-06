@@ -33,7 +33,10 @@ interface OpsState {
   /** Simulation operator: the developer console acts with sim.control rights, clearly labelled. */
   sim: OpsApi;
   /** simulator-api origin when this portal uses the shared world, else null. */
-  sharedUrl: string | null;
+  /** The shared simulator's URL, null in in-app mode, undefined until hydrated (the server cannot know it). */
+  sharedUrl: string | null | undefined;
+  /** False until the saved actor and language are restored, so no query runs as the wrong actor. */
+  ready: boolean;
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: Translate;
@@ -97,6 +100,7 @@ export interface OpsProviderProps {
   simUrl?: string | null;
 }
 
+/** The chosen language survives reloads and opened links, like the customer app (same key). */
 const LOCALE_KEY = "bp.locale";
 
 export function OpsProvider({ storageKey, actorIds, children, api: injected, simUrl }: OpsProviderProps) {
@@ -107,25 +111,15 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
   const actors = useMemo(() => ACTORS.filter((a) => actorIds.includes(a.id)), [actorIds]);
   const [actorId, setActorIdState] = useState(actors[0]!.id);
   const [locale, setLocaleState] = useState<Locale>("en");
+  const [tick, setTick] = useState(0);
   // The server can't know the tab's `?sim=`, so shared mode only shows after hydration.
   const [hydrated, setHydrated] = useState(false);
-  const setLocale = useCallback((l: Locale) => {
-    setLocaleState(l);
-    try {
-      localStorage.setItem(LOCALE_KEY, l);
-    } catch {
-      /* storage unavailable: the choice lasts until reload */
-    }
-  }, []);
-  const [tick, setTick] = useState(0);
+  useEffect(() => setHydrated(true), []);
   const [toast, setToast] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    setHydrated(true);
     try {
-      const stored = localStorage.getItem(LOCALE_KEY);
-      if (isLocale(stored)) setLocaleState(stored);
       const saved = sessionStorage.getItem(`${storageKey}.actor`);
       if (saved && actorIds.includes(saved)) setActorIdState(saved);
     } catch {
@@ -133,8 +127,24 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
     }
   }, [storageKey, actorIds]);
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem(LOCALE_KEY);
+      if (isLocale(saved)) setLocaleState(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+  const setLocale = useCallback((l: Locale) => {
+    setLocaleState(l);
+    try {
+      localStorage.setItem(LOCALE_KEY, l);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const setActorId = useCallback(
@@ -189,7 +199,8 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
       setActorId,
       ops,
       sim,
-      sharedUrl: hydrated && isSharedApi(api) ? api.baseUrl : null,
+      sharedUrl: !hydrated ? undefined : isSharedApi(api) ? api.baseUrl : null,
+      ready: hydrated,
       locale,
       setLocale,
       t,
@@ -213,11 +224,11 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
     setActorId,
     locale,
     setLocale,
-    hydrated,
     tick,
     refresh,
     toast,
     showToast,
+    hydrated,
   ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -235,7 +246,7 @@ export function useOps(): OpsState {
  * state doesn't first send a request the adapter has to refuse.
  */
 export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>, enabled = true) {
-  const { ops, tick } = useOps();
+  const { ops, tick, ready } = useOps();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(true);
@@ -243,6 +254,7 @@ export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>, enabled = true) 
   fnRef.current = fn;
   const lastOps = useRef(ops);
   useEffect(() => {
+    if (!ready) return;
     let active = true;
     // A different actor must never see the previous actor's records, even for a frame.
     if (lastOps.current !== ops) {
@@ -266,7 +278,7 @@ export function useOpsQuery<T>(fn: (ops: OpsApi) => Promise<T>, enabled = true) 
     return () => {
       active = false;
     };
-  }, [ops, tick, enabled]);
+  }, [ops, tick, ready, enabled]);
   return { data, error, loading, setData };
 }
 

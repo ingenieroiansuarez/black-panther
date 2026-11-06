@@ -127,7 +127,7 @@ export default function OrderPage() {
         )}
       </div>
 
-      {sharedUrl || isTerminal(o.state) ? null : (
+      {sharedUrl !== null || isTerminal(o.state) ? null : (
         <section className="panel panel--sim" aria-labelledby="sim-title">
           <h2 id="sim-title">{t("sim.title")}</h2>
           <p className="notice">{t("orders.simNotice")}</p>
