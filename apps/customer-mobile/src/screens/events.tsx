@@ -94,6 +94,12 @@ export function WizardScreen({ packageId, draftId }: { packageId?: string; draft
   if (!draft) return <LoadingSkeleton label={t("common.loading")} lines={6} />;
 
   const title = (id: string) => catalog.data?.find((c) => c.id === id)?.title ?? "…";
+  /** Units left when fewer than the draft asks for, else null. The estimator doesn't look at stock. */
+  const shortOf = (id: string, quantity: number) => {
+    const left = catalog.data?.find((c) => c.id === id)?.available;
+    return left != null && left < quantity ? left : null;
+  };
+  const blocked = draft.items.some((it) => shortOf(it.referenceId, it.quantity) !== null);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setFormError(null);
@@ -233,6 +239,9 @@ export function WizardScreen({ packageId, draftId }: { packageId?: string; draft
               <Text style={s.p}>
                 {title(it.referenceId)} · {t(`catalog.kind.${it.kind}`)}
               </Text>
+              {shortOf(it.referenceId, it.quantity) !== null ? (
+                <Notice>{t("wizard.stockShort", { count: shortOf(it.referenceId, it.quantity)! })}</Notice>
+              ) : null}
               <Row>
                 <Button
                   variant="secondary"
@@ -252,6 +261,7 @@ export function WizardScreen({ packageId, draftId }: { packageId?: string; draft
               </Row>
             </View>
           ))}
+          {blocked ? <Notice>{t("wizard.stockBlocked")}</Notice> : null}
           {draft.assumptions.length ? (
             <>
               <Text style={s.cardTitle}>{t("ai.proposal.assumptions")}</Text>
@@ -268,7 +278,7 @@ export function WizardScreen({ packageId, draftId }: { packageId?: string; draft
             label={t("wizard.next")}
             loading={busy}
             loadingLabel={t("common.loading")}
-            disabled={draft.items.length === 0}
+            disabled={draft.items.length === 0 || blocked}
             onPress={() =>
               void run(async () => {
                 const saved = await save(draft);

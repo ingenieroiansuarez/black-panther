@@ -190,6 +190,8 @@ export const en = {
   "wizard.missing": "Still needed: {fields}",
   "wizard.addToCart": "Add event to cart",
   "wizard.added": "Event items added to your cart",
+  "wizard.stockShort": "Only {count} available",
+  "wizard.stockBlocked": "Lower or remove the items marked above to continue.",
   "wizard.noItems": "No items yet. Recalculate from guests to get a suggestion.",
   "wizard.fromAI": "Drafted by Panther AI. Review every detail before continuing.",
   "wizard.quoteNote": "Prices come from the catalog, not from AI. Availability is checked again at checkout.",

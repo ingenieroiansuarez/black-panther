@@ -55,6 +55,12 @@ function EventWizard() {
   if (!draft) return <LoadingSkeleton label={t("common.loading")} lines={6} />;
 
   const title = (id: string) => catalog.data?.find((c) => c.id === id)?.title ?? "…";
+  /** Units left when fewer than the draft asks for, else null. The estimator doesn't look at stock. */
+  const shortOf = (id: string, quantity: number) => {
+    const left = catalog.data?.find((c) => c.id === id)?.available;
+    return left != null && left < quantity ? left : null;
+  };
+  const blocked = draft.items.some((it) => shortOf(it.referenceId, it.quantity) !== null);
   const fieldNames = (fs: EventDraft["missingFields"]) =>
     fs.map((f) => t(`field.${f}` as MessageKey)).join(", ");
 
@@ -245,6 +251,12 @@ function EventWizard() {
               <li key={`${it.referenceId}-${i}`}>
                 <span className="resource-list__title">
                   {title(it.referenceId)} <span className="notice">· {t(`catalog.kind.${it.kind}`)}</span>
+                  {shortOf(it.referenceId, it.quantity) !== null ? (
+                    <span className="form-error" data-testid="wz-stock-short">
+                      {" "}
+                      {t("wizard.stockShort", { count: shortOf(it.referenceId, it.quantity)! })}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="qty">
                   <Button
@@ -266,6 +278,11 @@ function EventWizard() {
               </li>
             ))}
           </ul>
+          {blocked ? (
+            <p role="alert" className="form-error" data-testid="wz-stock-blocked">
+              {t("wizard.stockBlocked")}
+            </p>
+          ) : null}
           {draft.assumptions.length ? (
             <>
               <h3 className="bp-proposal__subtitle">{t("ai.proposal.assumptions")}</h3>
@@ -287,7 +304,7 @@ function EventWizard() {
               loading={busy}
               loadingLabel={t("common.loading")}
               onClick={() => void submitResources()}
-              disabled={draft.items.length === 0}
+              disabled={draft.items.length === 0 || blocked}
               data-testid="wz-next"
             >
               {t("wizard.next")}

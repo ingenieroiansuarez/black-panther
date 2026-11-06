@@ -188,6 +188,8 @@ export const es: Catalog = {
   "wizard.missing": "Falta: {fields}",
   "wizard.addToCart": "Agregar evento al carrito",
   "wizard.added": "Los artículos del evento se agregaron a tu carrito",
+  "wizard.stockShort": "Solo {count} disponibles",
+  "wizard.stockBlocked": "Reduce o quita los artículos marcados arriba para continuar.",
   "wizard.noItems": "Aún no hay artículos. Recalcula según los invitados para obtener una sugerencia.",
   "wizard.fromAI": "Borrador de Panther AI. Revisa cada detalle antes de continuar.",
   "wizard.quoteNote":
