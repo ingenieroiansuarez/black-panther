@@ -25,14 +25,15 @@ export default function EventWizardPage() {
 function EventWizard() {
   const params = useSearchParams();
   const router = useRouter();
-  const { api, t, money, locale, errorText, setCart, showToast } = useApp();
+  const { api, t, money, locale, errorText, setCart, showToast, live } = useApp();
   const draftId = params.get("draft");
   const packageId = params.get("package") ?? undefined;
   const initial = useAsync(
     () => (draftId ? api.getEventDraft(draftId) : api.newEventDraft({ packageId, locale })),
     [api, draftId, packageId]
   );
-  const catalog = useAsync(() => api.listCatalog(), [api]);
+  // Refetched on shared-world changes, so a restock unblocks Next without a reload.
+  const catalog = useAsync(() => api.listCatalog(), [api, live]);
 
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [step, setStep] = useState<Step>(1);

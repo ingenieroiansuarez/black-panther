@@ -67,12 +67,13 @@ type Step = 1 | 2 | 3;
 
 /** Event planner (FLOW-002), same three steps and validation as customer-web. */
 export function WizardScreen({ packageId, draftId }: { packageId?: string; draftId?: string }) {
-  const { api, t, money, locale, errorText, setCart, showToast, reset } = useApp();
+  const { api, t, money, locale, errorText, setCart, showToast, reset, live } = useApp();
   const initial = useAsync(
     () => (draftId ? api.getEventDraft(draftId) : api.newEventDraft({ packageId, locale })),
     [api, draftId, packageId]
   );
-  const catalog = useAsync(() => api.listCatalog(), [api]);
+  // Refetched on shared-world changes, so a restock unblocks Next without a reload.
+  const catalog = useAsync(() => api.listCatalog(), [api, live]);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [step, setStep] = useState<Step>(1);
   const [when, setWhen] = useState("");
