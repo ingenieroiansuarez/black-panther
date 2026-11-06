@@ -126,7 +126,8 @@ export function JournalView() {
                       <code>{e.eventType}</code>
                     </td>
                     <td>
-                      {e.aggregateType} {shortId(e.aggregateId)} · v{e.aggregateVersion}
+                      {t(`ops.journal.type.${e.aggregateType}`)} {shortId(e.aggregateId)} · v
+                      {e.aggregateVersion}
                     </td>
                     <td>{actorName(e.actorId)}</td>
                     <td>{dateTime(e.occurredAt)}</td>

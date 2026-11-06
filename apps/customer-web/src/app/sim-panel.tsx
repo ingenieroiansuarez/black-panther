@@ -15,7 +15,11 @@ export function SimPanel() {
     <details className="sim-panel" data-testid="sim-panel">
       <summary>{t("sim.title")}</summary>
       <p className="sim-panel__mode" data-testid="sim-mode">
-        {sharedUrl ? t("ops.sim.shared", { url: sharedUrl }) : t("ops.sim.local")}
+        {sharedUrl === undefined
+          ? null
+          : sharedUrl
+            ? t("ops.sim.shared", { url: sharedUrl })
+            : t("ops.sim.local")}
       </p>
       <div className="sim-panel__actions">
         <Button

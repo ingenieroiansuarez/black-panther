@@ -44,7 +44,8 @@ interface AppState {
   /** Bumped when another app changes the shared world; views add it to their fetch deps. */
   live: number;
   /** simulator-api origin in shared mode, else null. */
-  sharedUrl: string | null;
+  /** The shared simulator's URL, null in in-app mode, undefined until hydrated (the server cannot know it). */
+  sharedUrl: string | null | undefined;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -55,6 +56,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [live, setLive] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -137,9 +140,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast,
       showToast,
       live,
-      sharedUrl: isSharedApi(api) ? api.baseUrl : null,
+      sharedUrl: !hydrated ? undefined : isSharedApi(api) ? api.baseUrl : null,
     };
-  }, [api, locale, setLocale, cart, refreshCart, toast, showToast, live]);
+  }, [api, locale, setLocale, cart, refreshCart, toast, showToast, live, hydrated]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

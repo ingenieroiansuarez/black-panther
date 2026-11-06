@@ -94,6 +94,8 @@
 /* TextField */
 .bp-field {
   display: grid;
+  /* a select with long options must not widen the page past the phone screen */
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--bp-space) * 1.5);
 }
 .bp-field__label {
@@ -105,6 +107,7 @@
   color: var(--bp-color-text-secondary);
 }
 .bp-field__input {
+  max-width: 100%;
   min-height: 44px;
   padding: 0 calc(var(--bp-space) * 3);
   border-radius: var(--bp-radius-sm);

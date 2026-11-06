@@ -73,7 +73,25 @@ curl -s -H "x-demo-actor: e0000000-0000-4000-8000-000000000009" "http://localhos
   - the RPC bridge stands in for the docs/06 REST matrix
   - the Spanish copy needs a native review
 
-## 7. Next gate
+## 7. QA pass before sign-off (branch `claude/m5-qa-pass`)
+
+A crawler visited every reachable screen of the six apps in English and Spanish (104 web pages in each language, plus the mobile tabs), and a sweep clicked 108 buttons one at a time. Both looked for console and page errors, failed requests, overflow at phone width, untranslated text, raw keys and controls that do nothing. Found and fixed:
+
+| Bug | Fix | Regression test |
+|---|---|---|
+| React hydration error (#418) on every page of the four web apps: the simulation mode line, and the profile's "not shared" note, depended on the browser URL | Shown after hydration | `x:qa-regressions` "every web app hydrates…" |
+| The partner, professional and admin portals went back to English on reload | Language saved like in the customer app | `ops-web.test` "the chosen language survives a reload"; `x:qa-regressions` |
+| After a reload, portal pages queried as the first role before the saved one loaded (403s in admin, a flash of another role's view) | Pages wait until the saved role is restored | `ops-web.test` "…no query runs as the default actor…"; `x:qa-regressions` |
+| Customer Help page 170 px wider than a phone (long order labels in the select) | Form fields shrink to the screen | `x:qa-regressions` "the help form fits…" |
+| Customer bottom tab bar pushed "Help" off screen at 390 px | Six tabs share the width | same test |
+| Home greeting always said "Good evening" | Time-neutral greeting | — (copy) |
+| Admin journal showed record types in English in Spanish mode | Translated | `i18n.test` key parity |
+
+Not bugs: the two buttons the sweep flagged ("All" when already selected, and Print, which opens the browser's print dialog). Product, provider and scenario names stay in English in Spanish mode because they are seed data, not interface copy.
+
+Results after the fixes: format, lint, typecheck, build pass; `pnpm test` 223 pass (2 new); contract 9, security 16; `pnpm test:e2e` 96 pass (3 new in the cross-app suite), none retried.
+
+## 8. Next gate
 
 1. Review this PR (ADR-024, the matrix and the checklist).
 2. Walk the demo checklist, mark each row, and sign off M5 (G5).

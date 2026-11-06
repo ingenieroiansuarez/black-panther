@@ -83,7 +83,7 @@ export default function ProfilePage() {
             </li>
           ))}
         </ul>
-        {!sharedUrl ? <p className="muted">{t("profile.notShared")}</p> : null}
+        {sharedUrl === null ? <p className="muted">{t("profile.notShared")}</p> : null}
       </section>
     </div>
   );
