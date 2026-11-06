@@ -44,7 +44,7 @@ export function OpsShell({
   ownRoles,
   children,
 }: OpsShellProps) {
-  const { t, locale, setLocale, actor, actors, setActorId, toast } = useOps();
+  const { t, locale, setLocale, actor, actors, setActorId, toast, ready } = useOps();
   return (
     <>
       <a className="skip-link" href="#main">
@@ -97,7 +97,10 @@ export function OpsShell({
       </nav>
       <div className="ops-layout">
         <main id="main" tabIndex={-1} className="ops-main">
-          <LinkCtx.Provider value={L}>{children}</LinkCtx.Provider>
+          {/* Pages wait for the saved actor, so a reload never flashes another role's view or 403s. */}
+          <LinkCtx.Provider value={L}>
+            {ready ? children : <p role="status">{t("common.loading")}</p>}
+          </LinkCtx.Provider>
         </main>
         <SimConsole ownRoles={ownRoles} />
       </div>
@@ -110,10 +113,11 @@ export function OpsShell({
 
 /** Developer console for the simulated backend (docs/10). Acts as Org Admin, clearly labelled. */
 export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
-  const { api, sim, t, dateTime, showToast, refresh, tick, errorText, sharedUrl } = useOps();
+  const { api, sim, t, dateTime, showToast, refresh, tick, errorText, sharedUrl, ready } = useOps();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<string | null>(null);
   useEffect(() => {
+    if (!ready) return;
     let live = true;
     sim.sim
       .clock()
@@ -122,7 +126,7 @@ export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
     return () => {
       live = false;
     };
-  }, [sim, tick]);
+  }, [sim, tick, ready]);
 
   const run = async (fn: () => Promise<string | void>, refreshAfter = true) => {
     setBusy(true);
@@ -142,7 +146,11 @@ export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
       <h2 id="ops-sim-title">{t("ops.sim.title")}</h2>
       <p className="ops-muted">{t("ops.sim.notice")}</p>
       <p className="ops-muted" data-testid="sim-mode">
-        {sharedUrl ? t("ops.sim.shared", { url: sharedUrl }) : t("ops.sim.local")}
+        {sharedUrl === undefined
+          ? null
+          : sharedUrl
+            ? t("ops.sim.shared", { url: sharedUrl })
+            : t("ops.sim.local")}
       </p>
       <p data-testid="sim-clock">{now ? t("ops.sim.clock", { time: dateTime(now) }) : t("common.loading")}</p>
       <div className="ops-sim__actions">

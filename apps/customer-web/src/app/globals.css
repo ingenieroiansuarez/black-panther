@@ -172,8 +172,16 @@ main:focus {
     background: var(--bp-color-bg-surface);
     border-top: 1px solid var(--bp-color-border-default);
   }
+  .topnav {
+    gap: 0;
+  }
+  /* six tabs share the phone width; a long label wraps instead of pushing Help off screen */
   .topnav a {
-    padding: 0 8px;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 2px;
+    text-align: center;
     font-size: var(--bp-font-size-sm);
   }
 }
@@ -697,6 +705,8 @@ main:focus {
 /* ---------- M5 ---------- */
 .stack {
   display: grid;
+  /* minmax(0, …) lets wide children (selects with long options, tables) shrink to the phone width */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .muted {
