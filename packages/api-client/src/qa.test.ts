@@ -208,6 +208,20 @@ describe("self-review regressions", () => {
     expect((await w.api.getOrder(id)).state).toBe("CANCELLED");
   });
 
+  it("a professional can only keep a service order after accepting its booking", async () => {
+    const w = world();
+    await w.api.addToCart(ITEM.bartender, 1);
+    const id = (await buy(w.api)).orderIds[0]!;
+    await w.api.requestOrderCancel(id);
+    // Denying while the booking is unanswered would leave the order in PREPARING after a decline.
+    expect(await code(w.pro.decideCancellation(id, false))).toBe("INVALID_TRANSITION");
+    const b = (await w.pro.listBookings())[0]!;
+    await w.pro.acceptBooking(b.id);
+    await w.pro.decideCancellation(id, false);
+    expect((await w.api.getOrder(id)).state).toBe("PREPARING");
+    expect((await w.pro.listBookings())[0]!.state).toBe("CONFIRMED");
+  });
+
   it("a wallet-paid event pays for what a revision adds", async () => {
     const w = world();
     await fund(w, 150000);

@@ -1954,6 +1954,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
             }
             return moveOrder(id, ["CANCELLED"], "PROVIDER", a);
           }
+          // Keeping the order means doing the work: a booking still waiting for an answer must be
+          // accepted first, or the order would sit in PREPARING with nothing left to fulfill.
+          if (bookingsOf(id).some((b) => b.state === "PENDING_ACCEPTANCE"))
+            fail("INVALID_TRANSITION", "Accept or decline the booking before keeping the order");
           return moveOrder(id, ["CANCEL_DENIED", "PREPARING"], "PROVIDER", a);
         }),
 
