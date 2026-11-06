@@ -14,6 +14,14 @@ test.describe("M5.2 customer screens", () => {
     await expect(results).toContainText(CAVA);
     await expect(results).not.toContainText(ROSE);
 
+    // Nobody types the accent: "rose" finds "Rosé".
+    await page.getByTestId("search-input").fill("rose");
+    await page.getByTestId("search-submit").click();
+    await expect(results).toContainText(ROSE);
+    await page.getByTestId("search-input").fill("cava");
+    await page.getByTestId("search-submit").click();
+    await expect(results).toContainText(CAVA);
+
     await page.getByTestId("kind-SERVICE").click();
     await expect(page).toHaveURL(/kind=SERVICE/);
     await expect(page.getByTestId("catalog-empty")).toBeVisible();

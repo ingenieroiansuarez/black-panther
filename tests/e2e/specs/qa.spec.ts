@@ -65,6 +65,39 @@ test("a language choice survives a reload in the mobile apps", async ({ browser 
   await expect(customer.getByText("What are we celebrating tonight?")).toHaveCount(0);
 });
 
+test("the planner names an item short of stock and blocks Next until it fits", async ({ browser }) => {
+  // 300 guests need 60 bottles: more than any similar drink has, so the draft can't swap it away.
+  const customer = (await open(browser, APP.customer, "/ai", 390)).page;
+  await customer.getByTestId("ai-prompt").fill("Rooftop birthday for 300 guests on Saturday");
+  await customer.getByTestId("ai-submit").click();
+  await customer.getByRole("button", { name: "Approve and review in planner" }).click();
+  await customer.getByTestId("wz-next").click();
+  await expect(customer.getByTestId("wz-stock-short").first()).toHaveText("Only 40 available");
+  await expect(customer.getByTestId("wz-next")).toBeDisabled();
+
+  // A restock in another app unblocks Next live, without a reload.
+  const harbor = async <T>(method: string, ...args: unknown[]) => {
+    const res = await fetch(`${SIM}/v1/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-demo-actor": ACTOR.partnerHarbor },
+      body: JSON.stringify({ facet: "ops", method, args }),
+    });
+    return ((await res.json()) as { data: T }).data;
+  };
+  const rose = (await harbor<{ itemId: string; title: string; version: number }[]>("listInventory")).find(
+    (p) => p.title.startsWith("Sparkling Ros")
+  )!;
+  await harbor("adjustInventory", rose.itemId, 60, rose.version);
+  await expect(customer.getByTestId("wz-next")).toBeEnabled();
+  await harbor("adjustInventory", rose.itemId, 40, rose.version + 1);
+  await expect(customer.getByTestId("wz-next")).toBeDisabled();
+
+  const decrease = customer.getByRole("button", { name: "Decrease quantity of Sparkling Rosé, 750 ml" });
+  for (let i = 0; i < 20; i++) await decrease.click();
+  await expect(customer.getByTestId("wz-stock-blocked")).toHaveCount(0);
+  await expect(customer.getByTestId("wz-next")).toBeEnabled();
+});
+
 test("wide tables and long selects stay inside a phone screen", async ({ browser }) => {
   for (const [base, path] of [
     [APP.customer, "/support"],

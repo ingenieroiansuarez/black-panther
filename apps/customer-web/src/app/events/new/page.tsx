@@ -25,14 +25,15 @@ export default function EventWizardPage() {
 function EventWizard() {
   const params = useSearchParams();
   const router = useRouter();
-  const { api, t, money, locale, errorText, setCart, showToast } = useApp();
+  const { api, t, money, locale, errorText, setCart, showToast, live } = useApp();
   const draftId = params.get("draft");
   const packageId = params.get("package") ?? undefined;
   const initial = useAsync(
     () => (draftId ? api.getEventDraft(draftId) : api.newEventDraft({ packageId, locale })),
     [api, draftId, packageId]
   );
-  const catalog = useAsync(() => api.listCatalog(), [api]);
+  // Refetched on shared-world changes, so a restock unblocks Next without a reload.
+  const catalog = useAsync(() => api.listCatalog(), [api, live]);
 
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [step, setStep] = useState<Step>(1);
@@ -55,6 +56,12 @@ function EventWizard() {
   if (!draft) return <LoadingSkeleton label={t("common.loading")} lines={6} />;
 
   const title = (id: string) => catalog.data?.find((c) => c.id === id)?.title ?? "…";
+  /** Units left when fewer than the draft asks for, else null. The estimator doesn't look at stock. */
+  const shortOf = (id: string, quantity: number) => {
+    const left = catalog.data?.find((c) => c.id === id)?.available;
+    return left != null && left < quantity ? left : null;
+  };
+  const blocked = draft.items.some((it) => shortOf(it.referenceId, it.quantity) !== null);
   const fieldNames = (fs: EventDraft["missingFields"]) =>
     fs.map((f) => t(`field.${f}` as MessageKey)).join(", ");
 
@@ -245,6 +252,12 @@ function EventWizard() {
               <li key={`${it.referenceId}-${i}`}>
                 <span className="resource-list__title">
                   {title(it.referenceId)} <span className="notice">· {t(`catalog.kind.${it.kind}`)}</span>
+                  {shortOf(it.referenceId, it.quantity) !== null ? (
+                    <span className="form-error" data-testid="wz-stock-short">
+                      {" "}
+                      {t("wizard.stockShort", { count: shortOf(it.referenceId, it.quantity)! })}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="qty">
                   <Button
@@ -266,6 +279,11 @@ function EventWizard() {
               </li>
             ))}
           </ul>
+          {blocked ? (
+            <p role="alert" className="form-error" data-testid="wz-stock-blocked">
+              {t("wizard.stockBlocked")}
+            </p>
+          ) : null}
           {draft.assumptions.length ? (
             <>
               <h3 className="bp-proposal__subtitle">{t("ai.proposal.assumptions")}</h3>
@@ -287,7 +305,7 @@ function EventWizard() {
               loading={busy}
               loadingLabel={t("common.loading")}
               onClick={() => void submitResources()}
-              disabled={draft.items.length === 0}
+              disabled={draft.items.length === 0 || blocked}
               data-testid="wz-next"
             >
               {t("wizard.next")}

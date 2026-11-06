@@ -42,6 +42,8 @@ Open the customer app at phone width (390 px), and the portals at desktop width.
 | 19 | Any app: switch the language to Spanish | Copy changes; nothing stays in English | `customer-web/e2e/smoke`, `i18n.test` | |
 | 20 | Any web app: press Tab once on load, then Enter | "Skip to main content" appears first and moves focus to the page | `x:a11y` keyboard | |
 
+Step 9 leaves Sparkling Rosé at zero, so the event drafted in step 11 proposes a similar drink in stock and says so in its assumptions. If no similar drink has enough stock, or you raise a quantity past it, the planner marks the item "Only N available" and blocks Next until you lower it.
+
 ## Accessibility pass (manual)
 
 axe scans every screen in CI (`x:a11y`, 66 screens, WCAG 2.2 A and AA tags). Automated scans cannot judge everything, so these are checked by hand:
@@ -53,6 +55,14 @@ axe scans every screen in CI (`x:a11y`, 66 screens, WCAG 2.2 A and AA tags). Aut
 | A3 | Everything works with the keyboard alone, with focus always visible | Steps 2 to 4 and 14 without a mouse | |
 | A4 | Reduced motion is respected | Turn on "Reduce motion" in the OS and repeat step 5 | |
 | A5 | Text zoom to 200% does not hide content or controls | Browser zoom on the cart and an admin table | |
+
+## Pre-sign-off walkthrough (Claude, 2026-11-06)
+
+Steps 1 to 20 and A3 to A5 were run in order in the built apps, in real browsers, against an isolated simulator: 23 of 23 in two consecutive runs from a clean world, with no page errors. Step 17 ran last because it resets the world. The mobile apps ran as web exports, not on a device. A3 covers customer-web at desktop width, and A5 covers the cart and the admin orders table.
+
+A1 and A2 were not run: they need a person with a screen reader. The sign-off columns stay empty for the product owner.
+
+The walkthrough found two defects the suites had missed, both fixed: search didn't ignore accents, so "rose" didn't find "Rosé" (step 2), and the event planner let a customer reach the end with an item out of stock, then failed without naming it (step 12).
 
 ## Out of scope for this prototype
 

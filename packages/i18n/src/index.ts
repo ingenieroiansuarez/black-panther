@@ -44,3 +44,11 @@ export function formatMoney(minorUnits: number, currency: string, locale: Locale
   const tag = locale === "es" ? "es-US" : "en-US";
   return new Intl.NumberFormat(tag, { style: "currency", currency }).format(minorUnits / 100);
 }
+
+/** Lower-cases and drops accents, so a search for "rose" finds "Rosé" and "anejo" finds "Añejo". */
+export function foldForSearch(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+}

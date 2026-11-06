@@ -188,6 +188,8 @@ export const es: Catalog = {
   "wizard.missing": "Falta: {fields}",
   "wizard.addToCart": "Agregar evento al carrito",
   "wizard.added": "Los artículos del evento se agregaron a tu carrito",
+  "wizard.stockShort": "Solo {count} disponibles",
+  "wizard.stockBlocked": "Reduce o quita los artículos marcados arriba para continuar.",
   "wizard.noItems": "Aún no hay artículos. Recalcula según los invitados para obtener una sugerencia.",
   "wizard.fromAI": "Borrador de Panther AI. Revisa cada detalle antes de continuar.",
   "wizard.quoteNote":
@@ -198,6 +200,7 @@ export const es: Catalog = {
   "estimate.drinksRatio": "1 botella de espumoso por cada 5 invitados, 1 paquete de tónicas por cada 15",
   "estimate.iceRatio": "10 lb de hielo por cada 10 invitados",
   "estimate.duration4h": "Evento de 4 horas salvo que indiques otra cosa",
+  "estimate.swappedForStock": "Una bebida agotada se cambió por otra parecida con existencias",
   "estimate.start8pm": "Empieza a las 8 pm hora de San Diego",
   "ai.draft.summary": "{theme} · {guests} invitados · {when}",
   "ai.draft.unknown": "sin definir",
