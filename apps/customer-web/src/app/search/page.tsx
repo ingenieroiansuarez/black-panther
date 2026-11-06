@@ -1,6 +1,7 @@
 "use client";
 
 import type { ItemKind } from "@bp/contracts";
+import { foldForSearch } from "@bp/i18n";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useId, useState } from "react";
 import { useApp } from "@/lib/app-state";
@@ -29,7 +30,7 @@ function Search() {
     router.replace(`/search${sp.size ? `?${sp}` : ""}`);
   };
 
-  const needle = (params.get("q") ?? "").trim().toLowerCase();
+  const needle = foldForSearch((params.get("q") ?? "").trim());
   return (
     <>
       <h1>{t("search.title")}</h1>
@@ -102,7 +103,7 @@ function Search() {
         emptyTitle={t("search.empty")}
         filter={(c) =>
           (!provider || c.providerId === provider) &&
-          (!needle || `${c.title} ${c.description}`.toLowerCase().includes(needle))
+          (!needle || foldForSearch(`${c.title} ${c.description}`).includes(needle))
         }
       />
     </>

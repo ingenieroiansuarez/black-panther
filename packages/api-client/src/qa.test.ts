@@ -222,6 +222,17 @@ describe("self-review regressions", () => {
     expect((await w.pro.listBookings())[0]!.state).toBe("CONFIRMED");
   });
 
+  it("an AI draft swaps a sold-out drink for a similar one in stock, so it can be booked", async () => {
+    const w = world();
+    await w.harbor.updateListing(ITEM.sparkling, { active: false }, 1);
+    const d = await w.api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    expect(d.items.map((i) => i.referenceId)).not.toContain(ITEM.sparkling);
+    expect(d.items.map((i) => i.referenceId)).toContain(ITEM.cava);
+    expect(d.assumptions).toContain("estimate.swappedForStock");
+    await w.api.addEventDraftToCart(d.id);
+    expect((await w.api.getCart()).lines.length).toBeGreaterThan(0);
+  });
+
   it("a wallet-paid event pays for what a revision adds", async () => {
     const w = world();
     await fund(w, 150000);

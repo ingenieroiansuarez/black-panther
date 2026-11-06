@@ -199,6 +199,7 @@ export const en = {
   "estimate.drinksRatio": "1 bottle of sparkling per 5 guests, 1 tonic pack per 15",
   "estimate.iceRatio": "10 lb of ice per 10 guests",
   "estimate.duration4h": "4-hour event unless you say otherwise",
+  "estimate.swappedForStock": "A drink that is sold out was swapped for a similar one in stock",
   "estimate.start8pm": "Starts at 8 pm San Diego time",
   "ai.draft.summary": "{theme} · {guests} guests · {when}",
   "ai.draft.unknown": "not set",

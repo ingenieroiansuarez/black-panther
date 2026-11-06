@@ -254,6 +254,28 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   const isActive = (id: string) => s.listings[id]?.active ?? true;
   /** Stock as checkout sees it: a listing switched off counts as sold out. */
   const availableFor = (id: string) => (isActive(id) ? (s.stock[id] ?? null) : 0);
+  /**
+   * Drafted drinks follow the shelf: a sold-out or hidden bottle is swapped for a similar one in
+   * stock, so an AI or package draft never proposes what checkout would refuse.
+   */
+  const onTheShelf = (est: { items: EventDraft["items"]; assumptions: string[] }) => {
+    let swapped = false;
+    const items = est.items.map((it) => {
+      const enough = (id: string) => {
+        const have = availableFor(id);
+        return have === null || have >= it.quantity;
+      };
+      if (it.kind !== "PRODUCT" || enough(it.referenceId)) return it;
+      const alt = (SIMILAR_ITEMS[it.referenceId] ?? []).find(enough);
+      if (!alt) return it;
+      swapped = true;
+      return { ...it, referenceId: alt };
+    });
+    return {
+      items,
+      assumptions: swapped ? [...est.assumptions, "estimate.swappedForStock"] : est.assumptions,
+    };
+  };
   const listing = (id: string): CatalogListing => {
     const it = item(id)!;
     return { ...it, active: isActive(id), version: s.listings[id]?.version ?? 1 };
@@ -1324,9 +1346,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       call(EventDraft, () => {
         const tpl = input.packageId ? PACKAGE_TEMPLATES[input.packageId] : undefined;
         if (input.packageId && !tpl) fail("RESOURCE_NOT_FOUND", "Package not found");
-        const est = tpl
-          ? estimateEventNeeds(tpl.guestCount, tpl.durationHours, ESTIMATOR_REFS, { dj: tpl.dj })
-          : { items: [], assumptions: [] };
+        const est = onTheShelf(
+          tpl
+            ? estimateEventNeeds(tpl.guestCount, tpl.durationHours, ESTIMATOR_REFS, { dj: tpl.dj })
+            : { items: [], assumptions: [] }
+        );
         const d: EventDraft = {
           id: newId(),
           schemaVersion: 1,
@@ -1374,9 +1398,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       call(EventDraft, () => {
         if (!prompt.trim()) fail("VALIDATION_FAILED", "Prompt is empty");
         const p = parseEventPrompt(prompt.slice(0, 500), now());
-        const est = p.guestCount
-          ? estimateEventNeeds(p.guestCount, 4, ESTIMATOR_REFS, { dj: p.wantsDj })
-          : { items: [], assumptions: [] };
+        const est = onTheShelf(
+          p.guestCount
+            ? estimateEventNeeds(p.guestCount, 4, ESTIMATOR_REFS, { dj: p.wantsDj })
+            : { items: [], assumptions: [] }
+        );
         const d: EventDraft = {
           id: newId(),
           schemaVersion: 1,

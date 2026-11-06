@@ -143,7 +143,8 @@ const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 /**
  * Which simulator this app talks to. `?sim=http://localhost:4000` (local origins only) switches a
- * tab to shared mode and is remembered for the session; `?sim=off` returns to the in-app world.
+ * browser to shared mode and is remembered by this app's origin, so a new tab or a typed URL stays on
+ * the same world; `?sim=off` returns to the in-app world.
  * Otherwise the build-time default applies. Returns null for the in-app world.
  */
 export function resolveSimUrl(buildDefault?: string | null): string | null {
@@ -151,14 +152,14 @@ export function resolveSimUrl(buildDefault?: string | null): string | null {
   try {
     const q = new URLSearchParams(globalThis.location?.search ?? "").get("sim");
     if (q === "off") {
-      globalThis.sessionStorage?.setItem(SESSION_KEY, "off");
+      globalThis.localStorage?.setItem(SESSION_KEY, "off");
       return null;
     }
     if (q) {
       const origin = new URL(q).origin;
       if (LOCAL.test(origin)) {
         fromQuery = origin;
-        globalThis.sessionStorage?.setItem(SESSION_KEY, origin);
+        globalThis.localStorage?.setItem(SESSION_KEY, origin);
       }
     }
   } catch {
@@ -166,7 +167,7 @@ export function resolveSimUrl(buildDefault?: string | null): string | null {
   }
   if (fromQuery) return fromQuery;
   try {
-    const saved = globalThis.sessionStorage?.getItem(SESSION_KEY);
+    const saved = globalThis.localStorage?.getItem(SESSION_KEY);
     if (saved === "off") return null;
     if (saved && LOCAL.test(saved)) return saved;
   } catch {

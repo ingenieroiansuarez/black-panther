@@ -104,9 +104,9 @@ describe("simulator-sdk HTTP client", () => {
   });
 
   it("resolveSimUrl only accepts local origins from the query string", () => {
-    const g = globalThis as { location?: { search: string }; sessionStorage?: Storage };
+    const g = globalThis as { location?: { search: string }; localStorage?: Storage };
     const store = new Map<string, string>();
-    g.sessionStorage = {
+    g.localStorage = {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
     } as Storage;
@@ -116,9 +116,11 @@ describe("simulator-sdk HTTP client", () => {
     expect(resolveSimUrl(null)).toBe("http://localhost:4100");
     g.location = { search: "" };
     expect(resolveSimUrl("http://localhost:4000")).toBe("http://localhost:4100");
+    // A second tab opened without the query keeps the shared world (it was remembered per origin).
+    expect(resolveSimUrl(null)).toBe("http://localhost:4100");
     g.location = { search: "?sim=off" };
     expect(resolveSimUrl("http://localhost:4000")).toBeNull();
     delete g.location;
-    delete g.sessionStorage;
+    delete g.localStorage;
   });
 });
