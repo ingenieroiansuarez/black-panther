@@ -1,7 +1,7 @@
 # Implementation status
 
 **Milestone:** M5 prototype hardening, slice **M5.4**: hardening and sign-off. This is the last M5 slice.
-**Gate requested:** acceptance of M5 (gate G5), using the demo checklist in `docs/18_DEMO_CHECKLIST.md`. M6 (production backend) does not start until M5 is accepted and M6 is separately authorized.
+**Gate G5:** accepted by the product owner on 2026-11-06 (sign-off in `docs/18_DEMO_CHECKLIST.md`; A1 and A2 accepted as pending). M6 (production backend) needs separate authorization.
 **Date:** 2026-11-05. M0–M4, M5.1, M5.2, M5.3a and M5.3b are merged (PRs #1–#9). Earlier reports are in git history (`docs/IMPLEMENTATION_STATUS.md` at each PR).
 
 ## 1. Scope (M5 items from `PROMPTS/02_NEXT_MILESTONES.md` still open after M5.3)
@@ -106,6 +106,6 @@ Results after the fixes: format, lint, typecheck, build pass; `pnpm test` 223 pa
 
 ## 8. Next gate
 
-1. Review this PR (ADR-024, the matrix and the checklist).
-2. Walk the demo checklist, mark each row, and sign off M5 (G5).
+1. M5 is accepted (G5, 2026-11-06). The two reversible defaults in ADR-025 (5) and (6) are confirmed.
+2. Open: the four product questions in §6a, and the screen reader checks A1 and A2.
 3. M6, production backend planning, needs separate authorization.

@@ -128,8 +128,8 @@ A full review before M5 sign-off exercised the engine directly and crawled every
 (2) **Simulation control.** `customer.sim` is refused on the shared simulator, so only the Org Admin changes a shared world (docs/12, docs/17). Customer apps keep those controls for their private in-app world and hide them in shared mode.
 (3) **Support credits.** The limit is per order: earlier credits and any refund count against it. A resolved or closed ticket can't be resolved or closed again, so a resolution is never overwritten.
 (4) **Repeated commands.** Accepting, preparing or marking ready twice is refused, so a repeat can't create a second delivery.
-(5) **Refund on failed delivery (reversible default).** docs/05 says "where policy permits" and no policy existed. A returned delivery now refunds the order and notifies the customer. The opposite policy is a one-line change in `moveOrder`.
-(6) **Service order cancellation (reversible default).** The professional decides it, from the booking card, because stores have no say in bookings. An undecided cancellation ends with a refund once no booking is left to honor. Check-in is refused while one is pending.
+(5) **Refund on failed delivery (default, confirmed by the product owner on 2026-11-06).** docs/05 says "where policy permits" and no policy existed. A returned delivery now refunds the order and notifies the customer. The opposite policy is a one-line change in `moveOrder`.
+(6) **Service order cancellation (default, confirmed by the product owner on 2026-11-06).** The professional decides it, from the booking card, because stores have no say in bookings. An undecided cancellation ends with a refund once no booking is left to honor. Check-in is refused while one is pending.
 (7) **Revisions on a wallet-paid event** charge what they add, or are refused if the wallet can't cover it. Merged substitutions settle against the price the line keeps, so a full refund returns what was paid.
 (8) **Stock.** A line reported short stays at zero when its order ends. Hidden listings can't be added through a revision.
 (9) **Replay** continues past any command the live world refused, not only domain errors.
