@@ -219,9 +219,175 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/SupportTicket' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /auth/session:
+    post:
+      operationId: createSession
+      description: Sign in through the configured AuthAdapter (development provider only, ADR-026 §6). Returns the bearer token once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSession' }
+      responses:
+        '201':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SessionGrant' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      operationId: deleteSession
+      description: Sign out; the token stops working at once.
+      security: [{ bearer: [] }]
+      responses:
+        '204': { description: Signed out }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /me:
+    get:
+      operationId: getMe
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: The signed-in user and the context they act in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /me/memberships:
+    get:
+      operationId: listMyMemberships
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Every role the user holds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Membership' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /session/switch-context:
+    post:
+      operationId: switchContext
+      description: Act in another of the user's own memberships for the rest of the session.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [membershipId]
+              additionalProperties: false
+              properties:
+                membershipId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The new context
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /providers:
+    get:
+      operationId: listProviders
+      responses:
+        '200':
+          description: Provider organizations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Provider' } }
+  /catalog/items/{id}:
+    get:
+      operationId: getCatalogItem
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: One active item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CatalogItem' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/search:
+    get:
+      operationId: searchCatalog
+      description: Active items whose title or description contains the query, ignoring case and accents.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: kind, in: query, schema: { type: array, items: { $ref: '#/components/schemas/ItemKind' } }, style: form, explode: true }
+      responses:
+        '200':
+          description: Matching items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/CatalogItem' } }
+  /availability:
+    get:
+      operationId: getAvailability
+      description: Units on hand per item as checkout sees them; a hidden listing counts as 0.
+      parameters:
+        - { name: itemId, in: query, required: true, schema: { type: array, maxItems: 100, items: { type: string, format: uuid } }, style: form, explode: true }
+      responses:
+        '200':
+          description: Availability per item, in the order asked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ItemAvailability' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /partner/catalog:
+    get:
+      operationId: listListings
+      description: The caller's organization's listings, including hidden ones; all listings for platform roles with catalog.read.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Listings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/CatalogListing' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /partner/catalog/{itemId}:
     patch:
       operationId: updateListing
+      security: [{ bearer: [] }]
       description: A provider changes the price or visibility of its own listing (catalog.edit, own organization). The Org Admin may only change visibility (catalog.moderate).
       parameters:
         - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -249,6 +415,7 @@ paths:
   /admin/directory:
     get:
       operationId: listDirectory
+      security: [{ bearer: [] }]
       description: Demo actors and provider organizations, names only (directory.read, Org Admin and Support).
       responses:
         '200':
@@ -359,7 +526,24 @@ paths:
         '200': { description: Metrics over the span window }
         '403': { description: Missing audit.read }
 components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
   responses:
+    AuthRequired:
+      description: Sign in first (AUTH_REQUIRED)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: Not allowed for this role or organization (FORBIDDEN_SCOPE)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: No such resource (RESOURCE_NOT_FOUND)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     Conflict:
       description: State conflict
       content:
@@ -422,6 +606,9 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         confirmationMode: { type: string, enum: [AUTO, MANUAL] }
+    Role:
+      type: string
+      enum: [CUSTOMER, PARTNER_STAFF, PROFESSIONAL, DRIVER, DISPATCHER, SUPPORT_AGENT, ORG_ADMIN]
     Actor:
       type: object
       description: A demo actor. Names are fictional; no contact data.
@@ -429,7 +616,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        role: { type: string, enum: [CUSTOMER, PARTNER_STAFF, PROFESSIONAL, DRIVER, DISPATCHER, SUPPORT_AGENT, ORG_ADMIN] }
+        role: { $ref: '#/components/schemas/Role' }
         organizationId: { type: string, format: uuid, nullable: true }
     Money:
       type: object
@@ -692,6 +879,47 @@ components:
         driverName: { type: [string, 'null'] }
         progress: { type: number, minimum: 0, maximum: 1 }
         updatedAt: { type: string, format: date-time }
+    Membership:
+      type: object
+      required: [id, role, organizationId, organizationName]
+      properties:
+        id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/Role' }
+        organizationId: { type: [string, 'null'], format: uuid }
+        organizationName: { type: [string, 'null'] }
+    Me:
+      type: object
+      required: [user, membership, actor]
+      properties:
+        user:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        membership: { $ref: '#/components/schemas/Membership' }
+        actor: { $ref: '#/components/schemas/Actor' }
+    CreateSession:
+      type: object
+      required: [provider, userId]
+      additionalProperties: false
+      properties:
+        provider: { type: string, enum: [dev] }
+        userId: { type: string, format: uuid }
+        membershipId: { type: string, format: uuid }
+    SessionGrant:
+      type: object
+      required: [token, expiresAt, me]
+      properties:
+        token: { type: string, minLength: 32 }
+        expiresAt: { type: string, format: date-time }
+        me: { $ref: '#/components/schemas/Me' }
+    ItemAvailability:
+      type: object
+      required: [itemId, available]
+      properties:
+        itemId: { type: string, format: uuid }
+        available: { type: [integer, 'null'], minimum: 0 }
     HealthStatus:
       type: object
       required: [status]

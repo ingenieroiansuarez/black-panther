@@ -53,6 +53,7 @@ import {
   canRequestCancel,
   assertBookingTransition,
   assertDeliveryTransition,
+  planListingUpdate,
   assertVersion,
   authorize,
   findBookingConflict,
@@ -1867,26 +1868,24 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       updateListing: (itemId, patch, v) =>
         cmd(CatalogListing, (a) => {
           const c = CATALOG.find((x) => x.id === itemId) ?? fail("RESOURCE_NOT_FOUND", "Item not found");
-          // Providers edit their own listings; the platform may only hide or show one (moderation).
-          const moderating = !can(a, "catalog.edit") && can(a, "catalog.moderate");
-          if (moderating) {
-            if (patch.priceMinor !== undefined)
-              fail("FORBIDDEN_SCOPE", "Only the provider sets its prices", { action: "catalog.edit" });
-          } else guard(a, "catalog.edit", c.providerId);
           const before = listing(itemId);
-          assertVersion(before.version, v);
-          const priceMinor = patch.priceMinor ?? before.price.minorUnits;
-          if (!Number.isInteger(priceMinor) || priceMinor < 1 || priceMinor > 1_000_000)
-            fail("VALIDATION_FAILED", "Price must be between 0.01 and 10,000.00", { field: "priceMinor" });
-          const active = patch.active ?? before.active;
-          if (priceMinor === before.price.minorUnits && active === before.active)
-            fail("VALIDATION_FAILED", "Nothing changed");
-          s.listings[itemId] = { priceMinor, active, version: before.version + 1 };
-          record(a, "CATALOG", itemId, before.version + 1, "catalog.listing_updated", {
+          const next = planListingUpdate(
+            a,
+            {
+              providerId: c.providerId,
+              priceMinor: before.price.minorUnits,
+              active: before.active,
+              version: before.version,
+            },
+            patch,
+            v
+          );
+          s.listings[itemId] = { priceMinor: next.priceMinor, active: next.active, version: next.version };
+          record(a, "CATALOG", itemId, next.version, "catalog.listing_updated", {
             priceBefore: before.price.minorUnits,
-            priceAfter: priceMinor,
-            active,
-            ...(moderating ? { moderated: true } : {}),
+            priceAfter: next.priceMinor,
+            active: next.active,
+            ...(next.moderated ? { moderated: true } : {}),
           });
           return listing(itemId);
         }),

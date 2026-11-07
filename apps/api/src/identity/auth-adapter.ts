@@ -1,0 +1,41 @@
+import type { Database } from "../db/database";
+import { ApiError } from "../http/errors";
+
+/**
+ * The seam for sign-in (ADR-026 §6). A provider checks credentials and answers with our user id; the
+ * API never stores passwords or provider tokens. A real provider replaces DevAuthAdapter later.
+ */
+export interface AuthAdapter {
+  readonly name: string;
+  verify(credentials: Record<string, unknown>): Promise<{ userId: string }>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Development sign-in: names a seeded user by id, with no secret. It stands in for real sign-in the
+ * way the demo actor switcher does in the prototype, and config refuses it in production.
+ */
+export class DevAuthAdapter implements AuthAdapter {
+  readonly name = "dev";
+  constructor(private readonly db: Database) {}
+
+  async verify(credentials: Record<string, unknown>) {
+    const userId = credentials.userId;
+    if (typeof userId !== "string" || !UUID.test(userId)) {
+      throw new ApiError("VALIDATION_FAILED", "userId must be a user id", { field: "userId" });
+    }
+    const { rowCount } = await this.db.query("SELECT 1 FROM users WHERE id = $1", [userId]);
+    // The same answer for a malformed and an unknown user, so sign-in does not reveal who exists.
+    if (rowCount !== 1) throw new ApiError("AUTH_REQUIRED", "Sign-in failed");
+    return { userId };
+  }
+}
+
+/** No sign-in configured: every attempt is refused. */
+export class NoAuthAdapter implements AuthAdapter {
+  readonly name = "none";
+  async verify(): Promise<{ userId: string }> {
+    throw new ApiError("AUTH_REQUIRED", "Sign-in is not configured");
+  }
+}

@@ -7,3 +7,4 @@ export * from "./events";
 export * from "./time";
 export * from "./ops";
 export * from "./m5";
+export * from "./catalog";

@@ -1,6 +1,12 @@
 import pg from "pg";
 
-export type Queryable = Pick<pg.PoolClient, "query">;
+/** Anything that runs a parameterized query: the Database (autocommit) or a transaction client. */
+export interface Queryable {
+  query<R extends pg.QueryResultRow = pg.QueryResultRow>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<pg.QueryResult<R>>;
+}
 
 /** The API's only handle on PostgreSQL. Modules get a client inside a transaction, never the pool. */
 export class Database {

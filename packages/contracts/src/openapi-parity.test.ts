@@ -11,6 +11,12 @@ import {
   DeliveryState,
   ErrorCode,
   HealthStatus,
+  ItemAvailability,
+  Me,
+  Membership,
+  Role,
+  SessionGrant,
+  CreateSession,
   EventDetails,
   EventMessage,
   EventRecord,
@@ -48,6 +54,20 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
   it("CreateCheckoutSession has the same required fields and modes", () => {
     expect(Object.keys(CreateCheckoutSession.shape).sort()).toEqual([...schemas.CreateCheckoutSession.required].sort());
     expect(CreateCheckoutSession.shape.mode.options).toEqual(schemas.CreateCheckoutSession.properties.mode.enum);
+  });
+
+  it("M6.2 identity and availability schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    expect([...Role.options].sort()).toEqual([...schemas.Role.enum].sort());
+    for (const [name, z] of Object.entries({ Membership, Me, SessionGrant, ItemAvailability, CreateSession })) {
+      expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
+    expect(schemas.CreateSession.properties.provider.enum).toEqual([CreateSession.shape.provider.value]);
   });
 
   it("HealthStatus matches", () => {

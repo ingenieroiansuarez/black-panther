@@ -12,7 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bp/contracts": "workspace:*"
+    "@bp/contracts": "workspace:*",
+    "@bp/i18n": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^3.2.4"

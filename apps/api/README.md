@@ -1,16 +1,36 @@
 # api
 
-The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slice M6.1 is the foundation; domain modules arrive from M6.2.
+The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slices so far: M6.1 foundation, M6.2 identity and catalog.
 
 ## Run it
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d          # PostgreSQL 16 on 127.0.0.1:5432
-DATABASE_URL=postgres://postgres@localhost:5432/postgres pnpm dev:api
+DATABASE_URL=postgres://postgres@localhost:5432/postgres AUTH_PROVIDER=dev SEED_DEMO=1 pnpm dev:api
 curl http://localhost:4200/v1/health/ready
+curl -X POST http://localhost:4200/v1/auth/session -H 'content-type: application/json' \
+  -d '{"provider":"dev","userId":"e0000000-0000-4000-8000-000000000002"}'   # Partner Store 1
 ```
 
-It applies pending migrations on start. `PORT` defaults to 4200.
+It applies pending migrations on start. Settings:
+
+| Variable        | Default  | Meaning                                                                                                                                       |
+| --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`  | required | PostgreSQL connection string                                                                                                                  |
+| `PORT`          | 4200     | HTTP port                                                                                                                                     |
+| `AUTH_PROVIDER` | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                          |
+| `SEED_DEMO`     | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production` |
+
+## Modules
+
+| Module   | Routes (`/v1`)                                                                                                                                                                                    | Notes                                                                                                                                                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity | `POST`/`DELETE /auth/session`, `GET /me`, `GET /me/memberships`, `POST /session/switch-context`                                                                                                   | Users hold memberships (role plus organization or platform). A session is a bearer token stored only as a SHA-256 hash, 12 h, revocable, with one active membership. The caller becomes the `Actor` that `@bp/domain` authorizes against |
+| Catalog  | `GET /providers`, `GET /catalog/items[/{id}]`, `GET /catalog/search`, `GET /availability` (public); `GET /partner/catalog`, `PATCH /partner/catalog/{itemId}`, `GET /admin/directory` (signed in) | Listing changes use `planListingUpdate` from `@bp/domain`, `If-Match` for the version, and commit with an audit row and a `catalog.listing_updated` outbox event; refusals are audited too                                               |
+
+## Parity harness
+
+`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its steps to the script.
 
 ## Test it
 
