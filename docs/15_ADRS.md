@@ -137,3 +137,16 @@ A full review before M5 sign-off exercised the engine directly and crawled every
 (11) **Client state.** Shared-mode text renders after hydration (it caused React error 418 on every web app). The language choice persists in the portals and mobile apps. Views skip queries the actor has no permission for.
 Open decisions are listed in `docs/IMPLEMENTATION_STATUS.md` §6a.
 Status PROPOSED.
+
+## ADR-026: M6 backend approach
+
+M6 was authorized on 2026-11-07. The plan and its slices are in `docs/19_M6_PLAN.md`. Choices, all reversible until the slice that uses them merges:
+(1) **Shape.** `apps/api` is a NestJS modular monolith (ADR-001, ADR-002), one module per bounded context in docs/03. Modules reference each other by id and domain events, never by each other's tables.
+(2) **Storage.** PostgreSQL 16 (ADR-006), with SQL migrations checked into `apps/api`. PostGIS is added when geospatial work starts, not before. Redis and BullMQ are added only when a second process needs them; until then the outbox is drained in-process.
+(3) **Rules.** Business rules stay in `@bp/domain`. Rules that live only in the mock engine move there before the API uses them, so the simulator and the API run the same code.
+(4) **Parity.** One harness runs the engine suites and scenarios E2E-001 to E2E-010 through the same client interface against the in-memory engine, the simulator and the API. A slice merges only when its domain passes on all three.
+(5) **Adapters.** Payment, wallet funding, age verification, maps and routing, SMS and email, storage and the AI model are interfaces with simulated implementations. A real provider is a separate gate.
+(6) **Identity.** Sign-in goes through an `AuthAdapter`. A development provider issues sessions for seeded users until the product owner chooses a real one. Authorization and tenant scope are checked in the server for every command and query, as in the simulator.
+(7) **Transport.** The API serves the docs/06 REST resources and `contracts/openapi.yaml`; the simulator's `/v1/rpc` bridge (ADR-019 §3) is not carried over. Realtime is SSE with a resume cursor fed by the outbox.
+(8) **The simulator stays** as the demo and test world, and keeps refusing to start in production.
+Status PROPOSED.
