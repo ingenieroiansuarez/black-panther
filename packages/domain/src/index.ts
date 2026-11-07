@@ -8,3 +8,4 @@ export * from "./time";
 export * from "./ops";
 export * from "./m5";
 export * from "./catalog";
+export * from "./product-rules";

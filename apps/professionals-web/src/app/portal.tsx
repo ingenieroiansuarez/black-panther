@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 // Module-level constants keep provider inputs referentially stable across renders.
-const ACTOR_IDS: string[] = [ACTOR.bartender1];
+const ACTOR_IDS: string[] = [ACTOR.bartender1, ACTOR.djCoastal];
 const OWN_ROLES = ["PROFESSIONAL"] as const;
 const NAV: NavItem[] = [
   { href: "/", labelKey: "ops.nav.bookings" },

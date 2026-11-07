@@ -103,7 +103,7 @@ export default function CartPage() {
                   quantity={line.quantity}
                   totalLabel={money(lineTotal(line).minorUnits)}
                   labels={{
-                    quantity: t("cart.quantity"),
+                    quantity: t(line.kind === "SERVICE" ? "cart.hours" : "cart.quantity"),
                     increase: t("cart.increase", { title: name }),
                     decrease: t("cart.decrease", { title: name }),
                     remove: t("cart.remove", { title: name }),

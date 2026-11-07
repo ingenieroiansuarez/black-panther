@@ -1,6 +1,6 @@
 "use client";
 
-import type { CatalogItem, OrderState } from "@bp/contracts";
+import type { BookingState, CatalogItem, OrderState } from "@bp/contracts";
 import { Button, EmptyState, LoadingSkeleton, ProductCard, type StatusTone } from "@bp/ui-web";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -135,6 +135,15 @@ export function CatalogGrid({
     </div>
   );
 }
+
+export const bookingTone = (s: BookingState): StatusTone =>
+  s === "COMPLETED" || s === "CONFIRMED"
+    ? "success"
+    : s === "DECLINED" || s === "CANCELLED" || s === "EXPIRED" || s === "DISPUTED"
+      ? "danger"
+      : s === "PENDING_ACCEPTANCE" || s === "REQUESTED"
+        ? "warning"
+        : "info";
 
 export const orderTone = (s: OrderState): StatusTone =>
   s === "FULFILLED"

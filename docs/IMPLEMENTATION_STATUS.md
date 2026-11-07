@@ -1,54 +1,47 @@
 # Implementation status
 
-**Milestone:** M6 real backend, slice **M6.2**: identity and catalog (`docs/19_M6_PLAN.md`).
-**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). M6.1 merged (PR #16). The four product rules from the M5 review were accepted as recommended on 2026-11-07 and are built in the prototype as M5.5, next.
-**Date:** 2026-11-07. Earlier reports are in git history: M6.1 at PR #16, M5 at PR #14.
+**Milestone:** M5.5, the four product rules in the prototype (`docs/19_M6_PLAN.md`, ADR-027).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). M6.1 merged (PR #16), M6.2 merged (PR #17). The four product rules were accepted as recommended on 2026-11-07.
+**Date:** 2026-11-07. Earlier reports are in git history: M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
-| Plan item (M6.2) | Status | Evidence |
+| Rule (ADR-027) | Status | Evidence |
 |---|---|---|
-| Parity harness | Built. One script, three backends (in-memory engine, simulator over HTTP, API over HTTP); 20 steps of identity and catalog calls must give identical data or error codes | `apps/api/src/parity/` |
-| Users, organizations, memberships, roles | `002_identity_catalog.sql`. A user holds memberships (role plus organization, or platform); partner staff and professionals must have an organization, other roles must not | `identity.test.ts` |
-| Sign-in behind `AuthAdapter` | `DevAuthAdapter` (sign in as a seeded user by id) and `NoAuthAdapter` (default). Sessions are 12 h bearer tokens stored only as a SHA-256 hash, revocable | `identity.test.ts`: every demo actor signs in as the simulator's actor; forged, signed-out and expired tokens refused; token never stored |
-| Context switch | `POST /session/switch-context` to another of the user's own memberships; the next request acts in it | `identity.test.ts` "a user with two memberships…" |
-| Catalog, search, availability | Public `GET /providers`, `/catalog/items`, `/catalog/items/{id}`, `/catalog/search`, `/availability` | `catalog.test.ts` (10 tests) |
-| Listing management | `GET /partner/catalog`, `PATCH /partner/catalog/{itemId}` with `If-Match`, `GET /admin/directory` | `catalog.test.ts`: audit row and outbox event per change, stale version refused and audited, hidden listing disappears and counts as sold out, two concurrent editors |
-| Tenant isolation and role escalation | Matrix over all nine demo actors and the three guarded operations | `src/security.test.ts` (13 tests), including sign-in switched off |
-| Contract | Every route the API serves, with its method, is in `contracts/openapi.yaml`; new schemas `Role`, `Membership`, `Me`, `CreateSession`, `SessionGrant`, `ItemAvailability` with Zod parity | `src/contract.test.ts`; `openapi-parity.test.ts` |
+| (1) Cancelling an event cascades | Built. `cancelEvent(id, reason)` for the events team cancels and refunds every open order of the event, frees its stock and cancels its bookings. All or nothing: refused, naming the orders, when one is ready, out for delivery, or has a booking under way. `advanceEvent` no longer cancels. Admin Events has "Cancel event" with a reason and a second confirmation | `domain/product-rules.test.ts`, `api-client/m55.test.ts`, `ops-web.test.tsx` |
+| (2) Reschedules and added hours reach bookings | Built. Services bought for an event start at the event's time. A new date moves every open booking; added hours lengthen the booking and its order line instead of opening a second booking. A moved or longer booking stays confirmed only for automatic providers with a free slot; otherwise it goes back to the professional. A booking under way can't be moved, so the approval is refused | `domain/product-rules.test.ts`, `api-client/m55.test.ts` |
+| (3) Portals for Event Company 1 and Coastal Sound DJ | Built. Partner Store 3 · Event Company 1 (partners portal) and Coastal Sound DJ (professionals portal), also seeded in the API | `api-client/m55.test.ts`, `api/security.test.ts` (matrix now 11 actors) |
+| (4) Service booking redesign | Built in customer web and mobile: "Hours" for services, "Service address", "Your booking" with time, length and state, booking steps instead of delivery steps, state names in booking words (Requested, Confirmed, In progress) | `customer-web/e2e/flows` "ADR-027 rule 4", `domain/product-rules.test.ts` |
 
 ## 2. Decisions
 
-- **Rules written once.** The listing rule (who may change price or visibility, version check, price range, "nothing changed") moved from the mock engine into `@bp/domain` as `planListingUpdate`, and both the engine and the API call it. Search moved to `matchesSearch` in `@bp/domain`, used by customer-web and the API.
-- **Actor mapping.** The domain authorizes an `Actor` (id, role, organization). In the API the actor is the signed-in user with their active membership, so `authorize` and `ROLE_ACTIONS` apply unchanged.
-- **Development sign-in.** `AUTH_PROVIDER=dev` lets anyone sign in as a seeded user without a secret, like the demo actor switcher. It is off by default, and the API refuses to start with it (or with `SEED_DEMO=1`) when `NODE_ENV=production`. A real provider is the product owner's decision before M6.6.
-- **Seeding.** The demo world is loaded from `@bp/api-client`'s fictional seed, so ids match the simulator exactly. It is a start-up option, not a migration, so a production database never contains demo data.
-- **Refusals are audited.** A refused listing change writes an audit row with the error code, outside the rolled-back transaction.
-- Unknown and malformed sign-ins get the same answer, so sign-in does not reveal which users exist.
+- **Rules written once.** `planEventCancellation`, `planBookingChange`, `serviceStage`, `addressPurpose` and `orderStatusKey` are in `@bp/domain`, ready for the API in M6.3 and M6.4.
+- **Booking states.** Two transitions were added to docs/05's machine: `CONFIRMED -> PENDING_ACCEPTANCE` (confirm again after a change) and `REQUESTED|PENDING_ACCEPTANCE -> CANCELLED` (an event cancelled before the professional answered).
+- **Who cancels an event.** The events team (Org Admin), with a reason. Customers ask through the event chat or Help; a customer button can follow if wanted.
+- **New customer query** `listOrderBookings(orderId)` on the mock engine and the simulator.
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16.15)
 
 | Command | Result |
 |---|---|
-| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass |
-| `pnpm test` | Pass. `@bp/api` 64 tests in 11 files; `@bp/domain` 34 (6 new); `@bp/contracts` 9 (1 new); `@bp/api-client` 69 unchanged after the rule moved |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint: existing warnings only) |
+| `pnpm test` | Pass. `@bp/domain` 46 (12 new), `@bp/api-client` 77 (8 new), `@bp/ops-web` 26 (1 new), `@bp/api` 66, others unchanged |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
-| API started with `AUTH_PROVIDER=dev SEED_DEMO=1` | Both migrations applied, demo world seeded; sign-in as Partner Store 1, `GET /me`, search "rose", and a price change all answered as expected |
+| `pnpm build`, `pnpm test:e2e` | Pass: customer-web 40 (2 new), customer-mobile 2, partners-web 14, professionals-web 8, admin-web 8, driver-mobile 2, cross-app 31 |
 
 ## 4. Demo
 
-Nothing changes in the apps; they switch to the API in M6.6. To try the API, see `apps/api/README.md`.
+Rows 21 to 25 in `docs/18_DEMO_CHECKLIST.md` walk through the four rules in the running prototype.
 
 ## 5. Known gaps
 
-- The API has no cart, checkout or orders yet (M6.3).
-- No real sign-in provider: only development sign-in. Invitations and membership management wait for it.
-- Search filters in memory over active items; it moves to SQL when the catalog outgrows that.
-- The outbox has events but no publisher yet (M6.5).
+- An event's length (`durationHours`) doesn't change service hours, and order delivery windows keep the time chosen at checkout.
+- Customers can't cancel an event themselves (see §2).
+- From M6: the API has no cart, checkout or orders yet (M6.3); development sign-in only; the outbox has no publisher yet (M6.5).
 - Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.2).
-2. Next: M5.5, the four product rules in the prototype (event cancellation, reschedules reaching bookings, portals for Event Company 1 and Coastal Sound DJ, service booking redesign). Then M6.3.
+1. Review and merge this PR (M5.5).
+2. Next: M6.3, cart, checkout and orders on the API.
 3. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).

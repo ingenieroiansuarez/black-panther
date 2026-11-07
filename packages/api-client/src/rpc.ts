@@ -52,6 +52,7 @@ export const CUSTOMER_METHODS = [
   "listEventMessages",
   "postEventMessage",
   "getOrderTracking",
+  "listOrderBookings",
 ] as const satisfies readonly (keyof Omit<CustomerApi, "sim">)[];
 export const CUSTOMER_SIM_METHODS = [
   "advanceOrders",
@@ -96,6 +97,7 @@ export const OPS_METHODS = [
   "listEventRevisions",
   "decideEventRevision",
   "advanceEvent",
+  "cancelEvent",
   "listEventMessages",
   "postEventMessage",
   "listTickets",
@@ -136,6 +138,7 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   "getEventTimeline",
   "listEventMessages",
   "getOrderTracking",
+  "listOrderBookings",
   "listSubstitutions",
   "listEvents",
   "getEvent",

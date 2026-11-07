@@ -72,6 +72,8 @@ import {
   assertTicketTransition,
   triageSupportMessage,
   assertCreditWithinOrder,
+  planBookingChange,
+  planEventCancellation,
 } from "@bp/domain";
 import type { z } from "zod";
 import {
@@ -382,13 +384,15 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   const deliveryOf = (orderId: string) => Object.values(s.deliveries).find((d) => d.orderId === orderId);
 
   /** Service lines become bookings: AUTO providers confirm, MANUAL providers must accept (FLOW-004). */
-  function onOrderCreated(o: Order) {
+  /** Creates the order's bookings. A service bought for an event starts when the event does (ADR-027). */
+  function onOrderCreated(o: Order, eventStartFor: (itemId: string) => string | undefined = () => undefined) {
     record(CUSTOMER, "ORDER", o.id, o.version, "order.created", { providerId: o.providerId });
-    const start =
+    const windowStart =
       o.window.kind === "SCHEDULED" && o.window.start
         ? o.window.start
         : new Date(now().getTime() + 2 * 3_600_000).toISOString();
     for (const l of o.lines.filter((x) => x.kind === "SERVICE")) {
+      const start = eventStartFor(l.itemId) ?? windowStart;
       const b: Booking = {
         id: newId(),
         orderId: o.id,
@@ -467,7 +471,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       return;
     }
     if (all("DECLINED", "EXPIRED") && o.state === "CREATED") moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
-    else if (all("COMPLETED"))
+    // A booking sent back for confirmation after a change (ADR-027) can be declined or expire once the
+    // order was accepted: no service is left, so the order ends and the customer is refunded.
+    else if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED") && o.state === "ACCEPTED") {
+      releaseOrderStock(o);
+      moveOrder(orderId, ["CANCEL_REQUESTED", "CANCELLED"], "PROVIDER", a);
+    } else if (all("COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
     else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
@@ -497,6 +506,38 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     } else if (b.state === "CONFIRMED") setBooking(SYSTEM_ACTOR, b, "CHECKED_IN");
     else if (b.state === "CHECKED_IN") setBooking(SYSTEM_ACTOR, b, "IN_PROGRESS");
     else if (b.state === "IN_PROGRESS") setBooking(SYSTEM_ACTOR, b, "COMPLETED");
+  }
+
+  /** The open booking of this service on one of the event's orders that can still take more hours. */
+  function extendableBooking(orderIds: readonly string[], itemId: string): Booking | undefined {
+    return Object.values(s.bookings)
+      .filter(
+        (b) =>
+          orderIds.includes(b.orderId) &&
+          b.itemId === itemId &&
+          ["PENDING_ACCEPTANCE", "CONFIRMED"].includes(b.state) &&
+          ["CREATED", "ACCEPTED"].includes(s.orders[b.orderId]?.state ?? "")
+      )
+      .sort((x, y) =>
+        x.createdAt === y.createdAt ? (x.id < y.id ? -1 : 1) : x.createdAt < y.createdAt ? -1 : 1
+      )[0];
+  }
+
+  /** Moves or lengthens a booking as the domain plans it (ADR-027 rule 2), journaling the change. */
+  function changeBooking(a: Actor, b: Booking, change: { start?: string; hours?: number }) {
+    const mode = providerOf(b.providerId)?.confirmationMode ?? "MANUAL";
+    const plan = planBookingChange(b, change, mode, Object.values(s.bookings));
+    if (!plan || (plan.start === b.start && plan.hours === b.hours)) return;
+    if (plan.state !== b.state) assertBookingTransition(b.state, plan.state);
+    const next = Booking.parse({ ...b, ...plan, version: b.version + 1 });
+    s.bookings[b.id] = next;
+    record(a, "BOOKING", b.id, next.version, "booking.rescheduled", {
+      orderId: b.orderId,
+      start: next.start,
+      hours: next.hours,
+      reconfirm: next.state === "PENDING_ACCEPTANCE" && b.state === "CONFIRMED",
+    });
+    syncOrderWithBookings(a, b.orderId);
   }
 
   /* ---------- M5 helpers: substitutions, events, tickets ---------- */
@@ -830,6 +871,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     const ids = [...new Set([...e.details.items, ...next.items].map((i) => i.referenceId))].sort();
     const template = e.orderIds.map((id) => s.orders[id]).find(Boolean);
     const extra = new Map<string, Order["lines"]>();
+    const extended: { booking: Booking; delta: number }[] = [];
+    /** The price the booked line keeps: added hours cost what the first ones did. */
+    const linePrice = (b: Booking) =>
+      s.orders[b.orderId]!.lines.find((l) => l.itemId === b.itemId)!.unitPrice;
     const orderIds = [...e.orderIds];
     for (const id of ids) {
       const delta = qty(next.items, id) - qty(e.details.items, id);
@@ -841,6 +886,15 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           fail("AVAILABILITY_CHANGED", `${c.title} is not available right now`, { itemId: id });
         if (c.available !== null && c.available < delta)
           fail("AVAILABILITY_CHANGED", `Only ${c.available} of ${c.title} available`, { itemId: id });
+        // Added hours extend the service already booked, so the professional sees one longer job
+        // instead of a second booking that clashes with the first (ADR-027 rule 2).
+        if (c.kind === "SERVICE") {
+          const target = extendableBooking(orderIds, id);
+          if (target) {
+            extended.push({ booking: target, delta });
+            continue;
+          }
+        }
         const lines = extra.get(c.providerId) ?? [];
         lines.push({ itemId: id, kind: c.kind, title: c.title, quantity: delta, unitPrice: c.price });
         extra.set(c.providerId, lines);
@@ -893,9 +947,28 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     // the order total (ADR-021 §1), and a later refund must return money that was really taken.
     const paidByWallet = template ? !!s.walletPaid[template.id] : false;
     if (paidByWallet) {
-      const owed = [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0);
+      const owed =
+        [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0) +
+        extended.reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
       if (walletBalance() < owed)
         fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
+    }
+    for (const { booking: b, delta } of extended) {
+      const o = s.orders[b.orderId]!;
+      const lines = o.lines.map((l) => (l.itemId === b.itemId ? { ...l, quantity: l.quantity + delta } : l));
+      s.orders[o.id] = Order.parse({ ...o, lines, total: orderTotal(lines), version: o.version + 1 });
+      record(a, "ORDER", o.id, s.orders[o.id]!.version, "order.lines_changed", {
+        itemId: b.itemId,
+        quantity: delta,
+      });
+      if (s.walletPaid[o.id])
+        walletAdd(
+          "DEBIT",
+          multiply(linePrice(b), delta),
+          { type: "ORDER", id: o.id },
+          "wallet.reason.event_change_charge"
+        );
+      changeBooking(a, s.bookings[b.id]!, { hours: b.hours + delta });
     }
     for (const [providerId, lines] of [...extra].sort(([x], [y]) => (x < y ? -1 : 1))) {
       for (const l of lines) {
@@ -918,7 +991,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       });
       s.orders[o.id] = o;
       orderIds.push(o.id);
-      onOrderCreated(o);
+      onOrderCreated(o, () => next.dateTime);
       if (paidByWallet) {
         s.walletPaid[o.id] = true;
         walletAdd("DEBIT", o.total, { type: "ORDER", id: o.id }, "wallet.reason.event_change_charge");
@@ -1300,7 +1373,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           s.orders[order.id] = Order.parse(order);
           orderIds.push(order.id);
           for (const l of lines) orderByLine.set(l.id, order.id);
-          onOrderCreated(s.orders[order.id]!);
+          const eventStart = new Map(
+            lines.flatMap((l) => {
+              const at = s.drafts[s.draftLines[l.id] ?? ""]?.dateTime;
+              return at ? [[l.itemId, at] as const] : [];
+            })
+          );
+          onOrderCreated(s.orders[order.id]!, (itemId) => eventStart.get(itemId));
         }
         s.cart = removeCommitted(s.cart, cs.selectedLineIds);
         if (req.paymentMethod === "SIM_WALLET") {
@@ -1609,6 +1688,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       }),
     postEventMessage: (eventId, body) =>
       call(EventMessage, () => postMessage(CUSTOMER, ownEvent(eventId), "ORGANIZER", body)),
+    listOrderBookings: (orderId) =>
+      call(Booking.array(), () => {
+        if (!s.orders[orderId]) fail("RESOURCE_NOT_FOUND", "Order not found");
+        return bookingsOf(orderId).sort((x, y) =>
+          x.start === y.start ? (x.id < y.id ? -1 : 1) : x.start < y.start ? -1 : 1
+        );
+      }),
     getOrderTracking: (orderId) =>
       call(OrderTracking, () => tracking(s.orders[orderId] ?? fail("RESOURCE_NOT_FOUND", "Order not found"))),
 
@@ -2310,6 +2396,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           setRevision(a, r, "APPROVED", decided);
           const version = e.version + 1;
           const orderIds = applyItemChanges(a, e, r.details);
+          // A new date or time reaches every booking of the event (ADR-027 rule 2).
+          if (r.details.dateTime !== e.details.dateTime)
+            for (const b of Object.values(s.bookings).filter((x) => orderIds.includes(x.orderId)))
+              changeBooking(a, b, { start: r.details.dateTime });
           s.events[e.id] = EventRecord.parse({
             ...s.events[e.id]!,
             orderIds,
@@ -2347,6 +2437,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         cmd(EventRecord, (a) => {
           guard(a, "event.operate");
           const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+          // Cancelling has consequences for every order of the event; it has its own command.
+          if (to === "CANCELLED") fail("VALIDATION_FAILED", "Use cancelEvent to cancel an event");
           assertEventTransition(e.state, to);
           s.events[id] = EventRecord.parse({ ...e, state: to, updatedAt: iso() });
           record(a, "EVENT", id, e.version, `event.${to.toLowerCase()}`);
@@ -2354,6 +2446,34 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           if (to === "COMPLETED" || to === "CANCELLED")
             for (const r of Object.values(s.revisions))
               if (r.eventId === id && r.state === "REVIEWING") setRevision(a, r, "WITHDRAWN");
+          return s.events[id]!;
+        }),
+
+      cancelEvent: (id, reason) =>
+        cmd(EventRecord, (a) => {
+          guard(a, "event.operate");
+          const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
+          const why = reason.trim().slice(0, 280);
+          if (!why) fail("VALIDATION_FAILED", "A reason is required");
+          assertEventTransition(e.state, "CANCELLED");
+          const orders = e.orderIds.map((x) => s.orders[x]).filter((o): o is Order => !!o);
+          const plan = planEventCancellation({
+            orders,
+            bookings: orders.flatMap((o) => bookingsOf(o.id)),
+            deliveries: Object.values(s.deliveries),
+          });
+          // ADR-027 rule 1: every order still open is cancelled and refunded, with its bookings.
+          for (const oid of plan.cancel) {
+            for (const b of bookingsOf(oid))
+              if (["REQUESTED", "PENDING_ACCEPTANCE", "CONFIRMED"].includes(b.state))
+                setBooking(a, b, "CANCELLED");
+            releaseOrderStock(s.orders[oid]!);
+            moveOrder(oid, ["CANCEL_REQUESTED", "CANCELLED"], "SYSTEM", a);
+          }
+          s.events[id] = EventRecord.parse({ ...e, state: "CANCELLED", updatedAt: iso() });
+          record(a, "EVENT", id, e.version, "event.cancelled", { reason: why, orderIds: plan.cancel });
+          for (const r of Object.values(s.revisions))
+            if (r.eventId === id && r.state === "REVIEWING") setRevision(a, r, "WITHDRAWN");
           return s.events[id]!;
         }),
 
