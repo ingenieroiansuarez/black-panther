@@ -1,0 +1,15 @@
+# Local PostgreSQL for apps/api development and tests. Not a deployment: production infrastructure
+# waits for the hosting decision (docs/19_M6_PLAN.md).
+#   docker compose -f infra/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust # local only; never use trust auth outside a developer machine
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - bp-postgres:/var/lib/postgresql/data
+volumes:
+  bp-postgres:

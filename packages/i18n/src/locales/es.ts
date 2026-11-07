@@ -220,6 +220,7 @@ export const es: Catalog = {
   "error.PAYMENT_SIMULATED_DECLINE": "El pago simulado fue rechazado. No se cambió nada.",
   "error.DEPENDENCY_UNAVAILABLE": "El servicio no respondió. No se cambió nada. Inténtalo de nuevo.",
   "error.VALIDATION_FAILED": "Revisa los datos marcados.",
+  "error.INTERNAL_ERROR": "Algo falló de nuestro lado. No se cambió nada. Inténtalo de nuevo.",
   "error.AVAILABILITY_CHANGED": "Ese artículo ya no está disponible en esa cantidad.",
   "error.INVALID_TRANSITION": "Esa acción ya no está disponible.",
   "error.RESOURCE_NOT_FOUND": "No encontramos eso.",

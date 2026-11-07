@@ -10,6 +10,7 @@ import {
   Delivery,
   DeliveryState,
   ErrorCode,
+  HealthStatus,
   EventDetails,
   EventMessage,
   EventRecord,
@@ -47,6 +48,12 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
   it("CreateCheckoutSession has the same required fields and modes", () => {
     expect(Object.keys(CreateCheckoutSession.shape).sort()).toEqual([...schemas.CreateCheckoutSession.required].sort());
     expect(CreateCheckoutSession.shape.mode.options).toEqual(schemas.CreateCheckoutSession.properties.mode.enum);
+  });
+
+  it("HealthStatus matches", () => {
+    expect(Object.keys(HealthStatus.shape).sort()).toEqual(Object.keys(schemas.HealthStatus.properties).sort());
+    expect(schemas.HealthStatus.required).toEqual(["status"]);
+    expect(schemas.HealthStatus.properties.status.enum).toEqual([HealthStatus.shape.status.value]);
   });
 
   it("every documented error code in docs/06 is in the ErrorCode enum", () => {

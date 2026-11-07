@@ -38,4 +38,4 @@ Request `POST /v1/checkout/sessions` with `{cartId,selectedLineIds:[...],mode:'P
 `GET /v1/events/stream?cursor=...` SSE or authenticated WebSocket; client resync after reconnect via cursor, no reliance on live stream as authoritative history. Topics: `cart.updated`, `checkout.updated`, `order.updated`, `booking.updated`, `delivery.updated`, `route.updated`, `event.revision.updated`, `ticket.updated`, `notification.created`.
 
 ## Error codes
-`AUTH_REQUIRED`, `FORBIDDEN_SCOPE`, `RESOURCE_NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `AVAILABILITY_CHANGED`, `BOOKING_CONFLICT`, `SUBSTITUTION_APPROVAL_REQUIRED`, `PAYMENT_SIMULATED_DECLINE`, `IDEMPOTENCY_CONFLICT`, `RATE_LIMITED`, `DEPENDENCY_UNAVAILABLE`.
+`AUTH_REQUIRED`, `FORBIDDEN_SCOPE`, `RESOURCE_NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `AVAILABILITY_CHANGED`, `BOOKING_CONFLICT`, `SUBSTITUTION_APPROVAL_REQUIRED`, `PAYMENT_SIMULATED_DECLINE`, `IDEMPOTENCY_CONFLICT`, `RATE_LIMITED`, `DEPENDENCY_UNAVAILABLE`, `VALIDATION_FAILED`, `INTERNAL_ERROR` (an unexpected server failure; the message never carries internals).
