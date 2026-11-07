@@ -60,7 +60,7 @@ axe scans every screen in CI (`x:a11y`, 66 screens, WCAG 2.2 A and AA tags). Aut
 
 Steps 1 to 20 and A3 to A5 were run in order in the built apps, in real browsers, against an isolated simulator: 23 of 23 in two consecutive runs from a clean world, with no page errors. Step 17 ran last because it resets the world. The mobile apps ran as web exports, not on a device. A3 covers customer-web at desktop width, and A5 covers the cart and the admin orders table.
 
-A1 and A2 were not run: they need a person with a screen reader. The sign-off columns stay empty for the product owner.
+A1 and A2 were not run: they need a person with a screen reader.
 
 The walkthrough found two defects the suites had missed, both fixed: search didn't ignore accents, so "rose" didn't find "Rosé" (step 2), and the event planner let a customer reach the end with an item out of stock, then failed without naming it (step 12).
 

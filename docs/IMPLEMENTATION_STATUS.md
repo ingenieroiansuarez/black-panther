@@ -1,7 +1,7 @@
 # Implementation status
 
 **Milestone:** M5 prototype hardening, slice **M5.4**: hardening and sign-off. This is the last M5 slice.
-**Gate G5:** accepted by the product owner on 2026-11-06 (sign-off in `docs/18_DEMO_CHECKLIST.md`; A1 and A2 accepted as pending). M6 (production backend) needs separate authorization.
+**Gate G5:** accepted by the product owner on 2026-11-06 (sign-off in `docs/18_DEMO_CHECKLIST.md`; A1 and A2 accepted as pending). M6 (production backend) was authorized on 2026-11-07; its plan is `docs/19_M6_PLAN.md`.
 **Date:** 2026-11-05. M0–M4, M5.1, M5.2, M5.3a and M5.3b are merged (PRs #1–#9). Earlier reports are in git history (`docs/IMPLEMENTATION_STATUS.md` at each PR).
 
 ## 1. Scope (M5 items from `PROMPTS/02_NEXT_MILESTONES.md` still open after M5.3)
@@ -108,4 +108,4 @@ Results after the fixes: format, lint, typecheck, build pass; `pnpm test` 223 pa
 
 1. M5 is accepted (G5, 2026-11-06). The two reversible defaults in ADR-025 (5) and (6) are confirmed.
 2. Open: the four product questions in §6a, and the screen reader checks A1 and A2.
-3. M6, production backend planning, needs separate authorization.
+3. M6 is authorized (2026-11-07). Review the plan in `docs/19_M6_PLAN.md` and ADR-026; M6.1 starts after that.
