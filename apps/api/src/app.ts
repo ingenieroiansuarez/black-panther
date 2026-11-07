@@ -4,6 +4,8 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Database } from "./db/database";
 import { CatalogController } from "./catalog/catalog.controller";
+import { CommerceController } from "./commerce/commerce.controller";
+import { PAYMENT_ADAPTER, SimulatedPaymentAdapter } from "./commerce/payment-adapter";
 import { HealthController } from "./health/health.controller";
 import { DevAuthAdapter, NoAuthAdapter, type AuthAdapter } from "./identity/auth-adapter";
 import { AuthGuard } from "./identity/auth.guard";
@@ -17,11 +19,13 @@ class AppModule {
   static register(db: Database, logger: Logger, auth: AuthAdapter): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, IdentityController, CatalogController],
+      controllers: [HealthController, IdentityController, CatalogController, CommerceController],
       providers: [
         { provide: Database, useValue: db },
         { provide: Logger, useValue: logger },
         { provide: AUTH_ADAPTER, useValue: auth },
+        // Simulated money only (CLAUDE.md): a real payment provider is its own gate after M6.
+        { provide: PAYMENT_ADAPTER, useValue: new SimulatedPaymentAdapter() },
         { provide: AuthGuard, useFactory: () => new AuthGuard(db) },
       ],
     };

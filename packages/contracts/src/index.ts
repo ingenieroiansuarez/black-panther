@@ -147,6 +147,29 @@ export const ConfirmCheckout = z.object({
 });
 export type ConfirmCheckout = z.infer<typeof ConfirmCheckout>;
 
+/** Request bodies for the cart and checkout routes (docs/06 "Cart", "Checkout"). */
+export const AddCartLine = z.object({
+  itemId: Uuid,
+  // More than the per-line maximum is capped by the cart rule, as in the simulator.
+  quantity: z.number().int().min(1).optional(),
+});
+export type AddCartLine = z.infer<typeof AddCartLine>;
+
+export const UpdateCartLine = z
+  .object({
+    quantity: z.number().int().min(1).max(99).optional(),
+    selected: z.boolean().optional(),
+  })
+  .strict()
+  .refine((p) => p.quantity !== undefined || p.selected !== undefined, "Send quantity or selected");
+export type UpdateCartLine = z.infer<typeof UpdateCartLine>;
+
+export const ResolveCheckoutIssue = z.object({ action: z.enum(["ACCEPT_AVAILABLE", "REMOVE"]) });
+export type ResolveCheckoutIssue = z.infer<typeof ResolveCheckoutIssue>;
+
+export const DecideCancellation = z.object({ approve: z.boolean() });
+export type DecideCancellation = z.infer<typeof DecideCancellation>;
+
 export const OrderState = z.enum([
   "CREATED",
   "ACCEPTED",

@@ -432,10 +432,329 @@ paths:
                     properties:
                       actors: { type: array, items: { $ref: '#/components/schemas/Actor' } }
                       providers: { type: array, items: { $ref: '#/components/schemas/Provider' } }
+  /cart/lines:
+    post:
+      operationId: addCartLine
+      description: Adds an item to the customer's cart, or raises the quantity of its line. Packages are bought through the event planner.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddCartLine' }
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /cart/lines/{lineId}:
+    patch:
+      operationId: updateCartLine
+      description: Changes a line's quantity or whether it is selected for checkout. Price, provider and item stay as they are.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: lineId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCartLine' }
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: removeCartLine
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: lineId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Updated cart
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /addresses:
+    get:
+      operationId: listAddresses
+      description: The customer's saved addresses, oldest first.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Addresses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Address' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: addAddress
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAddress' }
+      responses:
+        '200':
+          description: Saved address
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Address' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /checkout/sessions/{id}:
+    get:
+      operationId: getCheckoutSession
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Checkout session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CheckoutSession' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /checkout/sessions/{id}/issues/{lineId}:
+    post:
+      operationId: resolveCheckoutIssue
+      description: The customer accepts the quantity still available, or removes the line; the session is checked again.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: lineId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveCheckoutIssue' }
+      responses:
+        '200':
+          description: Checked session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CheckoutSession' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /checkout/sessions/{id}/confirm:
+    post:
+      operationId: confirmCheckout
+      description: Checks stock again under lock, takes the simulated payment, and creates one order per provider plus the bookings for its services. A declined payment returns the session as FAILED with failureCode. A retry with the same Idempotency-Key returns the first answer.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 8, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmCheckout' }
+      responses:
+        '200':
+          description: Session after the attempt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CheckoutSession' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /checkout/sessions/{id}/cancel:
+    post:
+      operationId: cancelCheckoutSession
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Cancelled session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CheckoutSession' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /orders:
+    get:
+      operationId: listOrders
+      description: The customer's orders, newest first.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Orders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders/{id}/bookings:
+    get:
+      operationId: listOrderBookings
+      description: The bookings made for the order's services, earliest first.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders/{id}/cancel-requests:
+    post:
+      operationId: requestOrderCancel
+      description: Asks the provider to cancel the order (ADR-025 §6); the provider decides.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Order with the request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/orders:
+    get:
+      operationId: listProviderOrders
+      description: The caller's organization's orders, newest first (order.read).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Orders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/orders/{id}/cancellation:
+    post:
+      operationId: decideOrderCancellation
+      description: The provider approves a cancellation request (stock returned, bookings cancelled, order refunded) or keeps the order (it moves on to preparation).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecideCancellation' }
+      responses:
+        '200':
+          description: Decided order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /wallet:
     get:
       operationId: getWallet
       description: Simulated credits and refunds (no real money movement).
+      security: [{ bearer: [] }]
       responses:
         '200':
           description: Wallet
@@ -656,16 +975,153 @@ components:
         mode: { type: string, enum: [COMBINED, PARTIAL] }
     CheckoutSession:
       type: object
-      required: [id, state, selectedLineIds, retainedLineIds]
+      required: [id, cartId, mode, state, selectedLineIds, retainedLineIds, committedLineIds, groups, issues, total, orderIds]
       properties:
         id: { type: string, format: uuid }
+        cartId: { type: string, format: uuid }
+        mode: { type: string, enum: [COMBINED, PARTIAL] }
         state: { type: string, enum: [DRAFT, VALIDATING, REQUIRES_ACTION, AWAITING_PAYMENT, PROCESSING, COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED] }
         selectedLineIds:
           type: array
+          minItems: 1
           items: { type: string, format: uuid }
         retainedLineIds:
           type: array
           items: { type: string, format: uuid }
+        committedLineIds:
+          type: array
+          items: { type: string, format: uuid }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [providerId, lineIds, subtotal]
+            properties:
+              providerId: { type: string, format: uuid }
+              lineIds: { type: array, minItems: 1, items: { type: string, format: uuid } }
+              subtotal: { $ref: '#/components/schemas/Money' }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [lineId, code, available]
+            properties:
+              lineId: { type: string, format: uuid }
+              code: { type: string, enum: [AVAILABILITY_CHANGED, OUT_OF_STOCK] }
+              available: { type: integer, minimum: 0 }
+        total: { $ref: '#/components/schemas/Money' }
+        orderIds:
+          type: array
+          items: { type: string, format: uuid }
+        failureCode: { type: string, description: 'Why a FAILED session failed, e.g. PAYMENT_SIMULATED_DECLINE or WALLET_INSUFFICIENT' }
+    AddCartLine:
+      type: object
+      required: [itemId]
+      properties:
+        itemId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1, description: 'Defaults to 1; a line holds at most 99' }
+    UpdateCartLine:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        selected: { type: boolean }
+    ResolveCheckoutIssue:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [ACCEPT_AVAILABLE, REMOVE] }
+    Address:
+      type: object
+      required: [id, label, line1, city, postalCode]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, minLength: 1, maxLength: 40 }
+        line1: { type: string, minLength: 1, maxLength: 120 }
+        city: { type: string, minLength: 1 }
+        postalCode: { type: string, pattern: '^\\d{5}$' }
+        deliveryNotes: { type: string, maxLength: 200 }
+    NewAddress:
+      type: object
+      required: [label, line1, city, postalCode]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 40 }
+        line1: { type: string, minLength: 1, maxLength: 120 }
+        city: { type: string, minLength: 1 }
+        postalCode: { type: string, pattern: '^\\d{5}$' }
+        deliveryNotes: { type: string, maxLength: 200 }
+    TimeWindow:
+      type: object
+      required: [kind, timeZone]
+      properties:
+        kind: { type: string, enum: [ASAP, SCHEDULED] }
+        start: { type: string, format: date-time }
+        timeZone: { type: string, enum: [America/Los_Angeles] }
+    ConfirmCheckout:
+      type: object
+      required: [addressId, window, paymentMethod]
+      properties:
+        addressId: { type: string, format: uuid }
+        window: { $ref: '#/components/schemas/TimeWindow' }
+        paymentMethod: { type: string, enum: [SIM_CARD_OK, SIM_CARD_DECLINE, SIM_WALLET], description: 'Simulated methods only; no card data is accepted' }
+    OrderState:
+      type: string
+      enum: [CREATED, ACCEPTED, PREPARING, READY, FULFILLING, FULFILLED, REJECTED, CANCEL_REQUESTED, CANCELLED, CANCEL_DENIED, FULFILLMENT_FAILED]
+    OrderLine:
+      type: object
+      required: [itemId, kind, title, quantity, unitPrice]
+      properties:
+        itemId: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/ItemKind' }
+        title: { type: string }
+        quantity: { type: integer, minimum: 1 }
+        unitPrice: { $ref: '#/components/schemas/Money' }
+    Order:
+      type: object
+      required: [id, checkoutId, providerId, state, version, lines, total, addressId, window, createdAt, history]
+      properties:
+        id: { type: string, format: uuid }
+        checkoutId: { type: string, format: uuid }
+        providerId: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/OrderState' }
+        version: { type: integer, minimum: 1 }
+        lines: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderLine' } }
+        total: { $ref: '#/components/schemas/Money' }
+        addressId: { type: string, format: uuid }
+        window: { $ref: '#/components/schemas/TimeWindow' }
+        createdAt: { type: string, format: date-time }
+        history:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [state, at, actor]
+            properties:
+              state: { $ref: '#/components/schemas/OrderState' }
+              at: { type: string, format: date-time }
+              actor: { type: string, enum: [CUSTOMER, PROVIDER, SYSTEM] }
+    Booking:
+      type: object
+      required: [id, orderId, providerId, itemId, title, hours, start, end, state, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        providerId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        title: { type: string }
+        hours: { type: integer, minimum: 1 }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        state: { $ref: '#/components/schemas/BookingState' }
+        version: { type: integer, minimum: 1 }
+        declineReason: { type: string }
+        createdAt: { type: string, format: date-time }
+    DecideCancellation:
+      type: object
+      required: [approve]
+      properties:
+        approve: { type: boolean }
     EventDraft:
       type: object
       required: [title, timeZone, guestCount]

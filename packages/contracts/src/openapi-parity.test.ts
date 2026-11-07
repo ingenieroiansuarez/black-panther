@@ -3,6 +3,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
+  AddCartLine,
+  Address,
+  Booking,
+  CheckoutSession,
+  ConfirmCheckout,
+  DecideCancellation,
+  NewAddress,
+  Order,
+  OrderLine,
+  OrderState,
+  ResolveCheckoutIssue,
+  TimeWindow,
   AuditEvent,
   BookingState,
   CheckoutState,
@@ -68,6 +80,36 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
     }
     expect(schemas.CreateSession.properties.provider.enum).toEqual([CreateSession.shape.provider.value]);
+  });
+
+  it("M6.3 commerce schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    const objects = {
+      AddCartLine,
+      Address,
+      Booking,
+      CheckoutSession,
+      ConfirmCheckout,
+      DecideCancellation,
+      NewAddress,
+      Order,
+      OrderLine,
+      ResolveCheckoutIssue,
+      TimeWindow,
+    };
+    for (const [name, z] of Object.entries(objects)) {
+      expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
+    expect([...OrderState.options].sort()).toEqual([...schemas.OrderState.enum].sort());
+    expect(schemas.ConfirmCheckout.properties.paymentMethod.enum).toEqual(
+      ConfirmCheckout.shape.paymentMethod.options
+    );
+    expect(Object.keys(schemas.UpdateCartLine.properties).sort()).toEqual(["quantity", "selected"]);
   });
 
   it("HealthStatus matches", () => {

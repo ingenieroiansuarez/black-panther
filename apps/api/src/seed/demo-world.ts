@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ACTORS, CATALOG, PROVIDERS } from "@bp/api-client";
+import { ACTOR, ACTORS, CATALOG, PROVIDERS, SEED_ADDRESSES } from "@bp/api-client";
 import type { Queryable } from "../db/database";
 
 /** A stable membership id per demo actor, so tests and the simulator line up. */
@@ -49,6 +49,14 @@ export async function seedDemoWorld(client: Queryable): Promise<void> {
         c.available,
       ]);
     }
+  }
+  // Customer A's saved address, the same fictional one the simulator starts with.
+  for (const a of SEED_ADDRESSES) {
+    await client.query(
+      `INSERT INTO addresses (id, user_id, label, line1, city, postal_code, delivery_notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [a.id, ACTOR.customerA, a.label, a.line1, a.city, a.postalCode, a.deliveryNotes ?? null]
+    );
   }
 }
 
