@@ -1,7 +1,7 @@
 "use client";
 
 import type { ItemKind } from "@bp/contracts";
-import { foldForSearch } from "@bp/i18n";
+import { matchesSearch } from "@bp/domain";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useId, useState } from "react";
 import { useApp } from "@/lib/app-state";
@@ -30,7 +30,7 @@ function Search() {
     router.replace(`/search${sp.size ? `?${sp}` : ""}`);
   };
 
-  const needle = foldForSearch((params.get("q") ?? "").trim());
+  const query = params.get("q") ?? "";
   return (
     <>
       <h1>{t("search.title")}</h1>
@@ -101,10 +101,7 @@ function Search() {
         kinds={kind ? [kind] : KINDS}
         testId="search-results"
         emptyTitle={t("search.empty")}
-        filter={(c) =>
-          (!provider || c.providerId === provider) &&
-          (!needle || foldForSearch(`${c.title} ${c.description}`).includes(needle))
-        }
+        filter={(c) => (!provider || c.providerId === provider) && matchesSearch(c, query)}
       />
     </>
   );

@@ -1,67 +1,54 @@
 # Implementation status
 
-**Milestone:** M6 real backend, slice **M6.1**: foundation (`docs/19_M6_PLAN.md`).
-**Gates:** G5 accepted on 2026-11-06 (`docs/18_DEMO_CHECKLIST.md`). M6 authorized on 2026-11-07; plan merged in PR #15. The four product rules from the M5 review were accepted as recommended on 2026-11-07 and are built in the prototype as M5.5 before M6.4.
-**Date:** 2026-11-07. The M5 report (scope, QA pass, self-review) is in git history: `docs/IMPLEMENTATION_STATUS.md` at PR #14.
+**Milestone:** M6 real backend, slice **M6.2**: identity and catalog (`docs/19_M6_PLAN.md`).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). M6.1 merged (PR #16). The four product rules from the M5 review were accepted as recommended on 2026-11-07 and are built in the prototype as M5.5, next.
+**Date:** 2026-11-07. Earlier reports are in git history: M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
-| Plan item (M6.1) | Status | Evidence |
+| Plan item (M6.2) | Status | Evidence |
 |---|---|---|
-| `apps/api` NestJS skeleton | Built. Routes under `/v1`, Express adapter, body limit 1 MB, no `x-powered-by` | `src/app.ts`; `http.test.ts` |
-| PostgreSQL schema and migrations | `migrations/001_foundation.sql`; ordered runner, one transaction per file, advisory lock | `db/migrate.test.ts` (4 tests, including two concurrent migrators and a failing file) |
-| Error envelope and codes | Every error is the docs/06 envelope with the correlation id. Unexpected errors are `INTERNAL_ERROR` (new code, EN and ES copy) and never carry internals | `http.test.ts` "malformed JSON…", "unknown route…" |
-| Idempotency keys | Per (actor, key), in the command's transaction; domain refusals remembered after rolling back to a savepoint; transient failures not remembered; concurrent duplicates serialized | `platform/idempotency.test.ts` (8 tests) |
-| Optimistic `version` | `assertVersionMatched` → `VERSION_CONFLICT` | `platform/concurrency.test.ts`, including two racing updates |
-| Transactional outbox | Events in the change's transaction; a single publisher (advisory lock) assigns each a `position` in commit order, the cursor readers resume from; at-least-once | `platform/outbox.test.ts` (6 tests, including concurrent publishers and a transaction that commits late) |
-| Audit log | Who, command, outcome, correlation id; no arguments | `platform/audit.test.ts` |
-| Logs and correlation ids | One JSON line per request: method, path, status, duration; caller ids kept only if safe; set before the body parser, so rejected bodies are logged too. Errors from idle database connections are logged, not fatal | `http.test.ts` "logs one JSON line…" checks no query, header or token reaches the log |
-| Health checks | `/v1/health/live`, `/v1/health/ready` (503 envelope when the database is down) | `http.test.ts`; added to `contracts/openapi.yaml` with a `HealthStatus` schema and parity test |
-| PostgreSQL locally and in CI | `infra/docker-compose.yml`; a `postgres:16` service in the CI checks job | `.github/workflows/ci.yml` |
-
-Moved in the plan: the parity harness starts in M6.2, with the first domain the API serves (an empty harness would test nothing). OpenTelemetry export moves to M6.7; M6.1 has correlation ids and request logs.
+| Parity harness | Built. One script, three backends (in-memory engine, simulator over HTTP, API over HTTP); 20 steps of identity and catalog calls must give identical data or error codes | `apps/api/src/parity/` |
+| Users, organizations, memberships, roles | `002_identity_catalog.sql`. A user holds memberships (role plus organization, or platform); partner staff and professionals must have an organization, other roles must not | `identity.test.ts` |
+| Sign-in behind `AuthAdapter` | `DevAuthAdapter` (sign in as a seeded user by id) and `NoAuthAdapter` (default). Sessions are 12 h bearer tokens stored only as a SHA-256 hash, revocable | `identity.test.ts`: every demo actor signs in as the simulator's actor; forged, signed-out and expired tokens refused; token never stored |
+| Context switch | `POST /session/switch-context` to another of the user's own memberships; the next request acts in it | `identity.test.ts` "a user with two memberships…" |
+| Catalog, search, availability | Public `GET /providers`, `/catalog/items`, `/catalog/items/{id}`, `/catalog/search`, `/availability` | `catalog.test.ts` (10 tests) |
+| Listing management | `GET /partner/catalog`, `PATCH /partner/catalog/{itemId}` with `If-Match`, `GET /admin/directory` | `catalog.test.ts`: audit row and outbox event per change, stale version refused and audited, hidden listing disappears and counts as sold out, two concurrent editors |
+| Tenant isolation and role escalation | Matrix over all nine demo actors and the three guarded operations | `src/security.test.ts` (13 tests), including sign-in switched off |
+| Contract | Every route the API serves, with its method, is in `contracts/openapi.yaml`; new schemas `Role`, `Membership`, `Me`, `CreateSession`, `SessionGrant`, `ItemAvailability` with Zod parity | `src/contract.test.ts`; `openapi-parity.test.ts` |
 
 ## 2. Decisions
 
-- ADR-026 holds. Additions recorded here and in `apps/api/README.md`:
-  - **No decorator metadata.** Providers are injected with explicit `@Inject(Token)`, so the API runs on `tsx` and Vitest (esbuild) like the rest of the monorepo, with no separate compiler. Workspace packages stay TypeScript source (ADR-009).
-  - **`INTERNAL_ERROR`** joins the docs/06 codes for unexpected failures, with status 500 and translated copy.
-  - **Plain `pg` and SQL migrations**, no ORM. Queries stay visible and reviewable; an ORM can be added per module later without changing the tables.
-- `multer` (pulled in by `@nestjs/platform-express`) is pinned to ≥ 2.5.0 through `pnpm.overrides` to clear GHSA-q7qp-rjg7-q26m. The API accepts no uploads.
+- **Rules written once.** The listing rule (who may change price or visibility, version check, price range, "nothing changed") moved from the mock engine into `@bp/domain` as `planListingUpdate`, and both the engine and the API call it. Search moved to `matchesSearch` in `@bp/domain`, used by customer-web and the API.
+- **Actor mapping.** The domain authorizes an `Actor` (id, role, organization). In the API the actor is the signed-in user with their active membership, so `authorize` and `ROLE_ACTIONS` apply unchanged.
+- **Development sign-in.** `AUTH_PROVIDER=dev` lets anyone sign in as a seeded user without a secret, like the demo actor switcher. It is off by default, and the API refuses to start with it (or with `SEED_DEMO=1`) when `NODE_ENV=production`. A real provider is the product owner's decision before M6.6.
+- **Seeding.** The demo world is loaded from `@bp/api-client`'s fictional seed, so ids match the simulator exactly. It is a start-up option, not a migration, so a production database never contains demo data.
+- **Refusals are audited.** A refused listing change writes an audit row with the error code, outside the rolled-back transaction.
+- Unknown and malformed sign-ins get the same answer, so sign-in does not reveal which users exist.
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16.15)
 
 | Command | Result |
 |---|---|
-| `pnpm format:check` | Pass |
-| `pnpm lint` | Pass, 18 tasks |
-| `pnpm typecheck` | Pass, 18 tasks |
-| `pnpm test` | Pass. `@bp/api` 32 tests in 6 files against a real PostgreSQL; every other package unchanged and passing |
-| `pnpm test:contract` | Pass (contracts 8, simulator contract 2) |
-| `pnpm test:security` | Pass, 16 |
-| `pnpm audit:deps` | Pass after the `multer` override |
-| `pnpm --filter @bp/api start` with `DATABASE_URL` | Applies `001_foundation.sql`, listens; `GET /v1/health/ready` → 200 `{"data":{"status":"UP","checks":{"database":"UP"}}}`; unknown route → 404 envelope |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass |
+| `pnpm test` | Pass. `@bp/api` 64 tests in 11 files; `@bp/domain` 34 (6 new); `@bp/contracts` 9 (1 new); `@bp/api-client` 69 unchanged after the rule moved |
+| `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
+| API started with `AUTH_PROVIDER=dev SEED_DEMO=1` | Both migrations applied, demo world seeded; sign-in as Partner Store 1, `GET /me`, search "rose", and a price change all answered as expected |
 
 ## 4. Demo
 
-Nothing changes in the apps: they keep using the simulator until M6.6. To see the API:
-
-```bash
-docker compose -f infra/docker-compose.yml up -d
-DATABASE_URL=postgres://postgres@localhost:5432/postgres pnpm dev:api
-curl -i http://localhost:4200/v1/health/ready
-```
+Nothing changes in the apps; they switch to the API in M6.6. To try the API, see `apps/api/README.md`.
 
 ## 5. Known gaps
 
-- No domain endpoints yet; identity and catalog are M6.2.
-- No authentication yet: the only routes are health probes. `AuthAdapter` arrives in M6.2, before any domain route.
-- The outbox has no publisher yet; SSE fed by the outbox is M6.5.
-- `pnpm test` now needs a PostgreSQL (`TEST_DATABASE_URL`) for `@bp/api`. Without one, those tests fail rather than skip.
+- The API has no cart, checkout or orders yet (M6.3).
+- No real sign-in provider: only development sign-in. Invitations and membership management wait for it.
+- Search filters in memory over active items; it moves to SQL when the catalog outgrows that.
+- The outbox has events but no publisher yet (M6.5).
 - Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.1).
-2. Next slices, in order: M6.2 identity and catalog (with the parity harness), then M5.5 (the four product rules in the prototype), then M6.3.
+1. Review and merge this PR (M6.2).
+2. Next: M5.5, the four product rules in the prototype (event cancellation, reschedules reaching bookings, portals for Event Company 1 and Coastal Sound DJ, service booking redesign). Then M6.3.
 3. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).

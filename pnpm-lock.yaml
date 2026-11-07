@@ -88,6 +88,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@bp/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@bp/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -112,7 +115,16 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
+      '@bp/simulator-api':
+        specifier: workspace:*
+        version: link:../simulator-api
+      '@bp/simulator-sdk':
+        specifier: workspace:*
+        version: link:../../packages/simulator-sdk
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -514,6 +526,9 @@ importers:
       '@bp/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@bp/i18n':
+        specifier: workspace:*
+        version: link:../i18n
     devDependencies:
       vitest:
         specifier: ^3.2.4

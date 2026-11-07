@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { Database } from "./db/database";
 import { migrate } from "./db/migrate";
+import { hasData, seedDemoWorld } from "./seed/demo-world";
 import { Logger } from "./platform/logger";
 
 const config = loadConfig();
@@ -12,7 +13,11 @@ const db = new Database(config.databaseUrl, (e) =>
 );
 const applied = await migrate(db);
 if (applied.length) logger.info("migrations applied", { applied });
-const app = await createApp(db, logger);
+if (config.seedDemo && !(await hasData(db))) {
+  await db.tx(seedDemoWorld);
+  logger.info("demo world seeded");
+}
+const app = await createApp(db, { logger, authProvider: config.authProvider });
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });
 

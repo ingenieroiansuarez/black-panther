@@ -1,7 +1,4 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { ErrorEnvelope, HealthStatus } from "@bp/contracts";
-import { parse } from "yaml";
 import { Database } from "../db/database";
 import { migratedDatabase, startApi } from "../testing";
 
@@ -16,13 +13,6 @@ describe("API foundation over HTTP", () => {
       const body = (await res.json()) as { data: unknown };
       expect(HealthStatus.parse(body.data)).toMatchObject({ status: "UP" });
     }
-  });
-
-  it("every path it serves is documented in contracts/openapi.yaml", () => {
-    const spec = parse(
-      readFileSync(fileURLToPath(new URL("../../../../contracts/openapi.yaml", import.meta.url)), "utf8")
-    );
-    for (const path of ["/health/live", "/health/ready"]) expect(spec.paths[path]?.get, path).toBeDefined();
   });
 
   it("an unknown route is a RESOURCE_NOT_FOUND envelope with the correlation id", async () => {

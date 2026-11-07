@@ -278,6 +278,45 @@ export const Actor = z.object({
 });
 export type Actor = z.infer<typeof Actor>;
 
+/* ---------- M6.2 identity (docs/06 Identity) ---------- */
+
+/** A role a user holds, scoped to an organization or (null) to the platform. */
+export const Membership = z.object({
+  id: Uuid,
+  role: Role,
+  organizationId: Uuid.nullable(),
+  organizationName: z.string().nullable(),
+});
+export type Membership = z.infer<typeof Membership>;
+
+/** The signed-in user and the membership they are acting in. `actor` is what authorization uses. */
+export const Me = z.object({
+  user: z.object({ id: Uuid, name: z.string() }),
+  membership: Membership,
+  actor: Actor,
+});
+export type Me = z.infer<typeof Me>;
+
+/** Development sign-in names a seeded user; a real provider adds its own credentials (ADR-026 §6). */
+export const CreateSession = z
+  .object({ provider: z.literal("dev"), userId: Uuid, membershipId: Uuid.optional() })
+  .strict();
+export type CreateSession = z.infer<typeof CreateSession>;
+
+/** The bearer token is returned once and stored only as a hash. */
+export const SessionGrant = z.object({ token: z.string().min(32), expiresAt: z.string().datetime(), me: Me });
+export type SessionGrant = z.infer<typeof SessionGrant>;
+
+export const SwitchContext = z.object({ membershipId: Uuid }).strict();
+
+/** Units on hand now; null when capacity is checked per time slot. A hidden listing counts as 0. */
+export const ItemAvailability = z.object({ itemId: Uuid, available: z.number().int().min(0).nullable() });
+export type ItemAvailability = z.infer<typeof ItemAvailability>;
+
+export const UpdateListing = z
+  .object({ priceMinor: z.number().int().optional(), active: z.boolean().optional() })
+  .strict();
+
 export const DeliveryState = z.enum([
   "CREATED",
   "UNASSIGNED",

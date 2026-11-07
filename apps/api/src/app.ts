@@ -3,20 +3,26 @@ import { Module, type DynamicModule, type INestApplication } from "@nestjs/commo
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Database } from "./db/database";
+import { CatalogController } from "./catalog/catalog.controller";
 import { HealthController } from "./health/health.controller";
+import { DevAuthAdapter, NoAuthAdapter, type AuthAdapter } from "./identity/auth-adapter";
+import { AuthGuard } from "./identity/auth.guard";
+import { AUTH_ADAPTER, IdentityController } from "./identity/identity.controller";
 import { ErrorEnvelopeFilter } from "./http/error-filter";
 import { requestContext } from "./http/request-context";
 import { Logger } from "./platform/logger";
 
 @Module({})
 class AppModule {
-  static register(db: Database, logger: Logger): DynamicModule {
+  static register(db: Database, logger: Logger, auth: AuthAdapter): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController],
+      controllers: [HealthController, IdentityController, CatalogController],
       providers: [
         { provide: Database, useValue: db },
         { provide: Logger, useValue: logger },
+        { provide: AUTH_ADAPTER, useValue: auth },
+        { provide: AuthGuard, useFactory: () => new AuthGuard(db) },
       ],
     };
   }
@@ -26,8 +32,13 @@ class AppModule {
  * Builds the API around an existing database handle. Every route lives under /v1 (contracts/openapi.yaml),
  * every response carries x-correlation-id, and every error is a docs/06 envelope.
  */
-export async function createApp(db: Database, logger = new Logger()): Promise<INestApplication> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger), {
+export async function createApp(
+  db: Database,
+  opts: { logger?: Logger; authProvider?: "dev" | "none" } = {}
+): Promise<INestApplication> {
+  const logger = opts.logger ?? new Logger();
+  const auth = opts.authProvider === "dev" ? new DevAuthAdapter(db) : new NoAuthAdapter();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger, auth), {
     logger: false,
     bodyParser: false,
   });

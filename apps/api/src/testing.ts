@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- HTTP response bodies are inspected loosely in tests. */
 /** Test helpers: each test file gets its own fresh PostgreSQL database, migrated, and dropped afterwards. */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -8,6 +9,7 @@ import { createApp } from "./app";
 import { Database } from "./db/database";
 import { migrate } from "./db/migrate";
 import { Logger } from "./platform/logger";
+import { seedDemoWorld } from "./seed/demo-world";
 
 /**
  * A PostgreSQL server the tests may create databases on. CI runs a PostgreSQL service; locally, run one
@@ -40,13 +42,55 @@ export async function migratedDatabase(): Promise<Database> {
   return db;
 }
 
-/** The API on a random port over the given database; log lines are collected instead of printed. */
+/** A migrated database holding the fictional demo world (the simulator's providers, actors and catalog). */
+export async function demoDatabase(): Promise<Database> {
+  const db = await migratedDatabase();
+  await db.tx(seedDemoWorld);
+  return db;
+}
+
+/** The API on a random port over the given database, with development sign-in; log lines are collected. */
 export async function startApi(db: Database) {
   const lines: Record<string, unknown>[] = [];
-  const app = await createApp(db, new Logger((l) => lines.push(JSON.parse(l))));
+  const app = await createApp(db, {
+    logger: new Logger((l) => lines.push(JSON.parse(l))),
+    authProvider: "dev",
+  });
   await app.listen(0, "127.0.0.1");
   const server = app.getHttpServer() as Server;
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   afterAll(() => app.close());
   return { app, base, lines };
+}
+
+/** A tiny HTTP client for tests: JSON in and out, optional bearer token. */
+export function client(base: string) {
+  const call = async (
+    method: string,
+    path: string,
+    opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}
+  ) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
+        ...opts.headers,
+      },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    const text = await res.text();
+    const json = (text ? JSON.parse(text) : undefined) as {
+      data?: any;
+      error?: { code: string; details?: any };
+    };
+    return { status: res.status, body: json, headers: res.headers };
+  };
+  const signIn = async (userId: string, membershipId?: string) => {
+    const r = await call("POST", "/auth/session", { body: { provider: "dev", userId, membershipId } });
+    if (r.status !== 201)
+      throw new Error(`sign-in failed for ${userId}: ${r.status} ${JSON.stringify(r.body)}`);
+    return r.body.data.token as string;
+  };
+  return { call, signIn };
 }
