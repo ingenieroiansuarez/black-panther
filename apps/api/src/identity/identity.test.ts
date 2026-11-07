@@ -80,7 +80,8 @@ describe("identity: sign-in, sessions and context", () => {
 
     const switched = await api.call("POST", "/session/switch-context", {
       token,
-      body: { membershipId: "f0000000-0000-4000-8000-0000000000a2" },
+      // Uppercase hex is the same uuid.
+      body: { membershipId: "F0000000-0000-4000-8000-0000000000A2" },
     });
     expect(Me.parse(switched.body.data).actor).toMatchObject({ role: "DISPATCHER", organizationId: null });
     // The next request acts in the new context: a dispatcher has no catalog rights.

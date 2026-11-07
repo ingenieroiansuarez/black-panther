@@ -29,6 +29,8 @@ const Ids = z
       .flat()
       .flatMap((s) => s.split(","))
       .filter(Boolean)
+      // PostgreSQL returns uuids in lowercase; compare in that form.
+      .map((s) => s.toLowerCase())
   )
   .pipe(z.array(Uuid).min(1).max(100));
 

@@ -48,6 +48,10 @@ describe("catalog: public browsing", () => {
       { itemId: ITEM.bartender, available: null },
     ]);
     expect((await api.call("GET", "/availability")).body.error?.code).toBe("VALIDATION_FAILED");
+    // Uppercase hex is the same uuid, answered in canonical form.
+    expect((await api.call("GET", `/availability?itemId=${ITEM.bartender.toUpperCase()}`)).body.data).toEqual(
+      [{ itemId: ITEM.bartender, available: null }]
+    );
     expect((await api.call("GET", "/availability?itemId=c0000000-0000-4000-8000-000000000999")).status).toBe(
       404
     );

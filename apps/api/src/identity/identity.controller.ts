@@ -61,7 +61,8 @@ export class IdentityController {
   @UseGuards(AuthGuard)
   @HttpCode(200)
   async switch(@CurrentPrincipal() p: Principal, @Body() body: unknown) {
-    const { membershipId } = parseInput(SwitchContext, body);
+    // PostgreSQL returns uuids in lowercase; compare in that form.
+    const membershipId = parseInput(SwitchContext, body).membershipId.toLowerCase();
     await switchContext(this.db, p, membershipId);
     const memberships = await membershipsOf(this.db, p.userId);
     const membership = memberships.find((m) => m.id === membershipId)!;
