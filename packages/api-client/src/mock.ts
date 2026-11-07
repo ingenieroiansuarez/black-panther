@@ -471,6 +471,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       return;
     }
     if (all("DECLINED", "EXPIRED") && o.state === "CREATED") moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
+    // A booking sent back for confirmation after a change (ADR-027) can be declined or expire once the
+    // order was accepted: no service is left, so the order ends and the customer is refunded.
+    else if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED") && o.state === "ACCEPTED") {
+      releaseOrderStock(o);
+      moveOrder(orderId, ["CANCEL_REQUESTED", "CANCELLED"], "PROVIDER", a);
+    }
     else if (all("COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
     else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
@@ -532,6 +538,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       hours: next.hours,
       reconfirm: next.state === "PENDING_ACCEPTANCE" && b.state === "CONFIRMED",
     });
+    syncOrderWithBookings(a, b.orderId);
   }
 
   /* ---------- M5 helpers: substitutions, events, tickets ---------- */

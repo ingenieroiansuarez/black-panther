@@ -161,6 +161,54 @@ describe("rule 2: reschedules and added hours reach existing bookings", () => {
     });
   });
 
+  it("a declined reconfirmation ends the accepted order with a refund", async () => {
+    const w = await eventWorld();
+    await w.bartender.acceptBooking(w.bartenderBooking.id);
+    expect((await w.api.getOrder(w.bartenderBooking.orderId)).state).toBe("ACCEPTED");
+    await revise(w, { ...w.event.details, dateTime: dayLater(w.event.details.dateTime) });
+    await w.bartender.declineBooking(w.bartenderBooking.id, "Not free that day");
+    expect((await w.api.getOrder(w.bartenderBooking.orderId)).state).toBe("CANCELLED");
+    const refunds = (await w.api.getWallet()).entries.filter((e) => e.kind === "REFUND");
+    expect(refunds.map((e) => e.source.id)).toEqual([w.bartenderBooking.orderId]);
+  });
+
+  it("an automatic booking that waited on a clash is confirmed, with its order, once moved to a free slot", async () => {
+    clock = new Date("2026-11-05T20:00:00Z");
+    const api = createMockApi({ now: () => clock });
+    const admin = api.ops(ACTOR.orgAdmin);
+    const d = await api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    const at = (await api.getEventDraft(d.id)).dateTime!;
+    // Someone else books the DJ for the same evening first.
+    await api.addToCart(ITEM.dj, 4);
+    const cart = await api.getCart();
+    const cs = await api.createCheckout(
+      { cartId: cart.id, selectedLineIds: cart.lines.map((l) => l.id), mode: "COMBINED" },
+      "m55-dj-create"
+    );
+    await api.confirmCheckout(
+      cs.id,
+      { ...confirm, window: { kind: "SCHEDULED", start: at, timeZone: "America/Los_Angeles" } },
+      "m55-dj-confirm"
+    );
+    await api.addEventDraftToCart(d.id);
+    await checkoutAll(api, "m55-clash");
+    const [event] = await api.listEvents();
+    const djOrder = (await Promise.all(event!.orderIds.map((id) => api.listOrderBookings(id))))
+      .flat()
+      .find((b) => b.itemId === ITEM.dj)!.orderId;
+    expect((await api.listOrderBookings(djOrder))[0]!.state).toBe("PENDING_ACCEPTANCE");
+    expect((await api.getOrder(djOrder)).state).toBe("CREATED");
+
+    const r = await api.proposeEventRevision(event!.id, {
+      baseVersion: 1,
+      details: { ...event!.details, dateTime: dayLater(at) },
+      note: "",
+    });
+    await admin.decideEventRevision(r.id, true, "OK");
+    expect((await api.listOrderBookings(djOrder))[0]!.state).toBe("CONFIRMED");
+    expect((await api.getOrder(djOrder)).state).toBe("ACCEPTED");
+  });
+
   it("a booking already under way can't be moved: the approval is refused as a whole", async () => {
     const w = await eventWorld();
     await w.dj.checkInBooking(w.djBooking.id);
