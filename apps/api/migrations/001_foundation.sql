@@ -13,7 +13,11 @@ CREATE TABLE idempotency_keys (
 );
 
 -- Transactional outbox: domain events are written in the same transaction as the change they
--- describe, and published later. sequence gives consumers a resume cursor.
+-- describe, and published later. `sequence` is insertion order and is NOT safe as a reader cursor:
+-- a transaction holding a lower sequence can commit after one holding a higher one. `position` is
+-- assigned when an event is published, by one publisher at a time, so it grows in commit order and
+-- is the cursor clients resume from (docs/06 "Events and subscriptions").
+CREATE SEQUENCE outbox_position;
 CREATE TABLE outbox (
   sequence        bigserial   PRIMARY KEY,
   id              uuid        NOT NULL UNIQUE,
@@ -23,7 +27,9 @@ CREATE TABLE outbox (
   payload         jsonb       NOT NULL,
   correlation_id  text        NOT NULL,
   occurred_at     timestamptz NOT NULL DEFAULT now(),
-  published_at    timestamptz
+  position        bigint      UNIQUE,
+  published_at    timestamptz,
+  CHECK ((position IS NULL) = (published_at IS NULL))
 );
 CREATE INDEX outbox_unpublished ON outbox (sequence) WHERE published_at IS NULL;
 

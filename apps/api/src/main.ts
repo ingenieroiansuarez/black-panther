@@ -6,7 +6,10 @@ import { Logger } from "./platform/logger";
 
 const config = loadConfig();
 const logger = new Logger();
-const db = new Database(config.databaseUrl);
+// The error's name only: a driver message can carry connection details.
+const db = new Database(config.databaseUrl, (e) =>
+  logger.error("database connection lost", { error: e.name })
+);
 const applied = await migrate(db);
 if (applied.length) logger.info("migrations applied", { applied });
 const app = await createApp(db, logger);

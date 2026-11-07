@@ -6,8 +6,14 @@ export type Queryable = Pick<pg.PoolClient, "query">;
 export class Database {
   readonly pool: pg.Pool;
 
-  constructor(connectionString: string) {
+  /**
+   * `onIdleError` receives errors from idle pooled connections (a database restart, a dropped socket).
+   * Without a listener, Node would treat them as uncaught and stop the process; with one, the broken
+   * client is discarded, readiness reports 503, and the pool reconnects when the database is back.
+   */
+  constructor(connectionString: string, onIdleError: (e: Error) => void = () => undefined) {
     this.pool = new pg.Pool({ connectionString, max: 10, idleTimeoutMillis: 30_000 });
+    this.pool.on("error", onIdleError);
   }
 
   query<R extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, params: unknown[] = []) {

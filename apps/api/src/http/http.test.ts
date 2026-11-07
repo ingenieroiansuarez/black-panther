@@ -41,8 +41,14 @@ describe("API foundation over HTTP", () => {
     });
     expect(res.status).toBe(422);
     const text = await res.text();
-    expect(ErrorEnvelope.parse(JSON.parse(text)).error.code).toBe("VALIDATION_FAILED");
+    const body = ErrorEnvelope.parse(JSON.parse(text));
+    expect(body.error.code).toBe("VALIDATION_FAILED");
     expect(text).not.toMatch(/at .*\.(ts|js):\d+/);
+    // The parser rejects the body before any route runs; the request still gets a correlation id and a log line.
+    const id = res.headers.get("x-correlation-id");
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.error.correlationId).toBe(id);
+    expect(api.lines.find((l) => l.correlationId === id)).toMatchObject({ status: 422 });
   });
 
   it("keeps a safe caller correlation id and replaces an unsafe one", async () => {
@@ -77,6 +83,25 @@ describe("API foundation over HTTP", () => {
   it("does not advertise the framework", async () => {
     const res = await fetch(`${api.base}/health/live`);
     expect(res.headers.get("x-powered-by")).toBeNull();
+  });
+});
+
+describe("database connection errors", () => {
+  it("an error from an idle pooled connection is reported, not thrown", () => {
+    const seen: string[] = [];
+    const flaky = new Database("postgres://postgres@127.0.0.1:1/none", (e) => seen.push(e.message));
+    // What pg.Pool emits when PostgreSQL restarts under an idle client. Unhandled, this would end the process.
+    expect(() =>
+      flaky.pool.emit("error", new Error("terminating connection due to administrator command"))
+    ).not.toThrow();
+    expect(seen).toEqual(["terminating connection due to administrator command"]);
+    return flaky.close();
+  });
+
+  it("a Database without a callback still survives the event", () => {
+    const quiet = new Database("postgres://postgres@127.0.0.1:1/none");
+    expect(() => quiet.pool.emit("error", new Error("connection reset"))).not.toThrow();
+    return quiet.close();
   });
 });
 

@@ -29,10 +29,12 @@ class AppModule {
 export async function createApp(db: Database, logger = new Logger()): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger), {
     logger: false,
+    bodyParser: false,
   });
   app.disable("x-powered-by");
-  app.useBodyParser("json", { limit: "1mb" });
+  // Request context first, so a body the parser rejects (malformed, too large) still gets a correlation id and a log line.
   app.use(requestContext(logger));
+  app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");
   app.useGlobalFilters(new ErrorEnvelopeFilter(logger));
   app.enableShutdownHooks();

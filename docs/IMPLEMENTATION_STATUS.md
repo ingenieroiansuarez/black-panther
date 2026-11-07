@@ -13,9 +13,9 @@
 | Error envelope and codes | Every error is the docs/06 envelope with the correlation id. Unexpected errors are `INTERNAL_ERROR` (new code, EN and ES copy) and never carry internals | `http.test.ts` "malformed JSON…", "unknown route…" |
 | Idempotency keys | Per (actor, key), in the command's transaction; domain refusals remembered after rolling back to a savepoint; transient failures not remembered; concurrent duplicates serialized | `platform/idempotency.test.ts` (8 tests) |
 | Optimistic `version` | `assertVersionMatched` → `VERSION_CONFLICT` | `platform/concurrency.test.ts`, including two racing updates |
-| Transactional outbox | Events in the change's transaction; drain oldest first with `SKIP LOCKED`; at-least-once; resume by sequence | `platform/outbox.test.ts` (5 tests, including three concurrent drainers) |
+| Transactional outbox | Events in the change's transaction; a single publisher (advisory lock) assigns each a `position` in commit order, the cursor readers resume from; at-least-once | `platform/outbox.test.ts` (6 tests, including concurrent publishers and a transaction that commits late) |
 | Audit log | Who, command, outcome, correlation id; no arguments | `platform/audit.test.ts` |
-| Logs and correlation ids | One JSON line per request: method, path, status, duration; caller ids kept only if safe | `http.test.ts` "logs one JSON line…" checks no query, header or token reaches the log |
+| Logs and correlation ids | One JSON line per request: method, path, status, duration; caller ids kept only if safe; set before the body parser, so rejected bodies are logged too. Errors from idle database connections are logged, not fatal | `http.test.ts` "logs one JSON line…" checks no query, header or token reaches the log |
 | Health checks | `/v1/health/live`, `/v1/health/ready` (503 envelope when the database is down) | `http.test.ts`; added to `contracts/openapi.yaml` with a `HealthStatus` schema and parity test |
 | PostgreSQL locally and in CI | `infra/docker-compose.yml`; a `postgres:16` service in the CI checks job | `.github/workflows/ci.yml` |
 
@@ -36,7 +36,7 @@ Moved in the plan: the parity harness starts in M6.2, with the first domain the 
 | `pnpm format:check` | Pass |
 | `pnpm lint` | Pass, 18 tasks |
 | `pnpm typecheck` | Pass, 18 tasks |
-| `pnpm test` | Pass. `@bp/api` 29 tests in 6 files against a real PostgreSQL; every other package unchanged and passing |
+| `pnpm test` | Pass. `@bp/api` 32 tests in 6 files against a real PostgreSQL; every other package unchanged and passing |
 | `pnpm test:contract` | Pass (contracts 8, simulator contract 2) |
 | `pnpm test:security` | Pass, 16 |
 | `pnpm audit:deps` | Pass after the `multer` override |
