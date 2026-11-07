@@ -476,8 +476,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     else if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED") && o.state === "ACCEPTED") {
       releaseOrderStock(o);
       moveOrder(orderId, ["CANCEL_REQUESTED", "CANCELLED"], "PROVIDER", a);
-    }
-    else if (all("COMPLETED"))
+    } else if (all("COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
     else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
       moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
