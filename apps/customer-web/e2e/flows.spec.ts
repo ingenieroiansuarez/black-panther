@@ -84,6 +84,32 @@ test.describe("M2 customer flows", () => {
     await shot(page, "order-tracking");
   });
 
+  test("ADR-027 rule 4: a service order reads as a booking, not a delivery", async ({ page }) => {
+    await page.goto("/");
+    await add(page, MIXOLOGIST, 1);
+    await page.getByTestId("cart-link").click();
+    await expect(page.getByText("Hours", { exact: true })).toBeVisible();
+    await page.getByTestId("checkout").click();
+    await expect(page.getByRole("heading", { name: "Service address" })).toBeVisible();
+    await page.getByTestId("place-order").click();
+    await expect(page.getByTestId("checkout-success")).toBeVisible();
+
+    await page.getByTestId("view-orders").click();
+    const card = page.getByTestId("order-card");
+    await expect(card).toContainText("Requested");
+    await expect(card).toContainText("1 hour(s)");
+    await card.click();
+    const bookings = page.getByTestId("order-bookings");
+    await expect(bookings).toContainText("Your booking");
+    await expect(bookings).toContainText("Awaiting answer");
+    await expect(page.getByText(/^Service at:/)).toBeVisible();
+    await expect(page.getByTestId("tracking")).toHaveCount(0);
+    await expect(page.getByTestId("order-timeline")).not.toContainText("On the way");
+    await page.getByTestId("order-advance").click();
+    await expect(bookings).toContainText("Confirmed");
+    await shot(page, "service-booking");
+  });
+
   test("E2E-010: declined payment changes nothing; retry with another method succeeds", async ({ page }) => {
     await fillCart(page);
     await page.getByTestId("cart-link").click();

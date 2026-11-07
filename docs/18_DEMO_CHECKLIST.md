@@ -42,6 +42,18 @@ Open the customer app at phone width (390 px), and the portals at desktop width.
 | 19 | Any app: switch the language to Spanish | Copy changes; nothing stays in English | `customer-web/e2e/smoke`, `i18n.test` | ✅ walkthrough |
 | 20 | Any web app: press Tab once on load, then Enter | "Skip to main content" appears first and moves focus to the page | `x:a11y` keyboard | ✅ walkthrough |
 
+### Product rules (M5.5, ADR-027)
+
+Run these after step 13, on the event booked in step 11. They are not part of the M5 sign-off above.
+
+| # | Do this | You should see | Automated | Signed off |
+|---|---|---|---|---|
+| 21 | Customer: open the event's mixologist and DJ orders | "Your booking" with the event's date and hours, states in booking words (Requested, Confirmed), "Service at" instead of "Deliver to", and no delivery steps | `api-client/m55.test` | |
+| 22 | Customer: propose the event a day later; Admin, as Org Admin: approve it | Both bookings move to the new date; a mixologist booking already confirmed goes back to "Awaiting answer" in the professional portal | `api-client/m55.test` rule 2 | |
+| 23 | Customer: propose 2 more mixologist hours; approve it | The same booking now lasts 6 hours and its order total grows; no second booking appears | `api-client/m55.test` rule 2 | |
+| 24 | Partners portal, as Partner Store 3 · Event Company 1; Professionals portal, as Coastal Sound DJ | Each sees only its own orders or bookings and can work them | `api-client/m55.test` rule 3, `api/security.test` | |
+| 25 | Admin, as Org Admin: Events, "Cancel event", give a reason and confirm | The event is Cancelled; every order of it is Cancelled and refunded in the wallet; the bookings are Cancelled. If an order is already on its way, the cancellation is refused and nothing changes | `ops-web.test`, `api-client/m55.test` rule 1 | |
+
 Step 9 leaves Sparkling Rosé at zero, so the event drafted in step 11 proposes a similar drink in stock and says so in its assumptions. If no similar drink has enough stock, or you raise a quantity past it, the planner marks the item "Only N available" and blocks Next until you lower it.
 
 ## Accessibility pass (manual)

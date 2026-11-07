@@ -1,5 +1,13 @@
 import type { Cart, CheckoutSession, PaymentMethod, TimeWindow } from "@bp/contracts";
-import { LA, cartTotal, groupByProvider, lineTotal, localInputToIso, updateLine } from "@bp/domain";
+import {
+  LA,
+  addressPurpose,
+  cartTotal,
+  groupByProvider,
+  lineTotal,
+  localInputToIso,
+  updateLine,
+} from "@bp/domain";
 import { Button, CartLine, EmptyState, LoadingSkeleton, TextField } from "@bp/ui-mobile";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -124,7 +132,7 @@ export function CartScreen() {
                     quantity={line.quantity}
                     totalLabel={money(lineTotal(line).minorUnits)}
                     labels={{
-                      quantity: t("cart.quantity"),
+                      quantity: t(line.kind === "SERVICE" ? "cart.hours" : "cart.quantity"),
                       increase: t("cart.increase", { title: name }),
                       decrease: t("cart.decrease", { title: name }),
                       remove: t("cart.remove", { title: name }),
@@ -187,6 +195,8 @@ export function CheckoutScreen({ id }: { id: string }) {
   const lineOf = (lineId: string) => cart?.lines.find((l) => l.id === lineId);
   const title = (lineId: string) => catalog.data?.find((c) => c.id === lineOf(lineId)?.itemId)?.title ?? "…";
   const chosenAddress = addressId || addresses.data?.[0]?.id || "";
+  // A bartender comes to an address; nothing is delivered to it (ADR-027 rule 4).
+  const purpose = addressPurpose((cs?.selectedLineIds ?? []).map((l) => lineOf(l)?.kind ?? "PRODUCT"));
 
   const update = async (next: CheckoutSession) => {
     session.setData(next);
@@ -336,7 +346,15 @@ export function CheckoutScreen({ id }: { id: string }) {
         </Panel>
       ) : null}
 
-      <H2>{t("checkout.address.title")}</H2>
+      <H2>
+        {t(
+          purpose === "SERVICE"
+            ? "checkout.address.titleService"
+            : purpose === "BOTH"
+              ? "checkout.address.titleBoth"
+              : "checkout.address.title"
+        )}
+      </H2>
       <Notice>{t("checkout.address.testOnly")}</Notice>
       {addresses.error ? (
         <ErrorState message={errorText(addresses.error)} onRetry={addresses.reload} />

@@ -1,11 +1,32 @@
-import type { Order, Substitution } from "@bp/contracts";
-import { canRequestCancel, isTerminal, ORDER_PROGRESS } from "@bp/domain";
+import type { BookingState, Order, Substitution } from "@bp/contracts";
+import {
+  BOOKING_PROGRESS,
+  canRequestCancel,
+  isServiceOnly,
+  isTerminal,
+  ORDER_PROGRESS,
+  orderStatusKey,
+  serviceStage,
+} from "@bp/domain";
 import type { MessageKey } from "@bp/i18n";
 import { Button, EmptyState, LoadingSkeleton, StatusBadge, theme } from "@bp/ui-mobile";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useApp, useAsync } from "../state";
-import { ErrorState, H1, H2, Notice, P, Panel, Row, Screen, orderTone, s, useProviders } from "../ui";
+import {
+  ErrorState,
+  H1,
+  H2,
+  Notice,
+  P,
+  Panel,
+  Row,
+  Screen,
+  bookingTone,
+  orderTone,
+  s,
+  useProviders,
+} from "../ui";
 
 export function OrdersScreen() {
   const { api, t, money, dateTime, errorText, navigate, reset, live } = useApp();
@@ -41,10 +62,12 @@ export function OrdersScreen() {
           testID="order-card"
         >
           <Text style={s.cardTitle}>{providerName(o.providerId)}</Text>
-          <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
+          <StatusBadge tone={orderTone(o.state)} label={t(orderStatusKey(o))} />
           <Notice>
             {t("orders.placedAt", { date: dateTime(o.createdAt) })} ·{" "}
-            {t("orders.items", { count: o.lines.reduce((n, l) => n + l.quantity, 0) })}
+            {t(isServiceOnly(o.lines) ? "orders.hours" : "orders.items", {
+              count: o.lines.reduce((n, l) => n + l.quantity, 0),
+            })}
           </Notice>
           <Text style={s.p}>{money(o.total.minorUnits)}</Text>
         </Pressable>
@@ -53,12 +76,17 @@ export function OrdersScreen() {
   );
 }
 
+/** Booking steps for the timeline; a booking that ended early shows where it stopped. */
+const serviceSteps = (stage: BookingState): BookingState[] =>
+  BOOKING_PROGRESS.includes(stage) ? [...BOOKING_PROGRESS] : [BOOKING_PROGRESS[0]!, stage];
+
 export function OrderScreen({ id }: { id: string }) {
   const { api, t, money, dateTime, errorText, showToast, live, navigate, sharedUrl } = useApp();
   const providerName = useProviders();
   const order = useAsync(() => api.getOrder(id), [api, id, live]);
   const subs = useAsync(() => api.listSubstitutions(), [api, live]);
   const tracking = useAsync(() => api.getOrderTracking(id), [api, id, live]);
+  const bookings = useAsync(() => api.listOrderBookings(id), [api, id, live]);
   const addresses = useAsync(() => api.listAddresses(), [api]);
   const [busy, setBusy] = useState(false);
   const o = order.data;
@@ -66,15 +94,37 @@ export function OrderScreen({ id }: { id: string }) {
   if (order.error || !o) return <ErrorState message={errorText(order.error)} onRetry={order.reload} />;
 
   const reached = new Map(o.history.map((h) => [h.state, h.at]));
-  const steps = ORDER_PROGRESS.includes(o.state)
-    ? ORDER_PROGRESS
-    : [...ORDER_PROGRESS.filter((st) => reached.has(st)), o.state];
+  // An order of services only is followed as a booking, not a delivery (ADR-027 rule 4).
+  const service = isServiceOnly(o.lines);
+  const booked = bookings.data ?? [];
+  const stage = serviceStage(booked);
+  const firstStart = booked.map((b) => b.start).sort()[0];
+  type Step = { key: string; label: MessageKey; done: boolean; current: boolean; at?: string };
+  const steps: Step[] =
+    service && stage
+      ? serviceSteps(stage).map((st, i, all) => ({
+          key: st,
+          label: `booking.${st}`,
+          done: i <= all.indexOf(stage),
+          current: st === stage,
+        }))
+      : (ORDER_PROGRESS.includes(o.state)
+          ? ORDER_PROGRESS
+          : [...ORDER_PROGRESS.filter((st) => reached.has(st)), o.state]
+        ).map((st) => ({
+          key: st,
+          label: `status.${st}`,
+          done: reached.has(st),
+          current: st === o.state,
+          at: reached.get(st),
+        }));
   const address = addresses.data?.find((a) => a.id === o.addressId);
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await fn();
       order.setData(await api.getOrder(id));
+      bookings.reload();
     } catch (e) {
       showToast(errorText(e));
     } finally {
@@ -86,7 +136,7 @@ export function OrderScreen({ id }: { id: string }) {
     <Screen testID="order-detail">
       <H1>{providerName(o.providerId)}</H1>
       <View testID="order-state">
-        <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
+        <StatusBadge tone={orderTone(o.state)} label={t(orderStatusKey(o))} />
       </View>
       <Substitutions
         order={o}
@@ -96,7 +146,23 @@ export function OrderScreen({ id }: { id: string }) {
           order.reload();
         }}
       />
-      {tracking.data?.deliveryState ? (
+      {booked.length ? (
+        <Panel testID="order-bookings">
+          <H2>{t("orders.bookings")}</H2>
+          {booked.map((b) => (
+            <View key={b.id} testID={`order-booking-${b.itemId}`}>
+              <Text style={s.cardTitle}>{b.title}</Text>
+              <StatusBadge tone={bookingTone(b.state)} label={t(`booking.${b.state}`)} />
+              <P>
+                {t("orders.bookingSlot", { start: dateTime(b.start), end: dateTime(b.end), hours: b.hours })}
+              </P>
+              {b.state === "PENDING_ACCEPTANCE" ? <Notice>{t("orders.bookingWaiting")}</Notice> : null}
+              {b.declineReason ? <Notice>{b.declineReason}</Notice> : null}
+            </View>
+          ))}
+        </Panel>
+      ) : null}
+      {!service && tracking.data?.deliveryState ? (
         <Panel testID="tracking">
           <H2>{t("tracking.title")}</H2>
           <P testID="tracking-state">{t(`delivery.${tracking.data.deliveryState}`)}</P>
@@ -127,28 +193,26 @@ export function OrderScreen({ id }: { id: string }) {
       ) : null}
       <Panel>
         <H2>{t("orders.timeline")}</H2>
-        {steps.map((st) => {
-          const at = reached.get(st);
-          const current = st === o.state;
+        {steps.map(({ key, label, done, current, at }) => {
           return (
             <View
-              key={st}
+              key={key}
               style={{ flexDirection: "row", gap: 12, alignItems: "center" }}
               accessibilityState={{ selected: current }}
-              testID={at ? "timeline-done" : "timeline-pending"}
+              testID={done ? "timeline-done" : "timeline-pending"}
             >
               <View
                 style={{
                   width: 12,
                   height: 12,
                   borderRadius: 6,
-                  backgroundColor: at ? theme.color.brand.pink : "transparent",
+                  backgroundColor: done ? theme.color.brand.pink : "transparent",
                   borderWidth: 2,
-                  borderColor: at ? theme.color.brand.pink : theme.color.text.secondary,
+                  borderColor: done ? theme.color.brand.pink : theme.color.text.secondary,
                 }}
               />
               <View style={{ flex: 1 }}>
-                <Text style={[s.p, current && { fontWeight: "700" }]}>{t(`status.${st}`)}</Text>
+                <Text style={[s.p, current && { fontWeight: "700" }]}>{t(label)}</Text>
                 {at ? <Notice>{dateTime(at)}</Notice> : null}
               </View>
             </View>
@@ -159,18 +223,24 @@ export function OrderScreen({ id }: { id: string }) {
         <H2>{t("orders.detail")}</H2>
         {o.lines.map((l) => (
           <P key={l.itemId}>
-            {l.quantity} × {l.title} · {money(l.unitPrice.minorUnits * l.quantity)}
+            {l.kind === "SERVICE" ? t("orders.lineHours", { hours: l.quantity }) : `${l.quantity} ×`}{" "}
+            {l.title} · {money(l.unitPrice.minorUnits * l.quantity)}
           </P>
         ))}
         <P>
           {t("checkout.summary.total")}: {money(o.total.minorUnits)}
         </P>
         <P>
-          {t("orders.deliverTo")}: {address ? `${address.label} · ${address.line1}` : "…"}
+          {t(service ? "orders.serviceAt" : "orders.deliverTo")}:{" "}
+          {address ? `${address.label} · ${address.line1}` : "…"}
         </P>
         <P>
           {t("orders.when")}:{" "}
-          {o.window.kind === "ASAP" ? t("checkout.schedule.asap") : dateTime(o.window.start ?? o.createdAt)}
+          {service && firstStart
+            ? dateTime(firstStart)
+            : o.window.kind === "ASAP"
+              ? t("checkout.schedule.asap")
+              : dateTime(o.window.start ?? o.createdAt)}
         </P>
       </Panel>
       {canRequestCancel(o.state) ? (

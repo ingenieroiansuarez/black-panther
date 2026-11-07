@@ -16,6 +16,8 @@ const MATRIX: Record<string, [boolean, boolean, boolean]> = {
   [ACTOR.dispatcher]: [false, false, false],
   [ACTOR.support]: [false, true, false],
   [ACTOR.orgAdmin]: [true, true, true],
+  [ACTOR.partnerEventCo]: [true, false, false],
+  [ACTOR.djCoastal]: [true, false, false],
 };
 
 const version = async (id: string) =>

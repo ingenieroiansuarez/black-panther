@@ -51,7 +51,7 @@ export default function ItemPage() {
             <div
               className="qty"
               role="group"
-              aria-label={t("cart.quantity")}
+              aria-label={t(item.kind === "SERVICE" ? "cart.hours" : "cart.quantity")}
               hidden={item.kind === "PACKAGE"}
             >
               <Button

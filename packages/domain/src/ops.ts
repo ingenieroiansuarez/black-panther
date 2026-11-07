@@ -42,9 +42,11 @@ export function assertDeliveryTransition(from: DeliveryState, to: DeliveryState)
 /* ---------- Booking (docs/05 "Booking") ---------- */
 
 export const BOOKING_TRANSITIONS: Record<BookingState, readonly BookingState[]> = {
-  REQUESTED: ["CONFIRMED", "PENDING_ACCEPTANCE"],
-  PENDING_ACCEPTANCE: ["CONFIRMED", "DECLINED", "EXPIRED"],
-  CONFIRMED: ["CHECKED_IN", "CANCELLED"],
+  // CANCELLED from the open states and CONFIRMED -> PENDING_ACCEPTANCE come from ADR-027: an event
+  // cancellation cancels bookings still waiting, and a moved or longer booking is confirmed again.
+  REQUESTED: ["CONFIRMED", "PENDING_ACCEPTANCE", "CANCELLED"],
+  PENDING_ACCEPTANCE: ["CONFIRMED", "DECLINED", "EXPIRED", "CANCELLED"],
+  CONFIRMED: ["CHECKED_IN", "CANCELLED", "PENDING_ACCEPTANCE"],
   CHECKED_IN: ["IN_PROGRESS"],
   IN_PROGRESS: ["COMPLETED", "DISPUTED"],
   COMPLETED: [],

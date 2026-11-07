@@ -1,4 +1,4 @@
-import type { CatalogItem, OrderState } from "@bp/contracts";
+import type { BookingState, CatalogItem, OrderState } from "@bp/contracts";
 import { Button, EmptyState, theme, type StatusTone } from "@bp/ui-mobile";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -162,6 +162,15 @@ export function useProviders() {
   const { data } = useAsync(() => api.listProviders(), [api]);
   return (id: string) => data?.find((p) => p.id === id)?.name ?? "";
 }
+
+export const bookingTone = (st: BookingState): StatusTone =>
+  st === "COMPLETED" || st === "CONFIRMED"
+    ? "success"
+    : st === "DECLINED" || st === "CANCELLED" || st === "EXPIRED" || st === "DISPUTED"
+      ? "danger"
+      : st === "PENDING_ACCEPTANCE" || st === "REQUESTED"
+        ? "warning"
+        : "info";
 
 export const orderTone = (st: OrderState): StatusTone =>
   st === "FULFILLED"

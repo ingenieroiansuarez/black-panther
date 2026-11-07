@@ -132,6 +132,8 @@ export interface CustomerApi {
   postEventMessage(eventId: string, body: string): Promise<EventMessage>;
   /** Delivery progress without location history or driver contact details. */
   getOrderTracking(orderId: string): Promise<OrderTracking>;
+  /** The bookings behind a service order: what the customer follows instead of delivery steps. */
+  listOrderBookings(orderId: string): Promise<Booking[]>;
 
   listTickets(): Promise<SupportTicket[]>;
   getTicket(id: string): Promise<SupportTicket>;
@@ -226,7 +228,10 @@ export interface OpsApi {
   listEventRevisions(): Promise<EventRevision[]>;
   /** Approval applies atomically if the base version is still current; otherwise CONFLICT. */
   decideEventRevision(id: string, approve: boolean, note: string): Promise<EventRevision>;
+  /** Forward steps and hold; cancelling goes through cancelEvent. */
   advanceEvent(id: string, to: EventState): Promise<EventRecord>;
+  /** Cancels the event and every order of it still open, with refunds and bookings (ADR-027). */
+  cancelEvent(id: string, reason: string): Promise<EventRecord>;
   listEventMessages(eventId: string): Promise<EventMessage[]>;
   /** Events team replies in the event chat (event.operate). */
   postEventMessage(eventId: string, body: string): Promise<EventMessage>;

@@ -22,7 +22,7 @@ export function revisionTone(s: EventRevision["state"]): StatusTone {
   return "neutral";
 }
 
-/** Forward steps the events team drives from this view (cancel and hold stay with the org admin console). */
+/** Forward steps the events team drives from this view; cancelling has its own form below. */
 const ADVANCE: readonly ("PREPARING" | "LIVE" | "COMPLETED")[] = ["PREPARING", "LIVE", "COMPLETED"];
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
@@ -262,6 +262,9 @@ function EventCard({ event: e }: { event: EventRecord }) {
         {t("event.guests")}: {e.details.guestCount} · {t("event.quote")}: {money(e.quoteTotal.minorUnits)}
       </p>
       <EventMessages event={e} />
+      {can(actor, "event.operate") && EVENT_TRANSITIONS[e.state].includes("CANCELLED") ? (
+        <CancelEvent event={e} />
+      ) : null}
       {next.length ? (
         <div className="ops-actions">
           {next.map((to) => (
@@ -279,6 +282,69 @@ function EventCard({ event: e }: { event: EventRecord }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * Cancelling an event cancels every order of it still open, with refunds, and the bookings behind
+ * them (ADR-027 rule 1). It needs a reason and a second, explicit confirmation.
+ */
+function CancelEvent({ event: e }: { event: EventRecord }) {
+  const { t, ops, showToast, errorText, refresh } = useOps();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (!reason.trim()) return setError(t("ops.reason.required"));
+    if (!confirming) return setConfirming(true);
+    setBusy(true);
+    try {
+      await ops.cancelEvent(e.id, reason);
+      showToast(t("ops.events.cancelled"));
+      refresh();
+    } catch (err) {
+      setConfirming(false);
+      showToast(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="ops-details" data-testid="event-cancel">
+      <summary>{t("ops.events.cancel")}</summary>
+      <p className="ops-muted">{t("ops.events.cancelHelp")}</p>
+      <form
+        className="ops-inline-form"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          void submit();
+        }}
+      >
+        <TextField
+          label={t("ops.events.cancelReason")}
+          value={reason}
+          maxLength={280}
+          error={error}
+          onChange={(ev) => {
+            setReason(ev.target.value);
+            setError(undefined);
+            setConfirming(false);
+          }}
+          data-testid="event-cancel-reason"
+        />
+        {confirming ? (
+          <p className="ops-warning" role="alert" data-testid="event-cancel-warning">
+            {t("ops.events.cancelConfirm", { count: e.orderIds.length })}
+          </p>
+        ) : null}
+        <Button type="submit" variant="destructive" loading={busy} data-testid="event-cancel-submit">
+          {confirming ? t("ops.events.cancelYes") : t("ops.events.cancel")}
+        </Button>
+      </form>
+    </details>
   );
 }
 

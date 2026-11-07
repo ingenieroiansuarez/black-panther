@@ -1,7 +1,7 @@
 "use client";
 
 import type { CheckoutSession, PaymentMethod, TimeWindow } from "@bp/contracts";
-import { LA } from "@bp/domain";
+import { addressPurpose, LA } from "@bp/domain";
 import { Button, EmptyState, LoadingSkeleton, StatusBadge, TextField } from "@bp/ui-web";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -53,6 +53,17 @@ export default function CheckoutPage() {
   };
   const qty = (lineId: string) => cart?.lines.find((l) => l.id === lineId)?.quantity ?? 0;
   const chosenAddress = addressId || addresses.data?.[0]?.id || "";
+  // A bartender comes to an address; nothing is delivered to it (ADR-027 rule 4).
+  const purpose = addressPurpose(
+    cs.selectedLineIds.map((id) => cart?.lines.find((l) => l.id === id)?.kind ?? "PRODUCT")
+  );
+  const addressTitle = t(
+    purpose === "SERVICE"
+      ? "checkout.address.titleService"
+      : purpose === "BOTH"
+        ? "checkout.address.titleBoth"
+        : "checkout.address.title"
+  );
 
   const update = (next: CheckoutSession) => {
     session.setData(next);
@@ -222,13 +233,13 @@ export default function CheckoutPage() {
       ) : null}
 
       <section className="panel" aria-labelledby="addr-title">
-        <h2 id="addr-title">{t("checkout.address.title")}</h2>
+        <h2 id="addr-title">{addressTitle}</h2>
         <p className="notice">{t("checkout.address.testOnly")}</p>
         {addresses.loading && !addresses.data ? (
           <LoadingSkeleton label={t("common.loading")} lines={2} />
         ) : (
           <fieldset className="choice-list">
-            <legend className="bp-visually-hidden">{t("checkout.address.title")}</legend>
+            <legend className="bp-visually-hidden">{addressTitle}</legend>
             {(addresses.data ?? []).map((a) => (
               <label key={a.id} className="choice">
                 <input

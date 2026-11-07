@@ -263,6 +263,36 @@ describe("M5 ops views", () => {
     await waitFor(() => expect(screen.queryByTestId("event-reply")).toBeNull());
   });
 
+  it("the events team cancels an event with a reason and a second confirmation; its orders are refunded", async () => {
+    const api = world();
+    const d = await api.draftEventFromPrompt("Rooftop birthday for 30 guests on Saturday", "en");
+    await api.addEventDraftToCart(d.id);
+    await checkout(api, "cancel");
+    const [event] = await api.listEvents();
+
+    mount(api, [ACTOR.orgAdmin, ACTOR.support], <EventsView />);
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.orgAdmin);
+    const box = await screen.findByTestId("event-cancel");
+    await userEvent.click(within(box).getByText("Cancel event", { selector: "summary" }));
+    await userEvent.click(within(box).getByTestId("event-cancel-submit"));
+    expect(within(box).getByText("A reason is required")).toBeInTheDocument();
+    await userEvent.type(within(box).getByTestId("event-cancel-reason"), "Venue closed");
+    await userEvent.click(within(box).getByTestId("event-cancel-submit"));
+    expect(within(box).getByTestId("event-cancel-warning")).toHaveTextContent(
+      `This cancels and refunds up to ${event!.orderIds.length} order(s).`
+    );
+    expect((await api.getEvent(event!.id)).state).toBe("CONFIRMED");
+    await userEvent.click(within(box).getByText("Yes, cancel the event"));
+    expect(await screen.findByText("Event cancelled. Its orders were refunded.")).toBeInTheDocument();
+    expect((await api.getEvent(event!.id)).state).toBe("CANCELLED");
+    for (const id of event!.orderIds) expect((await api.getOrder(id)).state).toBe("CANCELLED");
+    await waitFor(() => expect(screen.queryByTestId("event-cancel")).toBeNull());
+
+    await userEvent.selectOptions(screen.getByTestId("actor-select"), ACTOR.support);
+    await screen.findByTestId("events-list");
+    expect(screen.queryByTestId("event-cancel")).toBeNull();
+  });
+
   it("support assigns, replies and resolves with a credit capped at the order total", async () => {
     const api = world();
     await api.addToCart(ITEM.sparkling, 1);

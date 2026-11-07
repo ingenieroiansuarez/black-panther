@@ -210,6 +210,8 @@ export const ACTOR = {
   dispatcher: "e0000000-0000-4000-8000-000000000007",
   support: "e0000000-0000-4000-8000-000000000008",
   orgAdmin: "e0000000-0000-4000-8000-000000000009",
+  partnerEventCo: "e0000000-0000-4000-8000-00000000000a",
+  djCoastal: "e0000000-0000-4000-8000-00000000000b",
 } as const;
 
 export const ACTORS: Actor[] = [
@@ -232,4 +234,12 @@ export const ACTORS: Actor[] = [
   { id: ACTOR.dispatcher, name: "Dispatcher", role: "DISPATCHER", organizationId: null },
   { id: ACTOR.support, name: "Support Agent", role: "SUPPORT_AGENT", organizationId: null },
   { id: ACTOR.orgAdmin, name: "Org Admin", role: "ORG_ADMIN", organizationId: null },
+  // ADR-027 rule 3: every provider that sells something has someone to work its orders.
+  {
+    id: ACTOR.partnerEventCo,
+    name: "Partner Store 3 · Event Company 1",
+    role: "PARTNER_STAFF",
+    organizationId: eventCo,
+  },
+  { id: ACTOR.djCoastal, name: "Coastal Sound DJ", role: "PROFESSIONAL", organizationId: dj },
 ];

@@ -1,5 +1,6 @@
 "use client";
 
+import { isServiceOnly, orderStatusKey } from "@bp/domain";
 import { EmptyState, LoadingSkeleton, PantherMark, StatusBadge } from "@bp/ui-web";
 import Link from "next/link";
 import { useApp } from "@/lib/app-state";
@@ -33,11 +34,13 @@ export default function OrdersPage() {
             <Link href={`/orders/${o.id}`} className="order-card" data-testid="order-card">
               <span className="order-card__top">
                 <strong>{providerName(o.providerId)}</strong>
-                <StatusBadge tone={orderTone(o.state)} label={t(`status.${o.state}`)} />
+                <StatusBadge tone={orderTone(o.state)} label={t(orderStatusKey(o))} />
               </span>
               <span className="order-card__meta">
                 {t("orders.placedAt", { date: dateTime(o.createdAt) })} ·{" "}
-                {t("orders.items", { count: o.lines.reduce((n, l) => n + l.quantity, 0) })}
+                {t(isServiceOnly(o.lines) ? "orders.hours" : "orders.items", {
+                  count: o.lines.reduce((n, l) => n + l.quantity, 0),
+                })}
               </span>
               <span className="order-card__total">{money(o.total.minorUnits)}</span>
             </Link>

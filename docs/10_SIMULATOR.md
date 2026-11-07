@@ -26,7 +26,7 @@ A shared-state, deterministic, multiuser functional twin for all prototypes. It 
 Every command emits ordered event with aggregate version. Replay same seed + commands + clock produces same domain state (exclude nondeterministic trace IDs). Broadcast events after commit; clients reconnect using cursor and refetch authoritative projections. Multi-instance delivery requires durable event log; WebSocket broadcasts alone insufficient.
 
 ## Demo actors
-Customer A; Guest B; Partner Store 1; Independent Bartender 1; Event Company 1; Driver A/B; Dispatcher; Support Agent; Org Admin. Test organization membership boundaries and role switching. Use fictional names, test addresses and simulated positions.
+Customer A; Guest B; Partner Store 1; Independent Bartender 1; Event Company 1 (Partner Store 3, its portal user); Coastal Sound DJ; Driver A/B; Dispatcher; Support Agent; Org Admin. Test organization membership boundaries and role switching. Use fictional names, test addresses and simulated positions.
 
 ## Scenarios
 - E2E-001 customer order → partner prep → dispatch → driver pickup → delivery.
