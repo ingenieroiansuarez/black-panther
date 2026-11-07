@@ -234,6 +234,7 @@ export const ErrorCode = z.enum([
   "RATE_LIMITED",
   "DEPENDENCY_UNAVAILABLE",
   "VALIDATION_FAILED",
+  "INTERNAL_ERROR",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
@@ -246,6 +247,13 @@ export const ErrorEnvelope = z.object({
   }),
 });
 export type ErrorEnvelope = z.infer<typeof ErrorEnvelope>;
+
+/** Liveness and readiness of the production API (M6.1). */
+export const HealthStatus = z.object({
+  status: z.literal("UP"),
+  checks: z.record(z.literal("UP")).optional(),
+});
+export type HealthStatus = z.infer<typeof HealthStatus>;
 
 /* ---------- M3 operations (docs/04, docs/05) ---------- */
 

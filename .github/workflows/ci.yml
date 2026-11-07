@@ -17,6 +17,22 @@ jobs:
     name: Format, lint, typecheck, audit, unit, contract and security tests, build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # apps/api tests run against a real PostgreSQL (docs/19_M6_PLAN.md, M6.1).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

@@ -16,7 +16,8 @@
     "test:e2e": "pnpm --filter @bp/customer-web --filter @bp/customer-mobile --filter @bp/partners-web --filter @bp/professionals-web --filter @bp/admin-web --filter @bp/driver-mobile --filter @bp/e2e-cross-app test:e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "dev:sim": "pnpm --filter @bp/simulator-api dev"
+    "dev:sim": "pnpm --filter @bp/simulator-api dev",
+    "dev:api": "pnpm --filter @bp/api dev"
   },
   "devDependencies": {
     "@eslint/js": "^9.29.0",
@@ -33,7 +34,8 @@
       "esbuild"
     ],
     "overrides": {
-      "postcss@<8.5.32": "^8.5.32"
+      "postcss@<8.5.32": "^8.5.32",
+      "multer@<2.5.0": "^2.5.0"
     },
     "auditConfig": {
       "ignoreGhsas": [

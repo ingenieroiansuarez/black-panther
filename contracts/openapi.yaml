@@ -2,10 +2,43 @@ openapi: 3.1.0
 info:
   title: Black Panther Prototype Contract Seed
   version: 0.1.0
-  description: Partial seed only; expand to full API before production backend.
+  description: Partial seed, expanded slice by slice as the production API is built (docs/19_M6_PLAN.md).
 servers:
   - url: http://localhost:4100/v1
 paths:
+  /health/live:
+    get:
+      operationId: getLiveness
+      description: The process is up. No dependencies are checked.
+      responses:
+        '200':
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/HealthStatus' }
+  /health/ready:
+    get:
+      operationId: getReadiness
+      description: The API can serve requests (its database answers).
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/HealthStatus' }
+        '503':
+          description: A dependency is down
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   /catalog/items:
     get:
       operationId: listCatalogItems
@@ -659,6 +692,14 @@ components:
         driverName: { type: [string, 'null'] }
         progress: { type: number, minimum: 0, maximum: 1 }
         updatedAt: { type: string, format: date-time }
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [UP] }
+        checks:
+          type: object
+          additionalProperties: { type: string, enum: [UP] }
     ErrorEnvelope:
       type: object
       required: [error]

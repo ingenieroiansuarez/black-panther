@@ -221,6 +221,7 @@ export const en = {
   "error.PAYMENT_SIMULATED_DECLINE": "The simulated payment was declined. Nothing changed.",
   "error.DEPENDENCY_UNAVAILABLE": "The service didn't respond. Nothing was changed. Please try again.",
   "error.VALIDATION_FAILED": "Please check the highlighted details.",
+  "error.INTERNAL_ERROR": "Something went wrong on our side. Nothing was changed. Please try again.",
   "error.AVAILABILITY_CHANGED": "That item is no longer available in that quantity.",
   "error.INVALID_TRANSITION": "That action isn't available anymore.",
   "error.RESOURCE_NOT_FOUND": "We couldn't find that.",
