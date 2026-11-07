@@ -662,7 +662,9 @@ export const decideCancellation = (
       throw new ApiError("INVALID_TRANSITION", "No cancellation is pending");
     const at = iso();
     if (approve) {
-      for (const l of o.lines)
+      // Item id order, the same order checkout locks stock rows in, so the two never deadlock.
+      const byItem = [...o.lines].sort((x, y) => (x.itemId < y.itemId ? -1 : x.itemId > y.itemId ? 1 : 0));
+      for (const l of byItem)
         await c.query("UPDATE inventory_levels SET available = available + $2 WHERE item_id = $1", [
           l.itemId,
           l.quantity,
