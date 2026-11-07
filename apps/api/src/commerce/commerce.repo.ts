@@ -352,6 +352,20 @@ export async function confirmCheckout(
   }
 
   const at = iso();
+  // Lock the calendars of every provider booked here, in id order, before any order row exists:
+  // inserting an order takes a key-share lock on its provider, which a later lock could deadlock on.
+  // NO KEY UPDATE serializes bookings per provider without conflicting with those key-share locks.
+  const booked = [
+    ...new Set(
+      cart.lines
+        .filter((l) => cs.selectedLineIds.includes(l.id) && l.kind === "SERVICE")
+        .map((l) => l.providerId)
+    ),
+  ].sort();
+  if (booked.length)
+    await c.query("SELECT 1 FROM organizations WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE", [
+      booked,
+    ]);
   const orderIds: string[] = [];
   for (const g of cs.groups) {
     const lines = cart.lines.filter((l) => g.lineIds.includes(l.id));
@@ -520,7 +534,7 @@ const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, hours, st
 /**
  * One booking per service line (docs/05 "Booking"). A provider that confirms automatically gets it
  * confirmed at once unless it clashes with confirmed work (invariant 3), and then the order is accepted.
- * The provider's calendar is locked first, so two checkouts can't both take the same slot.
+ * confirmCheckout has already locked the provider's calendar, so two checkouts can't both take the same slot.
  */
 async function createBookings(c: Queryable, o: Order): Promise<Order> {
   const services = o.lines.filter((l) => l.kind === "SERVICE");
@@ -530,7 +544,7 @@ async function createBookings(c: Queryable, o: Order): Promise<Order> {
       ? o.window.start
       : new Date(Date.now() + 2 * HOUR).toISOString();
   const mode = await c.query<{ confirmation_mode: "AUTO" | "MANUAL" }>(
-    "SELECT confirmation_mode FROM organizations WHERE id = $1 FOR UPDATE",
+    "SELECT confirmation_mode FROM organizations WHERE id = $1",
     [o.providerId]
   );
   const calendar = (

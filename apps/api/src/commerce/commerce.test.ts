@@ -354,6 +354,31 @@ describe("bookings created at checkout", () => {
     expect(b2[0].state).toBe("PENDING_ACCEPTANCE");
   });
 
+  it("two checkouts booking the same providers at once both complete, one slot each", async () => {
+    const [x, y] = [await newCustomer(), await newCustomer()];
+    const slot = at(72);
+    const sessions = await Promise.all(
+      [x, y].map(async (c) =>
+        startCheckout(
+          c.token,
+          await fill(c.token, [
+            [ITEM.dj, 2],
+            [ITEM.bartender, 2],
+          ])
+        )
+      )
+    );
+    const results = await Promise.all(
+      [x, y].map((c, i) => confirm(c.token, sessions[i]!.id, { addressId: c.addressId, window: slot }))
+    );
+    expect(results.map((r) => r.body.data?.state)).toEqual(["COMPLETED", "COMPLETED"]);
+    const dj = await db.query<{ state: string }>(
+      "SELECT state FROM bookings WHERE item_id = $1 AND starts_at = $2 ORDER BY state",
+      [ITEM.dj, slot.start]
+    );
+    expect(dj.rows.map((r) => r.state)).toEqual(["CONFIRMED", "PENDING_ACCEPTANCE"]);
+  });
+
   it("a bartender who confirms by hand gets a pending booking", async () => {
     const c = await newCustomer();
     const [o] = await buy(c, [[ITEM.bartender, 4]]);
