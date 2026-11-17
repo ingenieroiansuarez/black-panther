@@ -86,6 +86,7 @@ async function script(b: Backend) {
   t.storeOrderOnTheWay = await b.order(store.id);
   t.inTransit = await b.ops(A.driverA, "departPickup", d);
   t.atDropoff = await b.ops(A.driverA, "arriveAtDropoff", d);
+  t.skippedCheck = await b.ops(A.driverA, "completeDelivery", d, "NOT_REQUIRED", "Left at the door");
   t.failedCheck = await b.ops(A.driverA, "completeDelivery", d, "SIM_FAILED", "No adult present");
   t.returning = await b.ops(A.driverA, "startReturn", d);
   t.returned = await b.ops(A.driverA, "confirmReturned", d);
@@ -120,6 +121,7 @@ describe("parity: fulfillment behaves the same on the engine, the simulator and 
     expect(memory.otherStore).toEqual({ error: "FORBIDDEN_SCOPE" });
     expect(memory.stale).toEqual({ error: "VERSION_CONFLICT" });
     expect(memory.offline).toEqual({ error: "VALIDATION_FAILED" });
+    expect(memory.skippedCheck).toEqual({ error: "VALIDATION_FAILED" });
     expect(memory.failedCheck).toMatchObject({ ok: { state: "DELIVERY_FAILED" } });
     expect(memory.storeOrderAtEnd).toMatchObject({ ok: { state: "FULFILLMENT_FAILED" } });
     expect(memory.serviceAtEnd).toMatchObject({ ok: { state: "FULFILLED" } });
