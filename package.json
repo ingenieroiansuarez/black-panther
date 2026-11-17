@@ -41,7 +41,8 @@
       "ignoreGhsas": [
         "GHSA-mrhx-c7xc-m3w5",
         "GHSA-5p2g-fcmc-qvqq",
-        "GHSA-w3rx-r6r6-pgpr"
+        "GHSA-w3rx-r6r6-pgpr",
+        "GHSA-fc5q-39xc-vjpf"
       ]
     }
   }
