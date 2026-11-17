@@ -5,6 +5,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Database } from "./db/database";
 import { CatalogController } from "./catalog/catalog.controller";
 import { CommerceController } from "./commerce/commerce.controller";
+import { FulfillmentController } from "./fulfillment/fulfillment.controller";
 import { PAYMENT_ADAPTER, SimulatedPaymentAdapter } from "./commerce/payment-adapter";
 import { HealthController } from "./health/health.controller";
 import { DevAuthAdapter, NoAuthAdapter, type AuthAdapter } from "./identity/auth-adapter";
@@ -19,7 +20,13 @@ class AppModule {
   static register(db: Database, logger: Logger, auth: AuthAdapter): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, IdentityController, CatalogController, CommerceController],
+      controllers: [
+        HealthController,
+        IdentityController,
+        CatalogController,
+        CommerceController,
+        FulfillmentController,
+      ],
       providers: [
         { provide: Database, useValue: db },
         { provide: Logger, useValue: logger },

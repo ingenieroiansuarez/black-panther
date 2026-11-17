@@ -1,6 +1,6 @@
 # api
 
-The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slices so far: M6.1 foundation, M6.2 identity and catalog, M6.3 cart, checkout and orders.
+The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slices so far: M6.1 foundation, M6.2 identity and catalog, M6.3 cart, checkout and orders, M6.4a fulfillment (store, professional, dispatch, driver).
 
 ## Run it
 
@@ -30,9 +30,11 @@ It applies pending migrations on start. Settings:
 
 | Commerce | `GET /cart`, `POST /cart/lines`, `PATCH`/`DELETE /cart/lines/{lineId}`, `GET`/`POST /addresses`, `POST /checkout/sessions`, `GET /checkout/sessions/{id}`, `POST /checkout/sessions/{id}/issues/{lineId}`, `/confirm`, `/cancel`, `GET /orders[/{id}]`, `GET /orders/{id}/bookings`, `POST /orders/{id}/cancel-requests`, `GET /wallet` (customers); `GET /partner/orders`, `POST /partner/orders/{id}/cancellation` (providers) | Cart rules, checkout states and order transitions from `@bp/domain`. Creating and confirming a checkout need an `Idempotency-Key`. Confirming locks the session, the cart and the stock rows (in id order), takes the simulated payment through `PaymentAdapter`, and creates the orders and bookings in one transaction. Money is a double-entry ledger (`ledger_postings` must sum to zero per transaction, checked at commit) |
 
+| Fulfillment | `POST /partner/orders/{id}/accept`, `/reject`, `/preparing`, `/ready`; `GET /partner/inventory`, `PATCH /partner/inventory/{itemId}`; `GET /partner/bookings`, `POST /partner/bookings/{id}/accept`, `/decline`, `/{step}` (check-in, start, complete); `GET /deliveries`, `GET /dispatch/drivers`, `POST /deliveries/{id}/offers`; `GET /driver/status`, `PUT /driver/availability`, `POST /deliveries/{id}/offer/{answer}`, `/pickup`, `/complete`, `/exception`, `/returned`, `/{step}` (arrive-pickup, depart, arrive-dropoff, return) | Order, booking and delivery machines and the role matrix from `@bp/domain`; the order follows its bookings through `orderPathForBookings`, shared with the simulator. `If-Match` carries the version (required for stock counts). Commands lock the order first, then its booking or delivery. An order that ends unfulfilled is refunded through the ledger. Stock versions bump on every change (a database trigger), so a stale count is refused |
+
 ## Parity harness
 
-`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its own script: `parity.test.ts` (identity and catalog) and `commerce-parity.test.ts` (cart to refund). Ids the backends create differently are compared by order of appearance, and times are left out.
+`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its own script: `parity.test.ts` (identity and catalog), `commerce-parity.test.ts` (cart to refund) and `fulfillment-parity.test.ts` (store, dispatch, driver and professional). Ids the backends create differently are compared by order of appearance, and times are left out.
 
 ## Test it
 

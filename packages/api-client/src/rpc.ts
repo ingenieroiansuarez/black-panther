@@ -55,6 +55,7 @@ export const CUSTOMER_METHODS = [
   "listOrderBookings",
 ] as const satisfies readonly (keyof Omit<CustomerApi, "sim">)[];
 export const CUSTOMER_SIM_METHODS = [
+  "clock",
   "advanceOrders",
   "injectFault",
   "reset",

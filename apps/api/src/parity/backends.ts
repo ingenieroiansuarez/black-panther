@@ -9,7 +9,7 @@
  * Each slice adds the methods of the domain it moves to the API.
  */
 import type { AddressInfo } from "node:net";
-import { createMockApi, type MockApi } from "@bp/api-client";
+import { createMockApi, type MockApi, type OpsApi } from "@bp/api-client";
 import { ACTOR } from "@bp/api-client";
 import type {
   Actor,
@@ -30,6 +30,75 @@ import { createHttpApi } from "@bp/simulator-sdk";
 import { afterAll } from "vitest";
 import { client, demoDatabase, startApi } from "../testing";
 
+/** The OpsApi methods M6.4 moves to the API. */
+export type FulfillmentOp =
+  | "listOrders"
+  | "acceptOrder"
+  | "rejectOrder"
+  | "startPreparing"
+  | "markReady"
+  | "listInventory"
+  | "adjustInventory"
+  | "listBookings"
+  | "acceptBooking"
+  | "declineBooking"
+  | "checkInBooking"
+  | "startBooking"
+  | "completeBooking"
+  | "listDeliveries"
+  | "listDrivers"
+  | "offerDelivery"
+  | "myStatus"
+  | "setAvailability"
+  | "acceptOffer"
+  | "declineOffer"
+  | "arriveAtPickup"
+  | "confirmPickup"
+  | "departPickup"
+  | "arriveAtDropoff"
+  | "completeDelivery"
+  | "reportException"
+  | "startReturn"
+  | "confirmReturned";
+
+type Route = [method: string, path: string, body?: unknown, version?: number];
+/** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
+const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]>) => Route } = {
+  listOrders: () => ["GET", "/partner/orders"],
+  acceptOrder: (id, v) => ["POST", `/partner/orders/${id}/accept`, {}, v],
+  rejectOrder: (id, reason, v) => ["POST", `/partner/orders/${id}/reject`, { reason }, v],
+  startPreparing: (id, v) => ["POST", `/partner/orders/${id}/preparing`, {}, v],
+  markReady: (id, v) => ["POST", `/partner/orders/${id}/ready`, {}, v],
+  listInventory: () => ["GET", "/partner/inventory"],
+  adjustInventory: (itemId, onHand, v) => ["PATCH", `/partner/inventory/${itemId}`, { onHand }, v],
+  listBookings: () => ["GET", "/partner/bookings"],
+  acceptBooking: (id, v) => ["POST", `/partner/bookings/${id}/accept`, {}, v],
+  declineBooking: (id, reason, v) => ["POST", `/partner/bookings/${id}/decline`, { reason }, v],
+  checkInBooking: (id, v) => ["POST", `/partner/bookings/${id}/check-in`, {}, v],
+  startBooking: (id, v) => ["POST", `/partner/bookings/${id}/start`, {}, v],
+  completeBooking: (id, v) => ["POST", `/partner/bookings/${id}/complete`, {}, v],
+  listDeliveries: () => ["GET", "/deliveries"],
+  listDrivers: () => ["GET", "/dispatch/drivers"],
+  offerDelivery: (id, driverId, v) => ["POST", `/deliveries/${id}/offers`, { driverId }, v],
+  myStatus: () => ["GET", "/driver/status"],
+  setAvailability: (online) => ["PUT", "/driver/availability", { online }],
+  acceptOffer: (id, v) => ["POST", `/deliveries/${id}/offer/accept`, {}, v],
+  declineOffer: (id, v) => ["POST", `/deliveries/${id}/offer/decline`, {}, v],
+  arriveAtPickup: (id, v) => ["POST", `/deliveries/${id}/arrive-pickup`, {}, v],
+  confirmPickup: (id, note, v) => ["POST", `/deliveries/${id}/pickup`, { note }, v],
+  departPickup: (id, v) => ["POST", `/deliveries/${id}/depart`, {}, v],
+  arriveAtDropoff: (id, v) => ["POST", `/deliveries/${id}/arrive-dropoff`, {}, v],
+  completeDelivery: (id, verification, note, v) => [
+    "POST",
+    `/deliveries/${id}/complete`,
+    { verification, note },
+    v,
+  ],
+  reportException: (id, reason, v) => ["POST", `/deliveries/${id}/exception`, { reason }, v],
+  startReturn: (id, v) => ["POST", `/deliveries/${id}/return`, {}, v],
+  confirmReturned: (id, v) => ["POST", `/deliveries/${id}/returned`, {}, v],
+};
+
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
 export type Outcome<T> = { ok: T } | { error: string };
 
@@ -46,6 +115,13 @@ export interface Backend {
     version: number
   ): Promise<Outcome<CatalogListing>>;
   directory(actorId: string): Promise<Outcome<{ actors: Actor[]; providers: Provider[] }>>;
+
+  /** M6.4: one fulfillment command or query as `actorId`, by its OpsApi name. */
+  ops<K extends FulfillmentOp>(
+    actorId: string,
+    op: K,
+    ...args: Parameters<OpsApi[K]>
+  ): Promise<Outcome<unknown>>;
 
   /* M6.3: Customer A's cart, checkout, orders and wallet, and the provider's cancellation decision. */
   cart(): Promise<Outcome<Cart>>;
@@ -95,6 +171,8 @@ function overMockApi(name: string, api: MockApi): Backend {
     updateListing: (actorId, itemId, patch, version) =>
       settle(api.ops(actorId).updateListing(itemId, patch, version)),
     directory: (actorId) => settle(api.ops(actorId).listDirectory()),
+    ops: (actorId, op, ...args) =>
+      settle((api.ops(actorId)[op] as (...a: unknown[]) => Promise<unknown>)(...args)),
     cart: () => settle(api.getCart()),
     addToCart: (itemId, quantity) => settle(api.addToCart(itemId, quantity)),
     updateCartLine: (lineId, patch) => settle(api.updateCartLine(lineId, patch)),
@@ -161,6 +239,17 @@ export async function apiBackend(): Promise<Backend> {
       ),
     directory: async (actorId) =>
       outcome(http.call("GET", "/admin/directory", { token: await tokenFor(actorId) })),
+    ops: async (actorId, op, ...args) => {
+      const route = FULFILLMENT_ROUTES[op] as (...a: unknown[]) => Route;
+      const [method, path, body, version] = route(...args);
+      return outcome(
+        http.call(method, path, {
+          token: await tokenFor(actorId),
+          ...(body !== undefined ? { body } : {}),
+          ...(version !== undefined ? { headers: { "if-match": String(version) } } : {}),
+        })
+      );
+    },
     cart: async () => outcome(http.call("GET", "/cart", await asCustomer())),
     addToCart: async (itemId, quantity) =>
       outcome(http.call("POST", "/cart/lines", { ...(await asCustomer()), body: { itemId, quantity } })),

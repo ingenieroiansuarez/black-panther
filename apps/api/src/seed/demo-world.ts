@@ -50,6 +50,11 @@ export async function seedDemoWorld(client: Queryable): Promise<void> {
       ]);
     }
   }
+  // Driver A starts the day online, Driver B offline, as in the simulator.
+  await client.query("INSERT INTO driver_availability (user_id, online) VALUES ($1, true), ($2, false)", [
+    ACTOR.driverA,
+    ACTOR.driverB,
+  ]);
   // Customer A's saved address, the same fictional one the simulator starts with.
   for (const a of SEED_ADDRESSES) {
     await client.query(

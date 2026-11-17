@@ -750,6 +750,479 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /partner/orders/{id}/accept:
+    post:
+      operationId: acceptOrder
+      description: The store takes a new order (order.accept, own organization).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/orders/{id}/reject:
+    post:
+      operationId: rejectOrder
+      description: The store turns down a new order with a reason; its stock is released and the customer refunded.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/orders/{id}/preparing:
+    post:
+      operationId: startPreparing
+      description: The store starts preparing an accepted order (order.prepare).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/orders/{id}/ready:
+    post:
+      operationId: markReady
+      description: Ready for pickup. Products and rentals get a delivery in the dispatch queue; other orders are handed over at once.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/inventory:
+    get:
+      operationId: listInventory
+      description: Stocked items of the caller's organization (all for platform roles with inventory.read), with the version a count must quote.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Inventory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/InventoryPosition' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/inventory/{itemId}:
+    patch:
+      operationId: adjustInventory
+      description: A manual stock count (inventory.adjust, own organization). Refused with VERSION_CONFLICT if stock changed since it was loaded.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: itemId, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: true, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdjustInventory' }
+      responses:
+        '200':
+          description: Counted position
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/InventoryPosition' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/bookings:
+    get:
+      operationId: listBookings
+      description: Bookings of the caller's organization, earliest first (all for platform roles with booking.read).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/bookings/{id}/accept:
+    post:
+      operationId: acceptBooking
+      description: The professional confirms a booking; refused with BOOKING_CONFLICT if it overlaps confirmed work.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/bookings/{id}/decline:
+    post:
+      operationId: declineBooking
+      description: The professional declines a booking with a reason.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/bookings/{id}/{step}:
+    post:
+      operationId: workBooking
+      description: The professional arrives (check-in), starts and completes the job; the order follows.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: step, required: true, schema: { type: string, enum: [check-in, start, complete] } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries:
+    get:
+      operationId: listDeliveries
+      description: Deliveries the caller may see. Drivers see only jobs assigned or offered to them; stores see their own; dispatch and platform roles see all.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /dispatch/drivers:
+    get:
+      operationId: listDrivers
+      description: Drivers with whether they are online and their active job (delivery.assign).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Drivers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DriverStatus' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/{id}/offers:
+    post:
+      operationId: offerDelivery
+      description: Dispatch offers the job to an online driver; on an assigned job this revokes the earlier driver and keeps the history.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferDelivery' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /driver/status:
+    get:
+      operationId: myDriverStatus
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Your status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DriverStatus' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /driver/availability:
+    put:
+      operationId: setDriverAvailability
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DriverAvailability' }
+      responses:
+        '200':
+          description: Your status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DriverStatus' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /deliveries/{id}/offer/{answer}:
+    post:
+      operationId: answerDeliveryOffer
+      description: The driver accepts or declines the offer made to them.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: answer, required: true, schema: { type: string, enum: [accept, decline] } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{id}/pickup:
+    post:
+      operationId: confirmPickup
+      description: The driver confirms pickup with a check note; the order is on its way.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteBody' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{id}/complete:
+    post:
+      operationId: completeDelivery
+      description: Drop-off with the simulated recipient check (never a real ID capture). A failed check fails the delivery.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteDelivery' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{id}/exception:
+    post:
+      operationId: reportDeliveryException
+      description: The driver reports a problem; the delivery fails and goes back.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{id}/returned:
+    post:
+      operationId: confirmReturned
+      description: 'Goods are back at the store: stock is released and the order ends as a failed fulfillment, refunded.'
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /deliveries/{id}/{step}:
+    post:
+      operationId: deliveryStep
+      description: A driver step that only moves the delivery on.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: step, required: true, schema: { type: string, enum: [arrive-pickup, depart, arrive-dropoff, return] } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /wallet:
     get:
       operationId: getWallet
@@ -1117,6 +1590,53 @@ components:
         version: { type: integer, minimum: 1 }
         declineReason: { type: string }
         createdAt: { type: string, format: date-time }
+    ReasonBody:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 2000, description: 'Must not be blank; stored up to 280 characters' }
+    NoteBody:
+      type: object
+      required: [note]
+      properties:
+        note: { type: string, maxLength: 2000 }
+    AdjustInventory:
+      type: object
+      required: [onHand]
+      properties:
+        onHand: { type: integer, minimum: 0, maximum: 9999 }
+    OfferDelivery:
+      type: object
+      required: [driverId]
+      properties:
+        driverId: { type: string, format: uuid }
+    DriverAvailability:
+      type: object
+      required: [online]
+      properties:
+        online: { type: boolean }
+    CompleteDelivery:
+      type: object
+      required: [verification, note]
+      properties:
+        verification: { type: string, enum: [SIM_PASSED, SIM_FAILED, NOT_REQUIRED], description: 'Result of the simulated recipient check' }
+        note: { type: string, maxLength: 2000 }
+    InventoryPosition:
+      type: object
+      required: [itemId, providerId, title, onHand, version]
+      properties:
+        itemId: { type: string, format: uuid }
+        providerId: { type: string, format: uuid }
+        title: { type: string }
+        onHand: { type: integer, minimum: 0 }
+        version: { type: integer, minimum: 1 }
+    DriverStatus:
+      type: object
+      required: [actor, online, activeDeliveryId]
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        online: { type: boolean }
+        activeDeliveryId: { type: string, format: uuid, nullable: true }
     DecideCancellation:
       type: object
       required: [approve]

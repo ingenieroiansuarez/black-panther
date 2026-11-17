@@ -90,6 +90,38 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     }
   });
 
+  /** M6.4: [inventory, bookings, deliveries, list drivers, own driver status]. */
+  const FULFILLMENT: Record<string, [boolean, boolean, boolean, boolean, boolean]> = {
+    [ACTOR.customerA]: [false, false, false, false, false],
+    [ACTOR.partnerHarbor]: [true, false, true, false, false],
+    [ACTOR.partnerGaslamp]: [true, false, true, false, false],
+    [ACTOR.bartender1]: [false, true, false, false, false],
+    [ACTOR.driverA]: [false, false, true, false, true],
+    [ACTOR.driverB]: [false, false, true, false, true],
+    [ACTOR.dispatcher]: [false, true, true, true, false],
+    [ACTOR.support]: [false, true, true, false, false],
+    [ACTOR.orgAdmin]: [true, true, true, true, false],
+    [ACTOR.partnerEventCo]: [true, false, true, false, false],
+    [ACTOR.djCoastal]: [false, true, false, false, false],
+  };
+  it("fulfillment: each role reads only the queues its job needs", async () => {
+    expect(Object.keys(FULFILLMENT).sort()).toEqual(ACTORS.map((a) => a.id).sort());
+    const paths = [
+      "/partner/inventory",
+      "/partner/bookings",
+      "/deliveries",
+      "/dispatch/drivers",
+      "/driver/status",
+    ];
+    for (const a of ACTORS) {
+      const token = await api.signIn(a.id);
+      for (const [i, path] of paths.entries())
+        expect((await api.call("GET", path, { token })).status, `${a.name} ${path}`).toBe(
+          FULFILLMENT[a.id]![i] ? 200 : 403
+        );
+    }
+  });
+
   it("the platform can hide a provider's listing but never set its price", async () => {
     const token = await api.signIn(ACTOR.orgAdmin);
     const r = await api.call("PATCH", `/partner/catalog/${ITEM.tonic}`, {

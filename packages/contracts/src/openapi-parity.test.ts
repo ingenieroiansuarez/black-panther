@@ -3,6 +3,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
+  AdjustInventory,
+  CompleteDelivery,
+  DriverAvailability,
+  InventoryPosition,
+  NoteBody,
+  OfferDelivery,
+  ReasonBody,
   AddCartLine,
   Address,
   Booking,
@@ -51,7 +58,9 @@ import {
   WalletEntry,
 } from "./index";
 
-const spec = parse(readFileSync(fileURLToPath(new URL("../../../contracts/openapi.yaml", import.meta.url)), "utf8"));
+const spec = parse(
+  readFileSync(fileURLToPath(new URL("../../../contracts/openapi.yaml", import.meta.url)), "utf8")
+);
 const schemas = spec.components.schemas;
 
 describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
@@ -60,12 +69,18 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
   });
 
   it("CheckoutSession states match", () => {
-    expect([...CheckoutState.options].sort()).toEqual([...schemas.CheckoutSession.properties.state.enum].sort());
+    expect([...CheckoutState.options].sort()).toEqual(
+      [...schemas.CheckoutSession.properties.state.enum].sort()
+    );
   });
 
   it("CreateCheckoutSession has the same required fields and modes", () => {
-    expect(Object.keys(CreateCheckoutSession.shape).sort()).toEqual([...schemas.CreateCheckoutSession.required].sort());
-    expect(CreateCheckoutSession.shape.mode.options).toEqual(schemas.CreateCheckoutSession.properties.mode.enum);
+    expect(Object.keys(CreateCheckoutSession.shape).sort()).toEqual(
+      [...schemas.CreateCheckoutSession.required].sort()
+    );
+    expect(CreateCheckoutSession.shape.mode.options).toEqual(
+      schemas.CreateCheckoutSession.properties.mode.enum
+    );
   });
 
   it("M6.2 identity and availability schemas match", () => {
@@ -75,7 +90,13 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
         .map(([k]) => k)
         .sort();
     expect([...Role.options].sort()).toEqual([...schemas.Role.enum].sort());
-    for (const [name, z] of Object.entries({ Membership, Me, SessionGrant, ItemAvailability, CreateSession })) {
+    for (const [name, z] of Object.entries({
+      Membership,
+      Me,
+      SessionGrant,
+      ItemAvailability,
+      CreateSession,
+    })) {
       expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
       expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
     }
@@ -112,14 +133,44 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
     expect(Object.keys(schemas.UpdateCartLine.properties).sort()).toEqual(["quantity", "selected"]);
   });
 
+  it("M6.4 fulfillment schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    const objects = {
+      AdjustInventory,
+      CompleteDelivery,
+      DriverAvailability,
+      InventoryPosition,
+      NoteBody,
+      OfferDelivery,
+      ReasonBody,
+    };
+    for (const [name, z] of Object.entries(objects)) {
+      expect(required(z.shape), name).toEqual([...schemas[name].required].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
+    expect(schemas.CompleteDelivery.properties.verification.enum).toEqual(
+      CompleteDelivery.shape.verification.options
+    );
+    expect(schemas.DriverStatus.required.sort()).toEqual(["activeDeliveryId", "actor", "online"]);
+  });
+
   it("HealthStatus matches", () => {
-    expect(Object.keys(HealthStatus.shape).sort()).toEqual(Object.keys(schemas.HealthStatus.properties).sort());
+    expect(Object.keys(HealthStatus.shape).sort()).toEqual(
+      Object.keys(schemas.HealthStatus.properties).sort()
+    );
     expect(schemas.HealthStatus.required).toEqual(["status"]);
     expect(schemas.HealthStatus.properties.status.enum).toEqual([HealthStatus.shape.status.value]);
   });
 
   it("every documented error code in docs/06 is in the ErrorCode enum", () => {
-    const doc = readFileSync(fileURLToPath(new URL("../../../docs/06_API_CONTRACTS.md", import.meta.url)), "utf8");
+    const doc = readFileSync(
+      fileURLToPath(new URL("../../../docs/06_API_CONTRACTS.md", import.meta.url)),
+      "utf8"
+    );
     const section = doc.split("## Error codes")[1] ?? "";
     const codes = [...section.matchAll(/`([A-Z_]+)`/g)].map((m) => m[1]);
     expect(codes.length).toBeGreaterThan(5);
@@ -150,7 +201,8 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       [RevisionState, "RevisionState"],
       [TicketState, "TicketState"],
     ];
-    for (const [z, name] of pairs) expect([...z.options].sort(), name).toEqual([...schemas[name].enum].sort());
+    for (const [z, name] of pairs)
+      expect([...z.options].sort(), name).toEqual([...schemas[name].enum].sort());
     for (const [z, name] of [
       [Substitution, "Substitution"],
       [EventDetails, "EventDetails"],
@@ -186,6 +238,8 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
     expect([...Notification.shape.aggregateType.options].sort()).toEqual(
       [...schemas.Notification.properties.aggregateType.enum].sort()
     );
-    expect([...TimelineEntry.shape.by.options].sort()).toEqual([...schemas.TimelineEntry.properties.by.enum].sort());
+    expect([...TimelineEntry.shape.by.options].sort()).toEqual(
+      [...schemas.TimelineEntry.properties.by.enum].sort()
+    );
   });
 });
