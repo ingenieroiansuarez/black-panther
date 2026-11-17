@@ -11,7 +11,7 @@
 | Store order flow | Built. Accept, reject (with a reason; stock released, customer refunded), start preparing, ready. A ready order with products or rentals goes to the dispatch queue with the drop-off address and unit count only; any other order is handed over at once | `fulfillment.test.ts` "store" (3 tests) |
 | Inventory counts | Built. A store counts its own stock quoting the version it loaded; every stock change (checkout, release, count) bumps the version, so a stale count is refused | `fulfillment.test.ts` "inventory counts" |
 | Professional bookings | Built. Accept (refused with BOOKING_CONFLICT over confirmed hours), decline with a reason, check in, start, complete. The order follows its bookings: declined means rejected and refunded, completed means fulfilled. Check-in waits while the customer's cancellation is pending | `fulfillment.test.ts` "professional bookings" (4 tests) |
-| Dispatch and driver | Built. Drivers go online or offline; dispatch offers a job to an online driver (a reassignment revokes the earlier driver and keeps the history); only that driver sees and takes it. Arrive, pick up with a check note, depart, arrive, then the simulated recipient check: passed delivers and fulfills the order; failed or an exception means a return, stock back on the shelf and a refund | `fulfillment.test.ts` "dispatch and driver" (3 tests) |
+| Dispatch and driver | Built. Drivers go online or offline; dispatch offers a job to an online driver (a reassignment revokes the earlier driver and keeps the history); only that driver sees and takes it. Arrive, pick up with a check note, depart, arrive, then the simulated recipient check, which a product delivery cannot skip: passed delivers and fulfills the order; failed or an exception means a return, stock back on the shelf and a refund | `fulfillment.test.ts` "dispatch and driver" (3 tests) |
 | Shared rule | `orderPathForBookings`, `needsDelivery`, `recipientCheckRequired`, `remainingPath` and `REFUNDED_ENDINGS` moved into `@bp/domain`; the engine now uses them too | `domain/fulfillment.test.ts` (4 tests) |
 | Contract | 21 new routes and their schemas in `contracts/openapi.yaml`, checked against the Zod schemas | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
 | Permissions | The threat-model matrix now checks inventory, bookings, deliveries, the driver list and driver status for all 11 demo actors | `api/security.test.ts` |
@@ -31,7 +31,7 @@
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
 | `pnpm test` | Pass, 368 tests across the workspace (api 102 against PostgreSQL, api-client 79, domain 50, simulator-api 30, ops-web 26, design-tokens 23 and the rest) |
-| `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Contract and security pass. **`audit:deps` fails** on a new high advisory, picomatch GHSA-fc5q-39xc-vjpf, reached only through the Expo CLI and Metro at build time, with no patched version published yet. Accepting it is the owner's decision (section 6) |
+| `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass. picomatch GHSA-fc5q-39xc-vjpf (build-time only, through Expo and Metro, no patched version yet) was accepted by the owner on 2026-11-17 and added to `pnpm.auditConfig` with its reason in ADR-024 (5) |
 | `pnpm build`, `pnpm test:e2e` | Build passes; 105 Playwright tests pass across the apps and the cross-app suite |
 
 ## 4. Demo
@@ -47,8 +47,7 @@ Nothing changes in the running prototype: the apps still use the simulator until
 
 ## 6. Next gate
 
-1. Decide on the picomatch advisory: accept it next to the image-size ones in `pnpm.auditConfig` (build-time only), or wait for a fix. CI's audit step fails until then.
-2. GitHub Actions did not start on the last merge to main: GitHub reports a billing or spending-limit problem on the account.
-3. Review and merge this PR (M6.4a).
-4. Next: M6.4b, substitutions and order tracking.
-5. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).
+1. GitHub Actions did not start on the last merge to main: GitHub reports a billing or spending-limit problem on the account.
+2. Review and merge this PR (M6.4a).
+3. Next: M6.4b, substitutions and order tracking.
+4. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).
