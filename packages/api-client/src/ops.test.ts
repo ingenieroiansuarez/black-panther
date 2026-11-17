@@ -174,6 +174,10 @@ describe("operations storyboard (M3)", () => {
     await w.driverA.confirmPickup(d!.id, "ok");
     await w.driverA.departPickup(d!.id);
     await w.driverA.arriveAtDropoff(d!.id);
+    // A product delivery can't skip the recipient check.
+    expect(await code(w.driverA.completeDelivery(d!.id, "NOT_REQUIRED", "left at door"))).toBe(
+      "VALIDATION_FAILED"
+    );
     const failed = await w.driverA.completeDelivery(d!.id, "SIM_FAILED", "Recipient could not be verified");
     expect(failed.state).toBe("DELIVERY_FAILED");
     expect(await code(w.driverA.completeDelivery(d!.id, "SIM_PASSED", "retry"))).toBe("INVALID_TRANSITION");

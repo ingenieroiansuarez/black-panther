@@ -680,7 +680,10 @@ export const completeDelivery = (
 ) =>
   command(db, actor, "delivery.complete", cid, async (c) => {
     const { d, order } = await deliveryFor(c, actor, id, "delivery.work", v);
-    const result = recipientCheckRequired(order.lines) ? verification : "NOT_REQUIRED";
+    const required = recipientCheckRequired(order.lines);
+    if (required && verification === "NOT_REQUIRED")
+      throw new ApiError("VALIDATION_FAILED", "This delivery needs the recipient check");
+    const result = required ? verification : "NOT_REQUIRED";
     const evidence: DeliveryEvidence[] = [
       ...d.evidence,
       { kind: "DROPOFF", note: note.slice(0, 280), verification: result, at: iso() },

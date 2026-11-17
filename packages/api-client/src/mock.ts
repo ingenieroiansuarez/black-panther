@@ -2253,6 +2253,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           const order = s.orders[d.orderId]!;
           // Policy flag: product orders need the (simulated) recipient check; never a real ID capture.
           const required = recipientCheckRequired(order.lines);
+          if (required && verification === "NOT_REQUIRED")
+            fail("VALIDATION_FAILED", "This delivery needs the recipient check");
           const result = required ? verification : "NOT_REQUIRED";
           const evidence = [
             ...d.evidence,
