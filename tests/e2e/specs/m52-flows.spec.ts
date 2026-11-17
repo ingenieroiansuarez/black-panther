@@ -128,12 +128,11 @@ test.describe("M5.2 customer flows across apps", () => {
     await expect(page.locator("[data-testid='wallet-entry'][data-kind='DEBIT']")).toHaveCount(1);
 
     // The store declines that order: the money goes back to the wallet, not to a card.
-    // Pin the card by id: live updates can reorder the list between two steps.
-    const cardId = await partner
-      .locator("li[data-testid^='order-']", { has: partner.getByTestId("order-reject") })
-      .first()
-      .getAttribute("data-testid");
-    const card = partner.getByTestId(cardId!);
+    // Pin the card by the wallet order's id: the partner page may not have received it live yet,
+    // and then "the first card" would be the earlier, card-paid order.
+    const orders = await customer<{ id: string }[]>("listOrders");
+    const walletOrder = orders.find((o) => o.id !== first.orderIds[0])!;
+    const card = partner.getByTestId(`order-${walletOrder.id}`);
     await card.getByTestId("order-reject").click();
     await card.getByTestId("order-reject-reason").fill("Closed for inventory");
     await card.getByTestId("order-reject-confirm").click();

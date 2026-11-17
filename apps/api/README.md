@@ -1,6 +1,6 @@
 # api
 
-The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slices so far: M6.1 foundation, M6.2 identity and catalog.
+The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolith on PostgreSQL. Slices so far: M6.1 foundation, M6.2 identity and catalog, M6.3 cart, checkout and orders.
 
 ## Run it
 
@@ -28,9 +28,11 @@ It applies pending migrations on start. Settings:
 | Identity | `POST`/`DELETE /auth/session`, `GET /me`, `GET /me/memberships`, `POST /session/switch-context`                                                                                                   | Users hold memberships (role plus organization or platform). A session is a bearer token stored only as a SHA-256 hash, 12 h, revocable, with one active membership. The caller becomes the `Actor` that `@bp/domain` authorizes against |
 | Catalog  | `GET /providers`, `GET /catalog/items[/{id}]`, `GET /catalog/search`, `GET /availability` (public); `GET /partner/catalog`, `PATCH /partner/catalog/{itemId}`, `GET /admin/directory` (signed in) | Listing changes use `planListingUpdate` from `@bp/domain`, `If-Match` for the version, and commit with an audit row and a `catalog.listing_updated` outbox event; refusals are audited too                                               |
 
+| Commerce | `GET /cart`, `POST /cart/lines`, `PATCH`/`DELETE /cart/lines/{lineId}`, `GET`/`POST /addresses`, `POST /checkout/sessions`, `GET /checkout/sessions/{id}`, `POST /checkout/sessions/{id}/issues/{lineId}`, `/confirm`, `/cancel`, `GET /orders[/{id}]`, `GET /orders/{id}/bookings`, `POST /orders/{id}/cancel-requests`, `GET /wallet` (customers); `GET /partner/orders`, `POST /partner/orders/{id}/cancellation` (providers) | Cart rules, checkout states and order transitions from `@bp/domain`. Creating and confirming a checkout need an `Idempotency-Key`. Confirming locks the session, the cart and the stock rows (in id order), takes the simulated payment through `PaymentAdapter`, and creates the orders and bookings in one transaction. Money is a double-entry ledger (`ledger_postings` must sum to zero per transaction, checked at commit) |
+
 ## Parity harness
 
-`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its steps to the script.
+`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its own script: `parity.test.ts` (identity and catalog) and `commerce-parity.test.ts` (cart to refund). Ids the backends create differently are compared by order of appearance, and times are left out.
 
 ## Test it
 

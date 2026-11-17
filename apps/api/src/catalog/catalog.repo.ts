@@ -183,3 +183,13 @@ export async function directory(
     providers: await listProviders(db),
   };
 }
+
+/** Any item, listed or hidden, with what checkout sees as available (hidden counts as 0). */
+export async function findItem(
+  db: Queryable,
+  id: string
+): Promise<{ item: CatalogItem; active: boolean } | undefined> {
+  const { rows } = await db.query<ItemRow>(`${ITEM_SQL} WHERE c.id = $1`, [id]);
+  const r = rows[0];
+  return r ? { item: { ...toItem(r), available: r.active ? r.available : 0 }, active: r.active } : undefined;
+}

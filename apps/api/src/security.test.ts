@@ -63,6 +63,33 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     });
   }
 
+  /** M6.3: [shop (cart, orders, wallet), read provider orders]. */
+  const COMMERCE: Record<string, [boolean, boolean]> = {
+    [ACTOR.customerA]: [true, false],
+    [ACTOR.partnerHarbor]: [false, true],
+    [ACTOR.partnerGaslamp]: [false, true],
+    [ACTOR.bartender1]: [false, true],
+    [ACTOR.driverA]: [false, false],
+    [ACTOR.driverB]: [false, false],
+    [ACTOR.dispatcher]: [false, true],
+    [ACTOR.support]: [false, true],
+    [ACTOR.orgAdmin]: [false, true],
+    [ACTOR.partnerEventCo]: [false, true],
+    [ACTOR.djCoastal]: [false, true],
+  };
+  it("commerce: only customers shop; only provider and platform roles read provider orders", async () => {
+    expect(Object.keys(COMMERCE).sort()).toEqual(ACTORS.map((a) => a.id).sort());
+    for (const a of ACTORS) {
+      const [shop, orders] = COMMERCE[a.id]!;
+      const token = await api.signIn(a.id);
+      for (const path of ["/cart", "/orders", "/wallet", "/addresses"])
+        expect((await api.call("GET", path, { token })).status, `${a.name} ${path}`).toBe(shop ? 200 : 403);
+      expect((await api.call("GET", "/partner/orders", { token })).status, `${a.name} orders`).toBe(
+        orders ? 200 : 403
+      );
+    }
+  });
+
   it("the platform can hide a provider's listing but never set its price", async () => {
     const token = await api.signIn(ACTOR.orgAdmin);
     const r = await api.call("PATCH", `/partner/catalog/${ITEM.tonic}`, {

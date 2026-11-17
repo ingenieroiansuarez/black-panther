@@ -71,7 +71,11 @@ export function createHttpApi(opts: HttpApiOptions): SharedApi {
       "x-simulation-id": simulationId,
     };
     if (!READ_METHODS.has(method)) headers["idempotency-key"] = newKey();
-    const body = JSON.stringify({ facet, method, args });
+    // JSON turns a trailing `undefined` (an optional argument left out) into null, which the engine
+    // would read as a value; drop them so the call means the same as in process.
+    const sent = [...args];
+    while (sent.length && sent[sent.length - 1] === undefined) sent.pop();
+    const body = JSON.stringify({ facet, method, args: sent });
     let json: Envelope;
     try {
       json = await attempt(headers, body);
