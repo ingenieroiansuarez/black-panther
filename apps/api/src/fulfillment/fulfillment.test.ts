@@ -335,6 +335,11 @@ describe("dispatch and driver", () => {
     await post(ACTOR.driverB, `/deliveries/${delivery.id}/pickup`, { note: "ok" });
     await post(ACTOR.driverB, `/deliveries/${delivery.id}/depart`);
     await post(ACTOR.driverB, `/deliveries/${delivery.id}/arrive-dropoff`);
+    const skipped = await post(ACTOR.driverB, `/deliveries/${delivery.id}/complete`, {
+      verification: "NOT_REQUIRED",
+      note: "Left at the door",
+    });
+    expect(skipped.body.error?.code).toBe("VALIDATION_FAILED");
     const failed = await post(ACTOR.driverB, `/deliveries/${delivery.id}/complete`, {
       verification: "SIM_FAILED",
       note: "No adult present",
