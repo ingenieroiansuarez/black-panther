@@ -15,6 +15,10 @@ describe("shared world self-review", () => {
       const r = await s.rpc(ACTOR.customerA, "customer.sim", method, [...args]);
       expect(r.status, method).toBe(403);
     }
+    // Reading the world's clock is allowed and changes nothing.
+    const clock = await s.rpc(ACTOR.customerA, "customer.sim", "clock", []);
+    expect(clock.status).toBe(200);
+    expect(clock.body.data.now).toEqual(expect.any(String));
     await new Promise((r) => setTimeout(r, 20));
     expect((await s.get("/v1/sim/state", ACTOR.orgAdmin)).body.data.generation).toBe(before.generation);
   });

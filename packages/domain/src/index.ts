@@ -9,3 +9,4 @@ export * from "./ops";
 export * from "./m5";
 export * from "./catalog";
 export * from "./product-rules";
+export * from "./fulfillment";

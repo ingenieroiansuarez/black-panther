@@ -170,6 +170,23 @@ export type ResolveCheckoutIssue = z.infer<typeof ResolveCheckoutIssue>;
 export const DecideCancellation = z.object({ approve: z.boolean() });
 export type DecideCancellation = z.infer<typeof DecideCancellation>;
 
+/* M6.4 request bodies: partner, professional, dispatch and driver commands. */
+export const ReasonBody = z.object({ reason: z.string().max(2000) });
+export type ReasonBody = z.infer<typeof ReasonBody>;
+export const NoteBody = z.object({ note: z.string().max(2000) });
+export type NoteBody = z.infer<typeof NoteBody>;
+export const AdjustInventory = z.object({ onHand: z.number().int() });
+export type AdjustInventory = z.infer<typeof AdjustInventory>;
+export const OfferDelivery = z.object({ driverId: Uuid });
+export type OfferDelivery = z.infer<typeof OfferDelivery>;
+export const DriverAvailability = z.object({ online: z.boolean() });
+export type DriverAvailability = z.infer<typeof DriverAvailability>;
+export const CompleteDelivery = z.object({
+  verification: z.enum(["SIM_PASSED", "SIM_FAILED", "NOT_REQUIRED"]),
+  note: z.string().max(2000),
+});
+export type CompleteDelivery = z.infer<typeof CompleteDelivery>;
+
 export const OrderState = z.enum([
   "CREATED",
   "ACCEPTED",

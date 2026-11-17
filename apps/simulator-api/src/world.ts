@@ -316,8 +316,10 @@ export class World {
       if ((facet === "customer" || facet === "customer.sim") && actor.role !== "CUSTOMER")
         return errorBody("FORBIDDEN_SCOPE", "Customer endpoints act as the signed-in customer only", corr);
       // In a shared world the simulation belongs to the Org Admin (docs/12, docs/17). A customer app
-      // keeps these controls only for its private in-app world.
-      if (facet === "customer.sim") return errorBody("FORBIDDEN_SCOPE", "Simulation control only", corr);
+      // keeps these controls only for its private in-app world. Reading the clock changes nothing, and
+      // the apps need it to check a chosen date against the world's time.
+      if (facet === "customer.sim" && method !== "clock")
+        return errorBody("FORBIDDEN_SCOPE", "Simulation control only", corr);
 
       const isRead = READ_METHODS.has(method);
       const fingerprint = createHash("sha256")

@@ -89,7 +89,9 @@ function EventWizard() {
       const iso = localInputToIso(when);
       if (!draft.title.trim()) errs.title = t("form.required");
       if (!iso) errs.dateTime = t("form.required");
-      else if (new Date(iso) <= new Date()) errs.dateTime = t("wizard.mustBeFuture");
+      // The world's clock, not the device's: the draft picks its date from it, and the engine checks against it.
+      else if (Date.parse(iso) <= Date.parse((await api.sim.clock()).now))
+        errs.dateTime = t("wizard.mustBeFuture");
       if (!draft.guestCount || draft.guestCount < 1 || draft.guestCount > 500)
         errs.guestCount = t("wizard.guestRange");
       if (!draft.venue?.trim()) errs.venue = t("form.required");

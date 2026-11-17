@@ -74,6 +74,11 @@ import {
   assertCreditWithinOrder,
   planBookingChange,
   planEventCancellation,
+  needsDelivery,
+  orderPathForBookings,
+  recipientCheckRequired,
+  REFUNDED_ENDINGS,
+  remainingPath,
 } from "@bp/domain";
 import type { z } from "zod";
 import {
@@ -379,7 +384,6 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   const SYSTEM_ACTOR: Actor = { id: ACTOR.orgAdmin, name: "System", role: "ORG_ADMIN", organizationId: null };
 
   const providerOf = (id: string) => PROVIDERS.find((p) => p.id === id);
-  const needsDelivery = (o: Order) => o.lines.some((l) => l.kind === "PRODUCT" || l.kind === "RENTAL");
   const bookingsOf = (orderId: string) => Object.values(s.bookings).filter((b) => b.orderId === orderId);
   const deliveryOf = (orderId: string) => Object.values(s.deliveries).find((d) => d.orderId === orderId);
 
@@ -427,13 +431,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     actor: Actor
   ) {
     // Steps the order has already passed are skipped, so callers can name the whole path.
-    const at = path.indexOf(s.orders[id]!.state);
-    for (const to of at >= 0 ? path.slice(at + 1) : path) {
+    for (const to of remainingPath(s.orders[id]!.state, path)) {
       const o = s.orders[id]!;
       s.orders[id] = transitionOrder(o, to, who, iso());
       record(actor, "ORDER", id, s.orders[id]!.version, `order.${to.toLowerCase()}`);
       // An order that ends unfulfilled has nothing left to substitute.
-      if (to === "REJECTED" || to === "CANCELLED" || to === "FULFILLMENT_FAILED") {
+      if (REFUNDED_ENDINGS.includes(to)) {
         const pending = pendingSubFor(id);
         if (pending) setSub(actor, pending, "EXPIRED", { decidedAt: iso() });
         // Payment is simulated: an order that ends unfulfilled is refunded to the simulated card.
@@ -455,33 +458,16 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     record(a, "BOOKING", b.id, next.version, `booking.${to.toLowerCase()}`, { orderId: b.orderId });
     return next;
   };
-  /** Keeps the order in step with its bookings once every booking agrees. */
+  /** Keeps the order in step with its bookings once every booking agrees (rule in @bp/domain). */
   const syncOrderWithBookings = (a: Actor, orderId: string) => {
-    const bs = bookingsOf(orderId);
-    const all = (...st: Booking["state"][]) => bs.every((b) => st.includes(b.state));
     const o = s.orders[orderId]!;
-    if (isTerminal(o.state)) return;
-    // A cancellation is pending: nothing moves the order forward until it is decided, but once no
-    // booking is left to honor there is nothing to decide, and the customer gets their money back.
-    if (o.state === "CANCEL_REQUESTED") {
-      if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED")) {
-        releaseOrderStock(o);
-        moveOrder(orderId, ["CANCELLED"], "PROVIDER", a);
-      }
-      return;
-    }
-    if (all("DECLINED", "EXPIRED") && o.state === "CREATED") moveOrder(orderId, ["REJECTED"], "PROVIDER", a);
-    // A booking sent back for confirmation after a change (ADR-027) can be declined or expire once the
-    // order was accepted: no service is left, so the order ends and the customer is refunded.
-    else if (bs.length && all("DECLINED", "EXPIRED", "CANCELLED") && o.state === "ACCEPTED") {
-      releaseOrderStock(o);
-      moveOrder(orderId, ["CANCEL_REQUESTED", "CANCELLED"], "PROVIDER", a);
-    } else if (all("COMPLETED"))
-      moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING", "FULFILLED"], "PROVIDER", a);
-    else if (all("CHECKED_IN", "IN_PROGRESS", "COMPLETED"))
-      moveOrder(orderId, ["ACCEPTED", "PREPARING", "READY", "FULFILLING"], "PROVIDER", a);
-    else if (all("CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED") && o.state === "CREATED")
-      moveOrder(orderId, ["ACCEPTED"], "PROVIDER", a);
+    const plan = orderPathForBookings(
+      o.state,
+      bookingsOf(orderId).map((b) => b.state)
+    );
+    if (!plan) return;
+    if (plan.releaseStock) releaseOrderStock(o);
+    moveOrder(orderId, plan.path, "PROVIDER", a);
   };
   /** Every stock change bumps that item's inventory version, so stale partner counts are refused. */
   function setStock(itemId: string, onHand: number) {
@@ -1785,6 +1771,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       }),
 
     sim: {
+      clock: () => call(null, () => ({ offsetMinutes: s.clockOffsetMinutes, now: iso() })),
       advanceOrders: () =>
         call(Order.array(), () => {
           for (const o of Object.values(s.orders)) {
@@ -2028,7 +2015,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           assertNotAlready(o, "READY");
           blockOnSubstitution(a, id);
           moveOrder(id, ["READY"], "PROVIDER", a);
-          if (needsDelivery(o)) {
+          if (needsDelivery(o.lines)) {
             const d: Delivery = {
               id: newId(),
               orderId: id,
@@ -2265,7 +2252,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           const d = deliveryFor(a, id, "delivery.work", v);
           const order = s.orders[d.orderId]!;
           // Policy flag: product orders need the (simulated) recipient check; never a real ID capture.
-          const required = order.lines.some((l) => l.kind === "PRODUCT");
+          const required = recipientCheckRequired(order.lines);
           const result = required ? verification : "NOT_REQUIRED";
           const evidence = [
             ...d.evidence,

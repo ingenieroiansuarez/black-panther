@@ -146,6 +146,8 @@ export interface CustomerApi {
   reopenTicket(id: string, message: string): Promise<SupportTicket>;
 
   sim: {
+    /** The world's virtual "now", so a date the customer picks is checked against the same clock as the engine. */
+    clock(): Promise<{ offsetMinutes: number; now: string }>;
     /** Advances every open order one step along its lifecycle (virtual provider/driver actions). */
     advanceOrders(): Promise<Order[]>;
     injectFault(kind: FaultKind): Promise<void>;

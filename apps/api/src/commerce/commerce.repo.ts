@@ -435,7 +435,7 @@ export async function confirmCheckout(
 
 /* ---------- orders and bookings ---------- */
 
-interface OrderRow {
+export interface OrderRow {
   id: string;
   user_id: string;
   checkout_id: string;
@@ -451,9 +451,9 @@ interface OrderRow {
   paid_by_wallet: boolean;
   created_at: Date;
 }
-const ORDER_SQL = `SELECT id, user_id, checkout_id, provider_id, state, version, lines, total_minor, currency, address_id,
+export const ORDER_SQL = `SELECT id, user_id, checkout_id, provider_id, state, version, lines, total_minor, currency, address_id,
                           time_window, history, paid_by_wallet, created_at FROM orders`;
-const toOrder = (r: OrderRow): Order => ({
+export const toOrder = (r: OrderRow): Order => ({
   id: r.id,
   checkoutId: r.checkout_id,
   providerId: r.provider_id,
@@ -491,7 +491,7 @@ async function insertOrder(c: Queryable, userId: string, o: Order, paidByWallet:
   );
 }
 
-async function saveOrder(c: Queryable, o: Order) {
+export async function saveOrder(c: Queryable, o: Order) {
   await c.query("UPDATE orders SET state = $2, version = $3, history = $4 WHERE id = $1", [
     o.id,
     o.state,
@@ -500,7 +500,7 @@ async function saveOrder(c: Queryable, o: Order) {
   ]);
 }
 
-interface BookingRow {
+export interface BookingRow {
   id: string;
   order_id: string;
   provider_id: string;
@@ -514,7 +514,7 @@ interface BookingRow {
   decline_reason: string | null;
   created_at: Date;
 }
-const toBooking = (r: BookingRow): Booking => ({
+export const toBooking = (r: BookingRow): Booking => ({
   id: r.id,
   orderId: r.order_id,
   providerId: r.provider_id,
@@ -528,7 +528,7 @@ const toBooking = (r: BookingRow): Booking => ({
   ...(r.decline_reason ? { declineReason: r.decline_reason } : {}),
   createdAt: r.created_at.toISOString(),
 });
-const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, hours, starts_at, ends_at, state, version,
+export const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, hours, starts_at, ends_at, state, version,
                             decline_reason, created_at FROM bookings`;
 
 /**
@@ -591,7 +591,7 @@ async function createBookings(c: Queryable, o: Order): Promise<Order> {
   return order;
 }
 
-const newestFirst = (x: Order, y: Order) =>
+export const newestFirst = (x: Order, y: Order) =>
   x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : x.id < y.id ? 1 : -1;
 
 export async function listOrders(db: Queryable, userId: string): Promise<Order[]> {
@@ -599,7 +599,7 @@ export async function listOrders(db: Queryable, userId: string): Promise<Order[]
   return rows.map(toOrder).sort(newestFirst);
 }
 
-async function loadOrder(c: Queryable, id: string, lock = false) {
+export async function loadOrder(c: Queryable, id: string, lock = false) {
   const { rows } = await c.query<OrderRow>(`${ORDER_SQL} WHERE id = $1${lock ? " FOR UPDATE" : ""}`, [id]);
   return rows[0];
 }
