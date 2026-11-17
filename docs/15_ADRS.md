@@ -160,3 +160,13 @@ The product owner accepted the four recommendations from the M5 self-review on 2
 (4) **A service order reads as a booking.** The customer apps say "Hours" for services, ask for a "Service address" (or "Delivery and service address" when mixed), show "Your booking" with each booking's time, length and state, follow a service-only order through booking steps instead of delivery steps, and name its state in booking words.
 Not changed: the event's own length (`durationHours`) doesn't change service hours, and order delivery windows keep the time chosen at checkout.
 Status ACCEPTED (product owner, 2026-11-07).
+
+## ADR-028: CI on the owner's own runner
+
+**Context.** On 2026-11-17 every GitHub Actions job started ending in 2 to 3 seconds with no steps. The annotation says recent account payments failed or the spending limit must be raised. The repository is private and owned by a personal account, so hosted minutes are billed to that account. The code was not the cause: main's own run after PR #19 died the same way.
+
+**Decision.** Where CI runs is the repository variable `CI_RUNNER`, read by both jobs as `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}`. Set to `self-hosted`, jobs run on runners registered on the owner's PC (Ubuntu in WSL2 with Docker, since the `checks` job uses a PostgreSQL service container). Deleting the variable sends CI back to GitHub-hosted runners with no code change.
+
+**Consequences.** A job with no runner online waits in the queue instead of failing; delete `CI_RUNNER` to unblock it. A self-hosted runner runs whatever a branch contains on that machine: acceptable while only the owner and Claude push to this private repository, and to be re-checked before accepting any pull request from someone else. Two runners let the two jobs run in parallel.
+
+Status ACCEPTED (product owner asked for it, 2026-11-17). Not yet proven: survival across reboots and sleep.

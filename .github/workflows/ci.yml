@@ -15,7 +15,9 @@ permissions:
 jobs:
   checks:
     name: Format, lint, typecheck, audit, unit, contract and security tests, build
-    runs-on: ubuntu-latest
+    # Where CI runs is a repository variable: set CI_RUNNER=self-hosted to use the owner's own runner,
+    # delete it to go back to GitHub-hosted runners (ADR-028).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     # apps/api tests run against a real PostgreSQL (docs/19_M6_PLAN.md, M6.1).
     services:
@@ -60,7 +62,9 @@ jobs:
 
   e2e:
     name: Playwright (per-app smoke, cross-app shared simulator, accessibility)
-    runs-on: ubuntu-latest
+    # Where CI runs is a repository variable: set CI_RUNNER=self-hosted to use the owner's own runner,
+    # delete it to go back to GitHub-hosted runners (ADR-028).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
