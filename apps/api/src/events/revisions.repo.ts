@@ -495,6 +495,21 @@ async function applyItemChanges(
   }
   await releaseStock(c, back);
 
+  // Provider calendars next, in id order, before any booking is moved, lengthened or created: as in
+  // checkout and acceptBooking, so a concurrent booking can't take the same slot (invariant 3).
+  const rescheduled = next.dateTime !== e.details.dateTime;
+  const calendars = [
+    ...new Set([
+      ...extra.keys(),
+      ...extended.map((x) => x.booking.providerId),
+      ...(rescheduled ? bookings.map((b) => b.providerId) : []),
+    ]),
+  ].sort();
+  if (calendars.length)
+    await c.query("SELECT 1 FROM organizations WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE", [
+      calendars,
+    ]);
+
   for (const { booking: b, delta } of extended) {
     const row = orders.get(b.orderId)!;
     const lines = row.lines.map((l) => (l.itemId === b.itemId ? { ...l, quantity: l.quantity + delta } : l));
@@ -505,10 +520,6 @@ async function applyItemChanges(
   }
 
   const providers = [...extra.keys()].sort();
-  if (providers.length)
-    await c.query("SELECT 1 FROM organizations WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE", [
-      providers,
-    ]);
   for (const providerId of providers) {
     const lines = extra.get(providerId)!;
     for (const l of lines)
