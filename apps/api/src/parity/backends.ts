@@ -278,7 +278,9 @@ export async function simulatorBackend(): Promise<Backend> {
 /** The production API through the apps' own REST client (M6.6a), signed in with the development provider. */
 export async function apiBackend(): Promise<Backend> {
   const { base } = await startApi(await demoDatabase(), { simulation: true });
-  return overMockApi("api", createRestApi({ baseUrl: base, customerActorId: ACTOR.customerA }));
+  // The origin, as apps configure it; the client adds /v1.
+  const origin = base.replace(/\/v1$/, "");
+  return overMockApi("api", createRestApi({ baseUrl: origin, customerActorId: ACTOR.customerA }));
 }
 
 /**

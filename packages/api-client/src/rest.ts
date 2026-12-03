@@ -175,7 +175,7 @@ export interface SessionSource {
 }
 
 export interface RestApiOptions {
-  /** The API origin, e.g. http://localhost:4200 */
+  /** The API origin, e.g. http://localhost:4200 (`/v1` is added), or its `/v1` root. */
   baseUrl: string;
   /** Actor the customer facet acts as. */
   customerActorId: string;
@@ -192,6 +192,12 @@ type Envelope = {
 
 const failed = (message: string, code: ErrorCode = "DEPENDENCY_UNAVAILABLE") =>
   new ApiError(code, message, "client");
+
+/** The API serves every route under /v1: an origin gets it added, a URL that has it is kept. */
+export const apiRoot = (baseUrl: string) => {
+  const b = baseUrl.replace(/\/+$/, "");
+  return /\/v1$/.test(b) ? b : `${b}/v1`;
+};
 
 /** One request with a timeout; network failures and non-JSON answers become ApiErrors. */
 async function send(
@@ -213,7 +219,9 @@ async function send(
     }
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw failed("The API could not be reached. Nothing was changed; please retry.");
+    // The request may have reached the server and committed before the answer was lost: say so,
+    // rather than promising nothing changed. Keyed commands and reads are retried by the caller.
+    throw failed("No answer from the API. Your change may or may not have been saved; refresh to check.");
   } finally {
     clearTimeout(timer);
   }
@@ -228,7 +236,7 @@ export function devSessions(opts: {
   fetch?: typeof fetch;
   timeoutMs?: number;
 }): SessionSource {
-  const base = opts.baseUrl.replace(/\/$/, "");
+  const base = apiRoot(opts.baseUrl);
   const f = opts.fetch ?? fetch.bind(globalThis);
   const tokens = new Map<string, Promise<string>>();
   return {
@@ -266,7 +274,7 @@ export function devSessions(opts: {
 
 /** The whole MockApi surface over the production API. */
 export function createRestApi(opts: RestApiOptions): MockApi {
-  const base = opts.baseUrl.replace(/\/$/, "");
+  const base = apiRoot(opts.baseUrl);
   const f = opts.fetch ?? fetch.bind(globalThis);
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const sessions = opts.sessions ?? devSessions({ baseUrl: base, fetch: f, timeoutMs });
