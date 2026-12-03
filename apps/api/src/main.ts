@@ -4,6 +4,7 @@ import { Database } from "./db/database";
 import { migrate } from "./db/migrate";
 import { hasData, seedDemoWorld } from "./seed/demo-world";
 import { Logger } from "./platform/logger";
+import { expireDueSubstitutions } from "./fulfillment/substitutions.repo";
 
 const config = loadConfig();
 const logger = new Logger();
@@ -21,8 +22,17 @@ const app = await createApp(db, { logger, authProvider: config.authProvider });
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });
 
+// Substitution proposals whose time limit passed expire even when nobody looks at them (REQ-SUB-01).
+const sweeper = setInterval(() => {
+  expireDueSubstitutions(db)
+    .then((n) => n && logger.info("substitutions expired", { orders: n }))
+    .catch((e: Error) => logger.error("substitution expiry failed", { error: e.name }));
+}, 60_000);
+sweeper.unref();
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
+    clearInterval(sweeper);
     await app.close();
     await db.close();
     process.exit(0);

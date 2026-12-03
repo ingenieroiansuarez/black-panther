@@ -1,6 +1,8 @@
 import type { CatalogItem, EventDetails } from "@bp/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  trackingProgress,
+  SHORTAGE_ORDER_STATES,
   EVENT_TRANSITIONS,
   REVISION_TRANSITIONS,
   SUBSTITUTION_TRANSITIONS,
@@ -69,6 +71,19 @@ describe("substitute suggester", () => {
       item: null,
       rationale: ["sub.why.noneInStock"],
     });
+  });
+});
+
+describe("tracking and shortages (M6.4b)", () => {
+  it("progress follows the delivery; an order with none is either done or not started", () => {
+    expect(trackingProgress(null, "CREATED")).toBe(0);
+    expect(trackingProgress(null, "FULFILLED")).toBe(1);
+    expect(trackingProgress("ASSIGNED", "READY")).toBe(0.15);
+    expect(trackingProgress("DELIVERED", "FULFILLED")).toBe(1);
+    expect(trackingProgress("RETURNED", "FULFILLMENT_FAILED")).toBe(0);
+  });
+  it("a store reports a shortage only before the order is handed over", () => {
+    expect(SHORTAGE_ORDER_STATES).toEqual(["CREATED", "ACCEPTED", "PREPARING"]);
   });
 });
 

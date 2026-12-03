@@ -82,11 +82,10 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     for (const a of ACTORS) {
       const [shop, orders] = COMMERCE[a.id]!;
       const token = await api.signIn(a.id);
-      for (const path of ["/cart", "/orders", "/wallet", "/addresses"])
+      for (const path of ["/cart", "/orders", "/wallet", "/addresses", "/substitutions"])
         expect((await api.call("GET", path, { token })).status, `${a.name} ${path}`).toBe(shop ? 200 : 403);
-      expect((await api.call("GET", "/partner/orders", { token })).status, `${a.name} orders`).toBe(
-        orders ? 200 : 403
-      );
+      for (const path of ["/partner/orders", "/partner/substitutions"])
+        expect((await api.call("GET", path, { token })).status, `${a.name} ${path}`).toBe(orders ? 200 : 403);
     }
   });
 

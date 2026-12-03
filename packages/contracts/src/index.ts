@@ -187,6 +187,12 @@ export const CompleteDelivery = z.object({
 });
 export type CompleteDelivery = z.infer<typeof CompleteDelivery>;
 
+/* M6.4b request bodies: a store reports a short item; the customer answers the proposal. */
+export const ReportShortage = z.object({ itemId: Uuid, reason: z.string().max(2000) });
+export type ReportShortage = z.infer<typeof ReportShortage>;
+export const DecideSubstitution = z.object({ approve: z.boolean() });
+export type DecideSubstitution = z.infer<typeof DecideSubstitution>;
+
 export const OrderState = z.enum([
   "CREATED",
   "ACCEPTED",

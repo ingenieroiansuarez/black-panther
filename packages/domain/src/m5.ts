@@ -1,7 +1,9 @@
 import type {
   CatalogItem,
+  DeliveryState,
   EventDetails,
   EventState,
+  OrderState,
   RevisionImpact,
   RevisionState,
   SubstitutionState,
@@ -31,6 +33,36 @@ export function assertSubstitutionTransition(from: SubstitutionState, to: Substi
     });
   }
 }
+
+/** A store can report a short item only before the order is handed over (docs/05 "Substitution"). */
+export const SHORTAGE_ORDER_STATES: readonly OrderState[] = ["CREATED", "ACCEPTED", "PREPARING"];
+
+/** Orders that ended: nothing on them changes any more, so a pending proposal is retired with them. */
+export const CLOSED_ORDER_STATES: readonly OrderState[] = [
+  "REJECTED",
+  "CANCELLED",
+  "FULFILLED",
+  "FULFILLMENT_FAILED",
+];
+
+/** Customer tracking (docs/05 "Delivery"): how far along the route, simulated from the delivery state. */
+const DELIVERY_PROGRESS: Record<DeliveryState, number> = {
+  CREATED: 0.05,
+  UNASSIGNED: 0.05,
+  ASSIGNED: 0.15,
+  AT_PICKUP: 0.3,
+  PICKED_UP: 0.45,
+  IN_TRANSIT: 0.65,
+  AT_DROPOFF: 0.9,
+  DELIVERED: 1,
+  DELIVERY_FAILED: 0.9,
+  RETURNING: 0.5,
+  RETURNED: 0,
+};
+
+/** 0..1 along the route; an order with no delivery is either done (1) or not started (0). */
+export const trackingProgress = (deliveryState: DeliveryState | null, orderState: OrderState): number =>
+  deliveryState ? DELIVERY_PROGRESS[deliveryState] : orderState === "FULFILLED" ? 1 : 0;
 
 /** How long a customer has to answer before the proposal expires and the item is removed. */
 export const SUBSTITUTION_TTL_MINUTES = 30;

@@ -17,25 +17,23 @@ import {
   needsDelivery,
   orderPathForBookings,
   recipientCheckRequired,
-  REFUNDED_ENDINGS,
-  remainingPath,
-  transitionOrder,
   type OpsAction,
 } from "@bp/domain";
 import {
   BOOKING_SQL,
   loadOrder,
-  saveOrder,
   toBooking,
   toOrder,
   type BookingRow,
   type OrderRow,
 } from "../commerce/commerce.repo";
-import { refundOrder } from "../commerce/ledger";
 import type { Database, Queryable } from "../db/database";
 import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
+import { iso, moveOrder, releaseStock } from "./order-moves";
+import { releasableLines } from "./pending-substitution";
+import { blockOnSubstitution } from "./substitutions.repo";
 
 /*
  * Fulfillment (docs/06 "Partner", "Dispatch", "Driver", "Professional"; FLOW-001, FLOW-004): the store
@@ -43,9 +41,6 @@ import { appendEvent } from "../platform/outbox";
  * delivers or returns; the professional works the booking. Same rules as the simulator, from
  * @bp/domain. Locks are taken order first, then its bookings or delivery, so commands never deadlock.
  */
-
-const iso = () => new Date().toISOString();
-type Who = "PROVIDER" | "SYSTEM" | "CUSTOMER";
 
 /** Every command writes one audit row and runs in one transaction. */
 const command = <T>(
@@ -69,51 +64,6 @@ async function orderFor(c: Queryable, actor: Actor, id: string, action: OpsActio
   authorize(actor, action, row.provider_id);
   assertVersion(row.version, expected);
   return row;
-}
-
-/**
- * Walks the order along `path` (steps already passed are skipped). An order that ends unfulfilled is
- * refunded: to the wallet when the wallet paid, otherwise to the simulated card.
- */
-async function moveOrder(
-  c: Queryable,
-  row: OrderRow,
-  path: Order["state"][],
-  who: Who,
-  correlationId: string
-) {
-  let o = toOrder(row);
-  const steps = remainingPath(o.state, path);
-  for (const to of steps) {
-    o = transitionOrder(o, to, who, iso());
-    if (REFUNDED_ENDINGS.includes(to))
-      await refundOrder(
-        c,
-        { id: o.id, userId: row.user_id, total: o.total, paidByWallet: row.paid_by_wallet },
-        `wallet.reason.order_${to.toLowerCase()}`
-      );
-  }
-  if (steps.length) {
-    await saveOrder(c, o);
-    await appendEvent(c, {
-      topic: "order.updated",
-      aggregateType: "Order",
-      aggregateId: o.id,
-      payload: { state: o.state },
-      correlationId,
-    });
-  }
-  return { ...row, state: o.state, version: o.version, history: o.history };
-}
-
-/** Puts stock back on the shelf, in item id order (the order checkout locks stock rows in). */
-async function releaseStock(c: Queryable, lines: readonly { itemId: string; quantity: number }[]) {
-  const byItem = [...lines].sort((x, y) => (x.itemId < y.itemId ? -1 : x.itemId > y.itemId ? 1 : 0));
-  for (const l of byItem)
-    await c.query("UPDATE inventory_levels SET available = available + $2 WHERE item_id = $1", [
-      l.itemId,
-      l.quantity,
-    ]);
 }
 
 const notAlready = (row: OrderRow, to: Order["state"]) => {
@@ -141,22 +91,23 @@ export const rejectOrder = (
     if (row.state !== "CREATED")
       throw new ApiError("INVALID_TRANSITION", `Order cannot go from ${row.state} to REJECTED`);
     if (!reason.trim()) throw new ApiError("VALIDATION_FAILED", "A reason is required");
-    await releaseStock(c, row.lines);
+    await releaseStock(c, await releasableLines(c, row.id, row.lines));
     return toOrder(await moveOrder(c, row, ["REJECTED"], "PROVIDER", cid));
   });
 
 export const startPreparing = (db: Database, actor: Actor, id: string, v: number | undefined, cid: string) =>
   command(db, actor, "order.prepare", cid, async (c) => {
-    const row = await orderFor(c, actor, id, "order.prepare", v);
-    notAlready(row, "PREPARING");
+    notAlready(await orderFor(c, actor, id, "order.prepare", v), "PREPARING");
+    // The order waits while the customer still has to answer a substitution (REQ-SUB-01).
+    const row = await blockOnSubstitution(c, id, cid);
     return toOrder(await moveOrder(c, row, ["PREPARING"], "PROVIDER", cid));
   });
 
 /** Ready: products and rentals get a delivery for dispatch; anything else is handed over at once. */
 export const markReady = (db: Database, actor: Actor, id: string, v: number | undefined, cid: string) =>
   command(db, actor, "order.ready", cid, async (c) => {
-    let row = await orderFor(c, actor, id, "order.prepare", v);
-    notAlready(row, "READY");
+    notAlready(await orderFor(c, actor, id, "order.prepare", v), "READY");
+    let row = await blockOnSubstitution(c, id, cid);
     row = await moveOrder(c, row, ["READY"], "PROVIDER", cid);
     if (!needsDelivery(row.lines))
       return toOrder(await moveOrder(c, row, ["FULFILLING", "FULFILLED"], "PROVIDER", cid));
@@ -331,7 +282,7 @@ async function syncOrder(c: Queryable, order: OrderRow, cid: string) {
   ).rows.map((r) => r.state);
   const plan = orderPathForBookings(order.state, states);
   if (!plan) return;
-  if (plan.releaseStock) await releaseStock(c, order.lines);
+  if (plan.releaseStock) await releaseStock(c, await releasableLines(c, order.id, order.lines));
   await moveOrder(c, order, plan.path, "PROVIDER", cid);
 }
 

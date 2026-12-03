@@ -5,11 +5,13 @@ import { parse } from "yaml";
 import {
   AdjustInventory,
   CompleteDelivery,
+  DecideSubstitution,
   DriverAvailability,
   InventoryPosition,
   NoteBody,
   OfferDelivery,
   ReasonBody,
+  ReportShortage,
   AddCartLine,
   Address,
   Booking,
@@ -147,6 +149,8 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       NoteBody,
       OfferDelivery,
       ReasonBody,
+      ReportShortage,
+      DecideSubstitution,
     };
     for (const [name, z] of Object.entries(objects)) {
       expect(required(z.shape), name).toEqual([...schemas[name].required].sort());

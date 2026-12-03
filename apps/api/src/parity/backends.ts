@@ -22,7 +22,9 @@ import type {
   CreateCheckoutSession,
   ItemKind,
   Order,
+  OrderTracking,
   Provider,
+  Substitution,
   Wallet,
 } from "@bp/contracts";
 import { createSimServer } from "@bp/simulator-api/server";
@@ -59,7 +61,9 @@ export type FulfillmentOp =
   | "completeDelivery"
   | "reportException"
   | "startReturn"
-  | "confirmReturned";
+  | "confirmReturned"
+  | "listSubstitutions"
+  | "reportShortage";
 
 type Route = [method: string, path: string, body?: unknown, version?: number];
 /** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
@@ -97,6 +101,13 @@ const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]
   reportException: (id, reason, v) => ["POST", `/deliveries/${id}/exception`, { reason }, v],
   startReturn: (id, v) => ["POST", `/deliveries/${id}/return`, {}, v],
   confirmReturned: (id, v) => ["POST", `/deliveries/${id}/returned`, {}, v],
+  listSubstitutions: () => ["GET", "/partner/substitutions"],
+  reportShortage: (orderId, itemId, reason, v) => [
+    "POST",
+    `/partner/orders/${orderId}/shortages`,
+    { itemId, reason },
+    v,
+  ],
 };
 
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
@@ -148,6 +159,11 @@ export interface Backend {
     approve: boolean,
     version?: number
   ): Promise<Outcome<Order>>;
+
+  /* M6.4b: Customer A's substitutions and delivery tracking. */
+  substitutions(): Promise<Outcome<Substitution[]>>;
+  decideSubstitution(id: string, approve: boolean, version?: number): Promise<Outcome<Substitution>>;
+  tracking(orderId: string): Promise<Outcome<OrderTracking>>;
 }
 
 const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
@@ -189,6 +205,9 @@ function overMockApi(name: string, api: MockApi): Backend {
     providerOrders: (actorId) => settle(api.ops(actorId).listOrders()),
     decideCancellation: (actorId, id, approve, version) =>
       settle(api.ops(actorId).decideCancellation(id, approve, version)),
+    substitutions: () => settle(api.listSubstitutions()),
+    decideSubstitution: (id, approve, version) => settle(api.decideSubstitution(id, approve, version)),
+    tracking: (orderId) => settle(api.getOrderTracking(orderId)),
   };
 }
 
@@ -298,5 +317,15 @@ export async function apiBackend(): Promise<Backend> {
           body: { approve },
         })
       ),
+    substitutions: async () => outcome(http.call("GET", "/substitutions", await asCustomer())),
+    decideSubstitution: async (id, approve, version) =>
+      outcome(
+        http.call("POST", `/substitutions/${id}/decision`, {
+          ...(await asCustomer()),
+          ...(version !== undefined ? { headers: { "if-match": String(version) } } : {}),
+          body: { approve },
+        })
+      ),
+    tracking: async (orderId) => outcome(http.call("GET", `/orders/${orderId}/tracking`, await asCustomer())),
   };
 }

@@ -113,22 +113,39 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/EventDraft' }
+  /substitutions:
+    get:
+      operationId: listSubstitutions
+      description: Substitutions proposed on the customer's own orders, newest first. Proposals past their time limit are expired first.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Substitutions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Substitution' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /substitutions/{id}/decision:
     post:
       operationId: decideSubstitution
-      description: Customer approves or removes a proposed substitution; approval revalidates stock and price.
+      description: >-
+        Customer approves or removes a proposed substitution (REQ-SUB-01). Approval revalidates the
+        alternative's listing, price and stock and settles the price difference; removing takes the item
+        off the order and refunds it. A proposal past its time limit is expired instead and returned.
+      security: [{ bearer: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The version you loaded' }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [approve, expectedVersion]
-              properties:
-                approve: { type: boolean }
-                expectedVersion: { type: integer, minimum: 1 }
+            schema: { $ref: '#/components/schemas/DecideSubstitution' }
       responses:
         '200':
           description: Decided substitution
@@ -139,6 +156,76 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/Substitution' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /orders/{id}/tracking:
+    get:
+      operationId: getOrderTracking
+      description: What the customer may see of the order's delivery (state, driver display name, simulated progress); no location history or contact details.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Tracking
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/OrderTracking' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /partner/substitutions:
+    get:
+      operationId: listProviderSubstitutions
+      description: Substitutions on the caller's organization's orders (every one for platform roles), newest first (order.read).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Substitutions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Substitution' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/orders/{id}/shortages:
+    post:
+      operationId: reportShortage
+      description: >-
+        The store reports a stocked item it can't supply (substitution.propose). Its stock drops to zero,
+        Panther AI's deterministic stand-in proposes a curated alternative (or none), and the order waits
+        for the customer's answer before it can be prepared or handed over.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The order version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportShortage' }
+      responses:
+        '201':
+          description: Proposal waiting for the customer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Substitution' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /events/{id}/revisions:
     post:
@@ -1590,6 +1677,17 @@ components:
         version: { type: integer, minimum: 1 }
         declineReason: { type: string }
         createdAt: { type: string, format: date-time }
+    ReportShortage:
+      type: object
+      required: [itemId, reason]
+      properties:
+        itemId: { type: string, format: uuid }
+        reason: { type: string, maxLength: 2000, description: 'Must not be blank; stored up to 280 characters' }
+    DecideSubstitution:
+      type: object
+      required: [approve]
+      properties:
+        approve: { type: boolean, description: 'true takes the alternative; false removes the item' }
     ReasonBody:
       type: object
       required: [reason]

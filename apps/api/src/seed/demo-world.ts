@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ACTOR, ACTORS, CATALOG, PROVIDERS, SEED_ADDRESSES } from "@bp/api-client";
+import { ACTOR, ACTORS, CATALOG, PROVIDERS, SEED_ADDRESSES, SIMILAR_ITEMS } from "@bp/api-client";
 import type { Queryable } from "../db/database";
 
 /** A stable membership id per demo actor, so tests and the simulator line up. */
@@ -50,6 +50,13 @@ export async function seedDemoWorld(client: Queryable): Promise<void> {
       ]);
     }
   }
+  // The curated alternatives a substitution may propose, in order of preference.
+  for (const [itemId, similar] of Object.entries(SIMILAR_ITEMS))
+    for (const [i, similarId] of similar.entries())
+      await client.query(
+        "INSERT INTO catalog_similar_items (item_id, similar_item_id, rank) VALUES ($1, $2, $3)",
+        [itemId, similarId, i + 1]
+      );
   // Driver A starts the day online, Driver B offline, as in the simulator.
   await client.query("INSERT INTO driver_availability (user_id, online) VALUES ($1, true), ($2, false)", [
     ACTOR.driverA,
