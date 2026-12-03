@@ -198,6 +198,38 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     }
   });
 
+  it("notifications: every role with something to hear has a feed; only organizers read timelines", async () => {
+    // [notification feed, event timeline]
+    const NOTIFY: Record<string, [boolean, boolean]> = {
+      [ACTOR.customerA]: [true, true],
+      [ACTOR.partnerHarbor]: [true, false],
+      [ACTOR.partnerGaslamp]: [true, false],
+      [ACTOR.bartender1]: [true, false],
+      [ACTOR.driverA]: [false, false],
+      [ACTOR.driverB]: [false, false],
+      [ACTOR.dispatcher]: [true, false],
+      [ACTOR.support]: [true, false],
+      [ACTOR.orgAdmin]: [true, false],
+      [ACTOR.partnerEventCo]: [true, false],
+      [ACTOR.djCoastal]: [true, false],
+    };
+    expect(Object.keys(NOTIFY).sort()).toEqual(ACTORS.map((a) => a.id).sort());
+    for (const a of ACTORS) {
+      const [feed, timeline] = NOTIFY[a.id]!;
+      const token = await api.signIn(a.id);
+      expect((await api.call("GET", "/notifications", { token })).status, `${a.name} feed`).toBe(
+        feed ? 200 : 403
+      );
+      const read = await api.call("POST", "/notifications/read", { token, body: { upToSequence: 0 } });
+      expect(read.status, `${a.name} read`).toBe(feed ? 200 : 403);
+      // An organizer learns the event doesn't exist; nobody else does.
+      expect(
+        (await api.call("GET", `/events/${randomUUID()}/timeline`, { token })).status,
+        `${a.name} timeline`
+      ).toBe(timeline ? 404 : 403);
+    }
+  });
+
   it("the platform can hide a provider's listing but never set its price", async () => {
     const token = await api.signIn(ACTOR.orgAdmin);
     const r = await api.call("PATCH", `/partner/catalog/${ITEM.tonic}`, {

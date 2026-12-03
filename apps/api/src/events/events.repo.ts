@@ -353,7 +353,8 @@ async function postMessage(
   e: EventRow,
   author: EventMessage["author"],
   body: string,
-  correlationId: string
+  correlationId: string,
+  organizationId: string | null = null
 ) {
   const text = body.trim();
   if (!text) throw new ApiError("VALIDATION_FAILED", "Write a message first");
@@ -365,7 +366,13 @@ async function postMessage(
     "INSERT INTO event_messages (id, event_id, author, author_id, body, at) VALUES ($1, $2, $3, $4, $5, $6)",
     [m.id, m.eventId, m.author, m.authorId, m.body, m.at]
   );
-  await audit(c, { actorId: authorId, command: "event.postMessage", outcome: "OK", correlationId });
+  await audit(c, {
+    actorId: authorId,
+    organizationId,
+    command: "event.postMessage",
+    outcome: "OK",
+    correlationId,
+  });
   await appendEvent(c, {
     topic: "event.message_posted",
     aggregateType: "Event",
@@ -423,7 +430,15 @@ export async function listOpsEventMessages(db: Queryable, actor: Actor, eventId:
 export const postOpsEventMessage = (db: Database, actor: Actor, eventId: string, body: string, cid: string) =>
   db.tx(async (c) => {
     authorize(actor, "event.operate");
-    return postMessage(c, actor.id, await eventOrFail(c, eventId, true), "TEAM", body, cid);
+    return postMessage(
+      c,
+      actor.id,
+      await eventOrFail(c, eventId, true),
+      "TEAM",
+      body,
+      cid,
+      actor.organizationId
+    );
   });
 
 /** Forward steps and hold (event.operate). Cancelling has consequences for every order: see cancelEvent. */
@@ -439,8 +454,13 @@ export const advanceEvent = (db: Database, actor: Actor, id: string, to: EventSt
     if (to === "COMPLETED") await sameReviewing(c, id, reviewing);
     const at = iso();
     await c.query("UPDATE events SET state = $2, updated_at = $3 WHERE id = $1", [id, to, at]);
-    await withdrawReviewing(c, reviewing, correlationId);
-    await audit(c, { actorId: actor.id, command: "event.advance", outcome: "OK", correlationId });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: "event.advance",
+      outcome: "OK",
+      correlationId,
+    });
     await appendEvent(c, {
       topic: `event.${to.toLowerCase()}`,
       aggregateType: "Event",
@@ -448,6 +468,8 @@ export const advanceEvent = (db: Database, actor: Actor, id: string, to: EventSt
       payload: { state: to },
       correlationId,
     });
+    // Journaled after the event's own move, as the engine does.
+    await withdrawReviewing(c, reviewing, correlationId);
     return toEvent({ ...row, state: to, updated_at: new Date(at) });
   });
 
@@ -511,8 +533,13 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
       "UPDATE events SET state = 'CANCELLED', cancel_reason = $2, updated_at = $3 WHERE id = $1",
       [id, why, at]
     );
-    await withdrawReviewing(c, reviewing, correlationId);
-    await audit(c, { actorId: actor.id, command: "event.cancel", outcome: "OK", correlationId });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: "event.cancel",
+      outcome: "OK",
+      correlationId,
+    });
     await appendEvent(c, {
       topic: "event.cancelled",
       aggregateType: "Event",
@@ -520,5 +547,7 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
       payload: { orderIds: plan.cancel },
       correlationId,
     });
+    // Journaled after the event's own move, as the engine does.
+    await withdrawReviewing(c, reviewing, correlationId);
     return toEvent({ ...row, state: "CANCELLED", updated_at: new Date(at) });
   });

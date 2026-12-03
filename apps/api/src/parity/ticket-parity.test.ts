@@ -1,7 +1,19 @@
 import { ACTOR, ITEM, SEED_ADDRESSES } from "@bp/api-client";
 import type { Cart, CheckoutSession, Order, SupportTicket } from "@bp/contracts";
-import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome } from "./backends";
+import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome, feeds } from "./backends";
 import { normalize } from "./normalize";
+
+const STAFF = [
+  ACTOR.partnerHarbor,
+  ACTOR.partnerGaslamp,
+  ACTOR.bartender1,
+  ACTOR.djCoastal,
+  ACTOR.partnerEventCo,
+  ACTOR.driverA,
+  ACTOR.dispatcher,
+  ACTOR.support,
+  ACTOR.orgAdmin,
+];
 
 const ok = <T>(o: Outcome<T>): T => {
   if ("error" in o) throw new Error(`expected success, got ${o.error}`);
@@ -130,6 +142,18 @@ async function script(b: Backend) {
   t.supportQueue = sorted((await b.ops(ACTOR.support, "listTickets")) as Outcome<SupportTicket[]>);
   t.supportReads = await ops(ACTOR.support, "getTicket", t1.id);
   t.wallet = await b.wallet();
+  // M6.5c3: what each profile was told; reading moves forward only and never past the journal.
+  t.feeds = await feeds(b, STAFF);
+  const mine = await b.notifications();
+  const newest = "error" in mine ? 0 : (mine.ok.items[0]?.sequence ?? 0);
+  t.badRead = await b.markRead(-1);
+  t.customerReadsAll = "error" in (await b.markRead(newest)) ? "failed" : await feeds(b, []);
+  t.customerReadsBack = "error" in (await b.markRead(0)) ? "failed" : await feeds(b, []);
+  t.supportReadsAll =
+    "error" in (await b.ops(ACTOR.support, "markNotificationsRead", 10_000_000))
+      ? "failed"
+      : await feeds(b, [ACTOR.support]);
+  t.driverRead = await b.ops(ACTOR.driverA, "markNotificationsRead", 1);
   return t;
 }
 
@@ -157,6 +181,17 @@ describe("parity: support tickets behave the same on the engine, the simulator a
     });
     expect(memory.creditNoOrder).toEqual({ error: "VALIDATION_FAILED" });
     expect(memory.wallet).toMatchObject({ ok: { balance: { minorUnits: 1000 } } });
+    // Notifications: the customer heard about the agent's replies and resolutions, support about
+    // new and reopened requests; reading moves forward only; a driver has no feed.
+    const f = memory.feeds as Record<string, { ok: { unread: number; items: { type: string }[] } }>;
+    expect(f.customer!.ok.items.map((n) => n.type)).toContain("ticket_resolved");
+    expect(f[ACTOR.support]!.ok.items.map((n) => n.type)).toContain("ticket_reopened");
+    expect(f[ACTOR.driverA]).toEqual({ error: "FORBIDDEN_SCOPE" });
+    expect(memory.badRead).toEqual({ error: "VALIDATION_FAILED" });
+    expect(memory.customerReadsAll).toMatchObject({ customer: { ok: { unread: 0 } } });
+    expect(memory.customerReadsBack).toMatchObject({ customer: { ok: { unread: 0 } } });
+    expect(memory.supportReadsAll).toMatchObject({ [ACTOR.support]: { ok: { unread: 0 } } });
+    expect(memory.driverRead).toEqual({ error: "FORBIDDEN_SCOPE" });
     const expected = normalize(memory) as Record<string, unknown>;
     for (const [i, run] of runs.slice(1).entries()) {
       const actual = normalize(run) as Record<string, unknown>;

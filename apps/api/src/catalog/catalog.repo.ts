@@ -128,7 +128,13 @@ export async function updateListing(
         [itemId, next.priceMinor, next.active, next.version, before.version]
       );
       assertVersionMatched(updated, "The listing");
-      await audit(c, { actorId: actor.id, command: "catalog.updateListing", outcome: "OK", correlationId });
+      await audit(c, {
+        actorId: actor.id,
+        organizationId: actor.organizationId,
+        command: "catalog.updateListing",
+        outcome: "OK",
+        correlationId,
+      });
       await appendEvent(c, {
         topic: "catalog.listing_updated",
         aggregateType: "CatalogItem",

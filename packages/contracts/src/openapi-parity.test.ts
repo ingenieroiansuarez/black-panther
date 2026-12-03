@@ -20,6 +20,7 @@ import {
   EventDraftItem,
   NewEventDraft,
   OpenTicket,
+  MarkNotificationsRead,
   PostEventMessage,
   ProposeEventRevision,
   ResolveTicket,
@@ -223,6 +224,11 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
     }
     expect(schemas.ResolveTicket.properties.action.enum).toEqual(ResolveTicket.shape.action.options);
+  });
+
+  it("M6.5c3 notification schemas match", () => {
+    expect(Object.keys(MarkNotificationsRead.shape)).toEqual(schemas.MarkNotificationsRead.required);
+    expect(Object.keys(MarkNotificationsRead.shape)).toEqual(Object.keys(schemas.MarkNotificationsRead.properties));
   });
 
   it("HealthStatus matches", () => {

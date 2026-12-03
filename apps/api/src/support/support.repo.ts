@@ -327,7 +327,13 @@ export const assignTicket = (db: Database, a: Actor, id: string, expected: numbe
         allowedActions: [],
       });
     const next = await setTicket(c, t, to, cid, { assignee_id: a.id }, "ticket.assigned");
-    await audit(c, { actorId: a.id, command: "ticket.assign", outcome: "OK", correlationId: cid });
+    await audit(c, {
+      actorId: a.id,
+      organizationId: a.organizationId,
+      command: "ticket.assign",
+      outcome: "OK",
+      correlationId: cid,
+    });
     return one(c, next);
   });
 
@@ -356,7 +362,13 @@ export const replyOpsTicket = (
       {},
       "ticket.agent_replied"
     );
-    await audit(c, { actorId: a.id, command: "ticket.reply", outcome: "OK", correlationId: cid });
+    await audit(c, {
+      actorId: a.id,
+      organizationId: a.organizationId,
+      command: "ticket.reply",
+      outcome: "OK",
+      correlationId: cid,
+    });
     return one(c, next);
   });
 
@@ -431,6 +443,12 @@ export const resolveTicket = (
         to: walletAccount(t.customer_id),
       });
     }
-    await audit(c, { actorId: a.id, command: "ticket.resolve", outcome: "OK", correlationId: cid });
+    await audit(c, {
+      actorId: a.id,
+      organizationId: a.organizationId,
+      command: "ticket.resolve",
+      outcome: "OK",
+      correlationId: cid,
+    });
     return one(c, next);
   });

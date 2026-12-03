@@ -9,6 +9,7 @@ import { FulfillmentController } from "./fulfillment/fulfillment.controller";
 import { SubstitutionsController } from "./fulfillment/substitutions.controller";
 import { EventsController } from "./events/events.controller";
 import { SupportController } from "./support/support.controller";
+import { NotificationsController } from "./notifications/notifications.controller";
 import { PAYMENT_ADAPTER, SimulatedPaymentAdapter } from "./commerce/payment-adapter";
 import { HealthController } from "./health/health.controller";
 import { DevAuthAdapter, NoAuthAdapter, type AuthAdapter } from "./identity/auth-adapter";
@@ -36,6 +37,7 @@ class AppModule {
         StreamController,
         EventsController,
         SupportController,
+        NotificationsController,
       ],
       providers: [
         { provide: Database, useValue: db },

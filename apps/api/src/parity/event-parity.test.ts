@@ -1,7 +1,27 @@
 import { ACTOR, ITEM, SEED_ADDRESSES } from "@bp/api-client";
 import type { Cart, CheckoutSession, EventDraft, EventRecord, Order } from "@bp/contracts";
-import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome } from "./backends";
+import {
+  apiBackend,
+  memoryBackend,
+  simulatorBackend,
+  type Backend,
+  type Outcome,
+  feeds,
+  timelineOf,
+} from "./backends";
 import { normalize } from "./normalize";
+
+const STAFF = [
+  ACTOR.partnerHarbor,
+  ACTOR.partnerGaslamp,
+  ACTOR.bartender1,
+  ACTOR.djCoastal,
+  ACTOR.partnerEventCo,
+  ACTOR.driverA,
+  ACTOR.dispatcher,
+  ACTOR.support,
+  ACTOR.orgAdmin,
+];
 
 const ok = <T>(o: Outcome<T>): T => {
   if ("error" in o) throw new Error(`expected success, got ${o.error}`);
@@ -145,6 +165,9 @@ async function script(b: Backend) {
       (p, q) => p.kind.localeCompare(q.kind) || p.amount.minorUnits - q.amount.minorUnits
     ),
   };
+  // M6.5c3: what each profile was told, and the event's history.
+  t.timeline = await timelineOf(b, event.id);
+  t.feeds = await feeds(b, STAFF);
   return t;
 }
 
@@ -170,6 +193,10 @@ describe("parity: private events behave the same on the engine, the simulator an
     // The tequila order is outside the event and survives its cancellation.
     const end = (memory.ordersAtEnd as Order[]).filter((o) => o.lines.some((l) => l.itemId === ITEM.tequila));
     expect(end).toMatchObject([{ state: "CREATED", lines: [{ itemId: ITEM.tequila }] }]);
+    // The organizer's history names who moved what.
+    expect(memory.timeline).toMatchObject({
+      ok: expect.arrayContaining([expect.objectContaining({ type: "event_cancelled", by: "TEAM" })]),
+    });
     const expected = normalize(memory) as Record<string, unknown>;
     for (const [i, run] of runs.slice(1).entries()) {
       const actual = normalize(run) as Record<string, unknown>;

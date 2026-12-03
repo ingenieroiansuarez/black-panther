@@ -134,7 +134,7 @@ async function removeOrderLine(c: Queryable, row: OrderRow, x: Substitution, cid
     );
     return;
   }
-  await saveOrderLines(c, row, lines, cid);
+  await saveOrderLines(c, row, lines, cid, "order.line_removed");
   await refundTo(c, row, x.originalUnitPrice.minorUnits * x.quantity, "wallet.reason.item_removed");
 }
 
@@ -320,7 +320,7 @@ export const decideSubstitution = (
               }
             : l
         );
-    await saveOrderLines(c, row, lines, cid);
+    await saveOrderLines(c, row, lines, cid, "order.line_substituted");
     const amount = { currency: row.currency, minorUnits: Math.abs(diff) };
     const source = { type: "ORDER" as const, id: row.id };
     if (diff > 0)
@@ -468,6 +468,12 @@ export const reportShortage = (
       payload: { orderId, state: x.state },
       correlationId: cid,
     });
-    await audit(c, { actorId: actor.id, command: "substitution.propose", outcome: "OK", correlationId: cid });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: "substitution.propose",
+      outcome: "OK",
+      correlationId: cid,
+    });
     return x;
   });

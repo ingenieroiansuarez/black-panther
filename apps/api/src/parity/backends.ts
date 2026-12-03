@@ -31,6 +31,8 @@ import type {
   Provider,
   Substitution,
   SupportTicket,
+  NotificationFeed,
+  TimelineEntry,
   Wallet,
 } from "@bp/contracts";
 import { createSimServer } from "@bp/simulator-api/server";
@@ -84,7 +86,10 @@ export type FulfillmentOp =
   | "getTicket"
   | "assignTicket"
   | "replyTicket"
-  | "resolveTicket";
+  | "resolveTicket"
+  // M6.5c3: notifications.
+  | "listNotifications"
+  | "markNotificationsRead";
 
 type Route = [method: string, path: string, body?: unknown, version?: number];
 /** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
@@ -150,6 +155,8 @@ const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]
     v,
   ],
   resolveTicket: (id, resolution, v) => ["POST", `/support/tickets/${id}/resolve`, resolution, v],
+  listNotifications: () => ["GET", "/notifications"],
+  markNotificationsRead: (upTo) => ["POST", "/notifications/read", { upToSequence: upTo }],
 };
 
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
@@ -239,6 +246,11 @@ export interface Backend {
   ticketSolved(id: string): Promise<Outcome<SupportTicket>>;
   closeTicket(id: string): Promise<Outcome<SupportTicket>>;
   reopenTicket(id: string, message: string): Promise<Outcome<SupportTicket>>;
+
+  /* M6.5c3: Customer A's notifications and an event's timeline. */
+  notifications(): Promise<Outcome<NotificationFeed>>;
+  markRead(upToSequence: number): Promise<Outcome<NotificationFeed>>;
+  timeline(eventId: string): Promise<Outcome<TimelineEntry[]>>;
 }
 
 const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
@@ -306,6 +318,9 @@ function overMockApi(name: string, api: MockApi): Backend {
     ticketSolved: (id) => settle(api.markTicketSolved(id)),
     closeTicket: (id) => settle(api.closeTicket(id)),
     reopenTicket: (id, message) => settle(api.reopenTicket(id, message)),
+    notifications: () => settle(api.listNotifications()),
+    markRead: (n) => settle(api.markNotificationsRead(n)),
+    timeline: (id) => settle(api.getEventTimeline(id)),
   };
 }
 
@@ -471,5 +486,108 @@ export async function apiBackend(): Promise<Backend> {
     closeTicket: async (id) => outcome(http.call("POST", `/tickets/${id}/close`, await asCustomer())),
     reopenTicket: async (id, message) =>
       outcome(http.call("POST", `/tickets/${id}/reopen`, { ...(await asCustomer()), body: { message } })),
+    notifications: async () => outcome(http.call("GET", "/notifications", await asCustomer())),
+    markRead: async (n) =>
+      outcome(
+        http.call("POST", "/notifications/read", { ...(await asCustomer()), body: { upToSequence: n } })
+      ),
+    timeline: async (id) => outcome(http.call("GET", `/events/${id}/timeline`, await asCustomer())),
   };
+}
+
+/**
+ * M6.5c3: every feed a script's actors see, for comparing across backends. Sequences are each
+ * backend's own journal positions, so they are left out; order, types, links and read state stay.
+ */
+const UUID_IN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const short = (id: string) => id.slice(-6).toUpperCase();
+
+/** Orders named by provider sort by name; any other record keeps its journal order. */
+const byOrderName = (x: { aggregateId: string }, y: { aggregateId: string }) =>
+  x.aggregateId.startsWith("order@") && y.aggregateId.startsWith("order@")
+    ? x.aggregateId.localeCompare(y.aggregateId)
+    : 0;
+
+type Item = Omit<NotificationFeed["items"][number], "sequence">;
+
+/**
+ * Links and short codes carry record ids, which differ per backend: the id in a link moves to its own
+ * field (where normalize() can match it), and a short code says whose id it shortens. Orders are named
+ * by their provider, and entries one command journals together (same type, in a row) are put in that
+ * name's order: a backend may cancel an event's orders in any order.
+ */
+function comparable(items: Item[], providerOf: Map<string, string>) {
+  const name = (id: string) => (providerOf.has(id) ? `order@${providerOf.get(id)}` : id);
+  const out = items.map((n) => {
+    const hrefId = n.href.match(UUID_IN)?.[0];
+    const params = Object.fromEntries(
+      Object.entries(n.params).map(([k, v]) => [
+        k,
+        v === short(n.aggregateId)
+          ? "<short aggregate>"
+          : hrefId && v === short(hrefId)
+            ? "<short link>"
+            : /^[0-9A-F]{6}$/.test(v)
+              ? "<short other>"
+              : v,
+      ])
+    );
+    return {
+      ...n,
+      aggregateId: name(n.aggregateId),
+      href: n.href.replace(UUID_IN, ":id"),
+      ...(hrefId ? { hrefId: name(hrefId) } : {}),
+      params,
+    };
+  });
+  for (let i = 0; i < out.length;) {
+    let j = i + 1;
+    while (j < out.length && out[j]!.type === out[i]!.type) j++;
+    const run = out.slice(i, j).sort(byOrderName);
+    out.splice(i, run.length, ...run);
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * M6.5c3: every feed a script's actors see, for comparing across backends. Sequences are each
+ * backend's own journal positions, so they are left out; order, types, links and read state stay.
+ */
+export async function feeds(b: Backend, actors: readonly string[]) {
+  const orders = await b.orders();
+  const providerOf = new Map("error" in orders ? [] : orders.ok.map((o) => [o.id, o.providerId] as const));
+  const strip = (o: Outcome<unknown>) => {
+    if ("error" in o) return o;
+    const f = o.ok as NotificationFeed;
+    return {
+      ok: {
+        unread: f.unread,
+        items: comparable(
+          f.items.map(({ sequence: _, ...rest }) => rest),
+          providerOf
+        ),
+      },
+    };
+  };
+  const out: Record<string, unknown> = { customer: strip(await b.notifications()) };
+  for (const a of actors) out[a] = strip(await b.ops(a, "listNotifications"));
+  return out;
+}
+
+/** An event's timeline without the backend's own sequences, orders named as in feeds(). */
+export async function timelineOf(b: Backend, eventId: string) {
+  const o = await b.timeline(eventId);
+  if ("error" in o) return o;
+  const orders = await b.orders();
+  const providerOf = new Map("error" in orders ? [] : orders.ok.map((x) => [x.id, x.providerId] as const));
+  const name = (id: string) => (providerOf.has(id) ? `order@${providerOf.get(id)}` : id);
+  const out = o.ok.map(({ sequence: _, ...rest }) => ({ ...rest, aggregateId: name(rest.aggregateId) }));
+  for (let i = 0; i < out.length;) {
+    let j = i + 1;
+    while (j < out.length && out[j]!.type === out[i]!.type) j++;
+    out.splice(i, j - i, ...out.slice(i, j).sort(byOrderName));
+    i = j;
+  }
+  return { ok: out };
 }
