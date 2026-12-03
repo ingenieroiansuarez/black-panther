@@ -13,13 +13,17 @@ import {
   ReasonBody,
   ReportShortage,
   AdvanceEvent,
+  AgentTicketReply,
   DecideEventRevision,
   DraftFromPrompt,
   EventDraft,
   EventDraftItem,
   NewEventDraft,
+  OpenTicket,
   PostEventMessage,
   ProposeEventRevision,
+  ResolveTicket,
+  TicketMessageBody,
   SetEventTask,
   AddCartLine,
   Address,
@@ -206,6 +210,19 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       expect(required(z.shape), name).toEqual([...(schemas[name].required ?? [])].sort());
       expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
     }
+  });
+
+  it("M6.5c1 support schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    for (const [name, z] of Object.entries({ AgentTicketReply, OpenTicket, ResolveTicket, TicketMessageBody })) {
+      expect(required(z.shape), name).toEqual([...(schemas[name].required ?? [])].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
+    expect(schemas.ResolveTicket.properties.action.enum).toEqual(ResolveTicket.shape.action.options);
   });
 
   it("HealthStatus matches", () => {

@@ -508,18 +508,33 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /tickets:
+    get:
+      operationId: listMyTickets
+      description: >-
+        The customer's support requests with their conversations, newest first.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportTicket' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: openSupportTicket
+      description: >-
+        Opens a request, optionally about one of the customer's orders. Panther AI's rule-based stand-in triages it: it shares the order's status itself or hands it to support; it never moves money or goods.
+      security: [{ bearer: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [message]
-              properties:
-                orderId: { type: [string, 'null'], format: uuid }
-                message: { type: string, minLength: 1, maxLength: 1000 }
+            schema: { $ref: '#/components/schemas/OpenTicket' }
       responses:
         '200':
           description: Ticket triaged by Panther AI
@@ -530,6 +545,245 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /tickets/{id}:
+    get:
+      operationId: getMyTicket
+      description: >-
+        One of the customer's tickets; anyone else's is not found.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /tickets/{id}/messages:
+    post:
+      operationId: replyMyTicket
+      description: >-
+        The customer adds a message; a ticket waiting on them goes back to its agent. A resolved or closed ticket must be reopened first.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketMessageBody' }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tickets/{id}/solved:
+    post:
+      operationId: markMyTicketSolved
+      description: >-
+        Panther AI's answer solved it: the ticket is resolved with no action.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tickets/{id}/close:
+    post:
+      operationId: closeMyTicket
+      description: >-
+        Closes a resolved ticket for good.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tickets/{id}/reopen:
+    post:
+      operationId: reopenMyTicket
+      description: >-
+        Reopens a resolved ticket with a message; it goes back to the queue unassigned.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketMessageBody' }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /support/tickets:
+    get:
+      operationId: listSupportTickets
+      description: >-
+        Every ticket, newest first (ticket.read: support and the platform admin).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportTicket' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /support/tickets/{id}:
+    get:
+      operationId: getSupportTicket
+      description: >-
+        One ticket (ticket.read).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /support/tickets/{id}/assign:
+    post:
+      operationId: assignTicket
+      description: >-
+        Takes the ticket (ticket.work); a triaged or reopened ticket becomes ASSIGNED.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The ticket version you loaded' }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /support/tickets/{id}/messages:
+    post:
+      operationId: replySupportTicket
+      description: >-
+        The assigned agent (or an Org Admin) replies (ticket.work), optionally waiting for the customer.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The ticket version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTicketReply' }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /support/tickets/{id}/resolve:
+    post:
+      operationId: resolveTicket
+      description: >-
+        Resolves the ticket (ticket.resolve) with a note. CREDIT and REDELIVERY need a linked order; a simulated credit goes to the demo wallet and is capped at what is left of the order total after earlier credits and a refund (403 above it).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: If-Match, required: false, schema: { type: string }, description: 'The ticket version you loaded' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveTicket' }
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportTicket' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /auth/session:
     post:
@@ -2363,6 +2617,30 @@ components:
         rebasedFrom: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
         decidedAt: { type: string, format: date-time }
+    OpenTicket:
+      type: object
+      required: [message]
+      properties:
+        orderId: { type: [string, 'null'], format: uuid }
+        message: { type: string, maxLength: 4000, description: 'Trimmed; must not be blank; cut to 1000 characters' }
+    TicketMessageBody:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, maxLength: 4000, description: 'Trimmed; must not be blank; cut to 1000 characters' }
+    AgentTicketReply:
+      type: object
+      required: [message, waitForCustomer]
+      properties:
+        message: { type: string, maxLength: 4000, description: 'Trimmed; must not be blank; cut to 1000 characters' }
+        waitForCustomer: { type: boolean }
+    ResolveTicket:
+      type: object
+      required: [action, note]
+      properties:
+        action: { type: string, enum: [CREDIT, REDELIVERY, NO_ACTION] }
+        amountMinor: { type: integer, description: 'Required for CREDIT: a positive whole number of cents' }
+        note: { type: string, maxLength: 2000, description: 'Required; trimmed and cut to 280 characters' }
     TicketState:
       type: string
       enum: [OPEN, TRIAGED, ASSIGNED, WAITING_CUSTOMER, WAITING_PROVIDER, RESOLVED, CLOSED, REOPENED]

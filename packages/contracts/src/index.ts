@@ -774,6 +774,21 @@ export type ProposeEventRevision = z.infer<typeof ProposeEventRevision>;
 export const DecideEventRevision = z.object({ approve: z.boolean(), note: z.string().max(2000) });
 export type DecideEventRevision = z.infer<typeof DecideEventRevision>;
 
+/* M6.5c1 request bodies: support tickets. Messages are trimmed, must not be blank and are cut to 1000 characters. */
+export const OpenTicket = z.object({ orderId: Uuid.nullable().optional(), message: z.string().max(4000) });
+export type OpenTicket = z.infer<typeof OpenTicket>;
+export const TicketMessageBody = z.object({ message: z.string().max(4000) });
+export type TicketMessageBody = z.infer<typeof TicketMessageBody>;
+export const AgentTicketReply = z.object({ message: z.string().max(4000), waitForCustomer: z.boolean() });
+export type AgentTicketReply = z.infer<typeof AgentTicketReply>;
+/** A CREDIT needs `amountMinor`; the note is required, trimmed and cut to 280 characters. */
+export const ResolveTicket = z.object({
+  action: ResolutionAction,
+  amountMinor: z.number().int().optional(),
+  note: z.string().max(2000),
+});
+export type ResolveTicket = z.infer<typeof ResolveTicket>;
+
 /** What the customer may see of a delivery: no driver location history, no contact details. */
 export const OrderTracking = z.object({
   orderId: Uuid,
