@@ -1,35 +1,32 @@
 # Implementation status
 
-**Milestone:** M6.5c1, support tickets and credits on the API (`docs/19_M6_PLAN.md`, ADR-026). M6.5 ships in four PRs (a: events, b: revisions, c1: support, c2: timeline, notifications, the event stream and scheduled jobs).
-**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23), M6.5a (PR #24), M6.5b (PR #25).
-**Date:** 2026-12-03. Earlier reports are in git history: M6.5b at PR #25, M6.5a at PR #24, M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
+**Milestone:** M6.5c2, the outbox publisher, the live event stream and scheduled booking expiry on the API (`docs/19_M6_PLAN.md`, ADR-026). M6.5 ships in five PRs (a: events, b: revisions, c1: support, c2: publisher, stream and scheduled jobs, c3: notifications and the event timeline).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23), M6.5a (PR #24), M6.5b (PR #25), M6.5c1 (PR #26).
+**Date:** 2026-12-03. Earlier reports are in git history: M6.5c1 at PR #26, M6.5b at PR #25, M6.5a at PR #24, M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
 | Area | Status | Evidence |
 |---|---|---|
-| Opening a request | Built. A customer opens a request, about one of their own orders or about anything. Panther AI's rule-based stand-in triages it: for "where is my order" it shares the order's status itself; anything else (missing, broken, a booking) goes to a person. Blank messages are refused; messages are cut to 1000 characters. Another customer's ticket or order is not found; staff profiles don't open tickets | `support/support.test.ts`, the parity script |
-| The customer's side | Built. The customer replies (a ticket waiting on them goes back to its agent), marks the AI's answer as solving it, closes a resolved ticket, or reopens it with a message (back in the queue, unassigned). A resolved or closed ticket takes no replies until reopened | parity script |
-| Support's side | Built. Support and the platform admin see every ticket (ticket.read). An agent takes a ticket (ticket.work, with the version they loaded), replies, and may wait for the customer. Only the assigned agent works a ticket; the platform admin may step in | parity script, `security.test.ts` |
-| Resolution and credit | Built (docs/12). Resolving needs a note. A redelivery or a credit needs a linked order. A simulated credit goes to the demo wallet and is capped at what is left of the order total after earlier credits on it and a refund; above that is refused (FORBIDDEN_SCOPE, "needs a supervisor"). Two credits on the same order racing can't both use the room left | `support.test.ts` (5 tests), parity script |
-| Privacy | Customer and agent text and resolution notes are stored with the ticket, never in the outbox or the audit log | `support.test.ts` |
-| Contract | 12 operations under `/tickets` and `/support/tickets` and 4 request schemas in `contracts/openapi.yaml` (the seed `POST /tickets` now documents the real behavior) | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
-| Parity | One script through a status question solved by the AI, a broken bottle (assign, ask back, credit, reopen, an admin steps in, redelivery), a question with no order, and the refusals on the way (blank messages, stale version, credit above what is left, credit without an order, staff without the right) gives the same answers on the engine, the simulator and the API | `api/parity/ticket-parity.test.ts` |
+| Booking expiry | Built (docs/05 "Booking"). A booking still waiting for the professional when its start time arrives expires, by the system, and the order follows its bookings (an order whose only booking expired is rejected and refunded). A confirmed booking is never expired by the clock. Runs every minute in `main.ts`, next to substitution expiry, one booking per transaction, order then booking locked | `fulfillment.test.ts` (new test) |
+| Outbox publisher | Built (docs/03). The API publishes committed outbox events every second and gives each a position. Any number of API instances may run it: the outbox lets one publish at a time. The app starts even when the database is down | `platform/outbox.test.ts`, `platform/stream.test.ts` |
+| Live stream | Built (docs/06 "Events and subscriptions"). `GET /v1/events/stream` sends server-sent events. A customer hears about their own orders, bookings, deliveries, substitutions, events, revisions, tickets and checkouts; a store or professional about records of their organization; a driver about deliveries assigned to them and open offers; platform roles that read the audit journal get every event in full. Others hear `change` notices with the topic and the record only, never a payload: they refetch. Message and note text is never in it | `stream.test.ts` (3 tests) |
+| Resume | `?cursor=` or `Last-Event-ID` replays what was published after that position, once and in order, then continues live; with neither the stream starts now. Every frame's `id:` is its position. A ping every 15 seconds rechecks the session, so signing out ends the stream | `stream.test.ts` |
+| Contract | `streamEvents` in `contracts/openapi.yaml` | `api/contract.test.ts` |
 
 ## 2. Decisions
 
-- **M6.5c in two PRs.** Support is self-contained; the timeline, notifications, the SSE stream and the scheduled jobs all read the outbox and ship together next (recorded in `docs/19_M6_PLAN.md`).
-- **Routes.** The customer's requests live at `/tickets`; support's queue at `/support/tickets`, with `If-Match` carrying the ticket version the agent loaded, as the other staff commands do.
-- **Lock order.** The ticket row, then (for a credit or a redelivery) its order row. Locking the order serializes credits on it, so the cap holds under concurrency.
-- **Credits** are ledger transactions from a `support_credits` account to the customer's wallet, source TICKET, so the wallet and the cap read the same records.
-- **Opening on someone else's order is not found.** The engine has one customer, so it never checks; the API does.
+- **M6.5c in three PRs.** The stream and the jobs are infrastructure; notifications and the event timeline are read models with parity scripts against the engine's feeds, so they ship next as M6.5c3 (recorded in `docs/19_M6_PLAN.md`).
+- **Who hears what** is worked out once per published batch from the records each event is about (the order's customer and provider, the event's organizer and providers, the ticket's customer), not per open stream. Catalog listing changes concern everyone.
+- **Notices, not data.** Like the simulator's stream, the stream tells clients what to refetch. Only roles with audit.read get the payloads, which never carry customer text (docs/12).
+- **Bearer header only.** The stream takes the same `Authorization` header as every route; a token in the URL would end up in logs. Browser clients will use a fetch-based reader (M6.6).
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16)
 
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 435 tests across the workspace (api 149 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 14 and the rest) |
+| `pnpm test` | Pass, 439 tests across the workspace (api 153 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 14 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 
 ## 4. Demo
@@ -38,12 +35,13 @@ Nothing changes in the running prototype: the apps still use the simulator until
 
 ## 5. Known gaps
 
-- WAITING_PROVIDER exists in the ticket states but no command reaches it yet (same as the engine).
-- The journal timeline, notifications, the SSE stream and the scheduled jobs (booking and substitution expiry) are M6.5c2.
+- Ending the stream on sign-out is checked at the 15-second ping and has no automated test (the test would wait 15 seconds).
+- Notifications (customer, provider, platform, with read state) and the event's journal timeline are M6.5c3.
+- WAITING_PROVIDER still has no command that reaches it (same as the engine).
 - Development sign-in only. Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.5c1).
-2. Next: M6.5c2, timeline, notifications, the event stream and scheduled jobs.
+1. Review and merge this PR (M6.5c2).
+2. Next: M6.5c3, notifications and the event timeline.
 3. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).

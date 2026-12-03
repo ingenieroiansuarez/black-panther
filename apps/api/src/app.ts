@@ -17,10 +17,12 @@ import { AUTH_ADAPTER, IdentityController } from "./identity/identity.controller
 import { ErrorEnvelopeFilter } from "./http/error-filter";
 import { requestContext } from "./http/request-context";
 import { Logger } from "./platform/logger";
+import { EventHub } from "./platform/event-hub";
+import { StreamController } from "./platform/stream.controller";
 
 @Module({})
 class AppModule {
-  static register(db: Database, logger: Logger, auth: AuthAdapter): DynamicModule {
+  static register(db: Database, logger: Logger, auth: AuthAdapter, hub: EventHub): DynamicModule {
     return {
       module: AppModule,
       controllers: [
@@ -30,6 +32,8 @@ class AppModule {
         CommerceController,
         FulfillmentController,
         SubstitutionsController,
+        // Before EventsController, so /events/stream is not read as an event id.
+        StreamController,
         EventsController,
         SupportController,
       ],
@@ -40,6 +44,7 @@ class AppModule {
         // Simulated money only (CLAUDE.md): a real payment provider is its own gate after M6.
         { provide: PAYMENT_ADAPTER, useValue: new SimulatedPaymentAdapter() },
         { provide: AuthGuard, useFactory: () => new AuthGuard(db) },
+        { provide: EventHub, useFactory: () => hub },
       ],
     };
   }
@@ -51,11 +56,13 @@ class AppModule {
  */
 export async function createApp(
   db: Database,
-  opts: { logger?: Logger; authProvider?: "dev" | "none" } = {}
+  opts: { logger?: Logger; authProvider?: "dev" | "none"; eventPollMs?: number } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
   const auth = opts.authProvider === "dev" ? new DevAuthAdapter(db) : new NoAuthAdapter();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger, auth), {
+  // Publishes the outbox and feeds /events/stream; stopped when the app closes.
+  const hub = new EventHub(db, logger, opts.eventPollMs);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger, auth, hub), {
     logger: false,
     bodyParser: false,
   });
@@ -66,5 +73,6 @@ export async function createApp(
   app.setGlobalPrefix("v1");
   app.useGlobalFilters(new ErrorEnvelopeFilter(logger));
   app.enableShutdownHooks();
+  await hub.start();
   return app;
 }

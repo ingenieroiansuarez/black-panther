@@ -253,6 +253,29 @@ paths:
                   data: { type: array, items: { $ref: '#/components/schemas/EventRecord' } }
         '401': { $ref: '#/components/responses/AuthRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /events/stream:
+    get:
+      operationId: streamEvents
+      description: >-
+        Server-sent events from the published outbox (docs/06 "Events and subscriptions"). The stream
+        opens with `event: hello` (data `{cursor, journal}`). Each later frame carries `id:` = its
+        position. A principal hears only about records that concern them, as `event: change` with data
+        `{position, topic, aggregateType, aggregateId, occurredAt}`; refetch the record to see what
+        changed. Platform roles that read the audit journal get `event: domain` with the whole event
+        (`id`, `payload`, `correlationId` too). `cursor` or Last-Event-ID resumes after a position;
+        with neither the stream starts now. A `: ping` comment every 15 seconds also rechecks the
+        session. The stream is a hint, not the record: after a gap, reload the views.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: query, name: cursor, required: false, schema: { type: integer, minimum: 0 } }
+        - { in: header, name: Last-Event-ID, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: An open event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/AuthRequired' }
   /events/{id}:
     get:
       operationId: getEvent
