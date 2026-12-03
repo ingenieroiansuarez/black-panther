@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ACTOR, ITEM } from "@bp/api-client";
 import { Booking, Delivery, InventoryPosition, Order, Wallet } from "@bp/contracts";
 import { client, demoDatabase, startApi } from "../testing";
+import { expireDueBookings } from "./fulfillment.repo";
 
 const db = await demoDatabase();
 const api = client((await startApi(db)).base);
@@ -215,6 +216,34 @@ describe("professional bookings", () => {
       "FULFILLED",
     ]);
     expect((await post(ACTOR.bartender1, `/partner/bookings/${b!.id}/teleport`)).status).toBe(404);
+  });
+
+  it("a booking nobody answered expires at its start time; the order is rejected and refunded", async () => {
+    const waiting = await buy([[ITEM.bartender, 1]], at(260));
+    const answered = await buy([[ITEM.bartender, 1]], at(270));
+    const [w] = await bookingsOf(waiting.token, waiting.orders[0]!.id);
+    const [a] = await bookingsOf(answered.token, answered.orders[0]!.id);
+    await post(ACTOR.bartender1, `/partner/bookings/${a!.id}/accept`);
+    // Not due yet: nothing happens.
+    await expireDueBookings(db);
+    expect((await bookingsOf(waiting.token, waiting.orders[0]!.id))[0]!.state).toBe("PENDING_ACCEPTANCE");
+    await db.query(
+      "UPDATE bookings SET starts_at = starts_at - interval '300 hours', ends_at = ends_at - interval '300 hours' WHERE id = ANY($1)",
+      [[w!.id, a!.id]]
+    );
+    expect(await expireDueBookings(db)).toBeGreaterThanOrEqual(1);
+    expect((await bookingsOf(waiting.token, waiting.orders[0]!.id))[0]!.state).toBe("EXPIRED");
+    const order = Order.parse(
+      (await api.call("GET", `/orders/${waiting.orders[0]!.id}`, { token: waiting.token })).body.data
+    );
+    expect(order.state).toBe("REJECTED");
+    expect(await refunds(waiting.token)).toHaveLength(1);
+    // A confirmed booking is the professional's to run, whatever the clock says.
+    expect((await bookingsOf(answered.token, answered.orders[0]!.id))[0]!.state).toBe("CONFIRMED");
+    const journal = await db.query(
+      "SELECT actor_id, command FROM audit_log WHERE command = 'booking.expire' ORDER BY sequence DESC LIMIT 1"
+    );
+    expect(journal.rows[0]).toEqual({ actor_id: "system", command: "booking.expire" });
   });
 
   it("declining the only booking rejects the order and refunds it", async () => {

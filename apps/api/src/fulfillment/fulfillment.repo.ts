@@ -276,14 +276,45 @@ async function setBooking(
 }
 
 /** Keeps the order in step with its bookings once every booking agrees (rule in @bp/domain). */
-export async function syncOrder(c: Queryable, order: OrderRow, cid: string) {
+export async function syncOrder(
+  c: Queryable,
+  order: OrderRow,
+  cid: string,
+  by: "PROVIDER" | "SYSTEM" = "PROVIDER"
+) {
   const states = (
     await c.query<{ state: Booking["state"] }>("SELECT state FROM bookings WHERE order_id = $1", [order.id])
   ).rows.map((r) => r.state);
   const plan = orderPathForBookings(order.state, states);
   if (!plan) return;
   if (plan.releaseStock) await releaseStock(c, await releasableLines(c, order.id, order.lines));
-  await moveOrder(c, order, plan.path, "PROVIDER", cid);
+  await moveOrder(c, order, plan.path, by, cid);
+}
+
+/**
+ * A booking still waiting for the professional when its start time arrives expires, and the order
+ * follows its bookings (docs/05 "Booking"). One booking per transaction, order then booking locked, in
+ * booking id order. Runs on a timer (main.ts), as the simulator does when its clock moves.
+ */
+export async function expireDueBookings(db: Database): Promise<number> {
+  const due = await db.query<{ id: string; order_id: string }>(
+    "SELECT id, order_id FROM bookings WHERE state = 'PENDING_ACCEPTANCE' AND starts_at <= now() ORDER BY id"
+  );
+  let n = 0;
+  for (const d of due.rows)
+    await db.tx(async (c) => {
+      const cid = `expiry-${randomUUID()}`;
+      await loadOrder(c, d.order_id, true); // order before booking, as every booking command locks
+      const row = (await c.query<BookingRow>(`${BOOKING_SQL} WHERE id = $1 FOR UPDATE`, [d.id])).rows[0]!;
+      const b = toBooking(row);
+      // Accepted, cancelled or moved meanwhile: nothing to expire.
+      if (b.state !== "PENDING_ACCEPTANCE" || Date.parse(b.start) > Date.now()) return;
+      await setBooking(c, b, "EXPIRED", cid);
+      await audit(c, { actorId: "system", command: "booking.expire", outcome: "OK", correlationId: cid });
+      await syncOrder(c, (await loadOrder(c, d.order_id, true))!, cid, "SYSTEM");
+      n++;
+    });
+  return n;
 }
 
 export const acceptBooking = (db: Database, actor: Actor, id: string, v: number | undefined, cid: string) =>

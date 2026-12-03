@@ -5,6 +5,7 @@ import { migrate } from "./db/migrate";
 import { hasData, seedDemoWorld } from "./seed/demo-world";
 import { Logger } from "./platform/logger";
 import { expireDueSubstitutions } from "./fulfillment/substitutions.repo";
+import { expireDueBookings } from "./fulfillment/fulfillment.repo";
 
 const config = loadConfig();
 const logger = new Logger();
@@ -22,11 +23,16 @@ const app = await createApp(db, { logger, authProvider: config.authProvider });
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });
 
-// Substitution proposals whose time limit passed expire even when nobody looks at them (REQ-SUB-01).
+// Substitution proposals whose time limit passed (REQ-SUB-01) and bookings nobody answered before
+// their start (docs/05 "Booking") expire even when nobody looks at them. The outbox publisher runs
+// inside the app (platform/event-hub.ts).
 const sweeper = setInterval(() => {
   expireDueSubstitutions(db)
     .then((n) => n && logger.info("substitutions expired", { orders: n }))
     .catch((e: Error) => logger.error("substitution expiry failed", { error: e.name }));
+  expireDueBookings(db)
+    .then((n) => n && logger.info("bookings expired", { bookings: n }))
+    .catch((e: Error) => logger.error("booking expiry failed", { error: e.name }));
 }, 60_000);
 sweeper.unref();
 
