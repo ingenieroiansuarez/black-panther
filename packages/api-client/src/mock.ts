@@ -859,7 +859,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     const qty = (items: EventDetails["items"], id: string) =>
       items.filter((i) => i.referenceId === id).reduce((n, i) => n + i.quantity, 0);
     const ids = [...new Set([...e.details.items, ...next.items].map((i) => i.referenceId))].sort();
-    const template = e.orderIds.map((id) => s.orders[id]).find(Boolean);
+    // The oldest order carries the checkout, address and delivery window a supplementary order reuses.
+    const template = e.orderIds
+      .map((id) => s.orders[id])
+      .filter((o): o is Order => !!o)
+      .sort((x, y) =>
+        x.createdAt === y.createdAt ? (x.id < y.id ? -1 : 1) : x.createdAt < y.createdAt ? -1 : 1
+      )[0];
     const extra = new Map<string, Order["lines"]>();
     const extended: { booking: Booking; delta: number }[] = [];
     /** The price the booked line keeps: added hours cost what the first ones did. */
@@ -935,14 +941,18 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     if (extra.size && !template) fail("VALIDATION_FAILED", "This event has no order to extend");
     // The event was paid from the wallet, so what it adds is too: the amount charged always equals
     // the order total (ADR-021 §1), and a later refund must return money that was really taken.
+    // Each charge is paid the way its order was: a supplementary order like the template, longer
+    // hours like the order they extend (later checkouts may have paid differently).
     const paidByWallet = template ? !!s.walletPaid[template.id] : false;
-    if (paidByWallet) {
-      const owed =
-        [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0) +
-        extended.reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
-      if (walletBalance() < owed)
-        fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
-    }
+    const owed =
+      (paidByWallet
+        ? [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0)
+        : 0) +
+      extended
+        .filter((x) => s.walletPaid[x.booking.orderId])
+        .reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
+    if (owed > 0 && walletBalance() < owed)
+      fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
     for (const { booking: b, delta } of extended) {
       const o = s.orders[b.orderId]!;
       const lines = o.lines.map((l) => (l.itemId === b.itemId ? { ...l, quantity: l.quantity + delta } : l));

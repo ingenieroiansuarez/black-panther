@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ACTOR, ACTORS, ITEM } from "@bp/api-client";
 import { createApp } from "./app";
 import { client, demoDatabase, startApi } from "./testing";
@@ -121,24 +122,24 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     }
   });
 
-  it("events: only customers plan events; every role but drivers and dispatch reads the events queue", async () => {
-    // [plan (own events), events queue (event.read)]
-    const EVENTS: Record<string, [boolean, boolean]> = {
-      [ACTOR.customerA]: [true, false],
-      [ACTOR.partnerHarbor]: [false, true],
-      [ACTOR.partnerGaslamp]: [false, true],
-      [ACTOR.bartender1]: [false, true],
-      [ACTOR.driverA]: [false, false],
-      [ACTOR.driverB]: [false, false],
-      [ACTOR.dispatcher]: [false, false],
-      [ACTOR.support]: [false, true],
-      [ACTOR.orgAdmin]: [false, true],
-      [ACTOR.partnerEventCo]: [false, true],
-      [ACTOR.djCoastal]: [false, true],
+  it("events: only customers plan events; every role but drivers and dispatch reads the events queue; only the platform admin decides changes", async () => {
+    // [plan (own events), events queue and revisions (event.read), decide revisions (event.approve)]
+    const EVENTS: Record<string, [boolean, boolean, boolean]> = {
+      [ACTOR.customerA]: [true, false, false],
+      [ACTOR.partnerHarbor]: [false, true, false],
+      [ACTOR.partnerGaslamp]: [false, true, false],
+      [ACTOR.bartender1]: [false, true, false],
+      [ACTOR.driverA]: [false, false, false],
+      [ACTOR.driverB]: [false, false, false],
+      [ACTOR.dispatcher]: [false, false, false],
+      [ACTOR.support]: [false, true, false],
+      [ACTOR.orgAdmin]: [false, true, true],
+      [ACTOR.partnerEventCo]: [false, true, false],
+      [ACTOR.djCoastal]: [false, true, false],
     };
     expect(Object.keys(EVENTS).sort()).toEqual(ACTORS.map((a) => a.id).sort());
     for (const a of ACTORS) {
-      const [plan, queue] = EVENTS[a.id]!;
+      const [plan, queue, decide] = EVENTS[a.id]!;
       const token = await api.signIn(a.id);
       expect((await api.call("GET", "/events", { token })).status, `${a.name} /events`).toBe(
         plan ? 200 : 403
@@ -148,6 +149,19 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
       expect((await api.call("GET", "/partner/events", { token })).status, `${a.name} /partner/events`).toBe(
         queue ? 200 : 403
       );
+      expect(
+        (await api.call("GET", "/events/" + randomUUID() + "/revisions", { token })).status,
+        a.name
+      ).toBe(plan ? 404 : 403);
+      expect((await api.call("GET", "/partner/event-revisions", { token })).status, a.name).toBe(
+        queue ? 200 : 403
+      );
+      const decision = await api.call("POST", `/partner/event-revisions/${randomUUID()}/decision`, {
+        token,
+        body: { approve: true, note: "" },
+      });
+      // Authorization comes first: an approver learns the revision doesn't exist, nobody else does.
+      expect(decision.status, `${a.name} decision`).toBe(decide ? 404 : 403);
     }
   });
 

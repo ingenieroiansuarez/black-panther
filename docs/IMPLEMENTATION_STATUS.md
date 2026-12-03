@@ -1,37 +1,36 @@
 # Implementation status
 
-**Milestone:** M6.5a, private events on the API: drafts, the event workspace and the events team (`docs/19_M6_PLAN.md`, ADR-026). M6.5 ships in three PRs (a: events, b: revisions, c: support, notifications and the event stream).
-**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23).
-**Date:** 2026-12-03. Earlier reports are in git history: M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
+**Milestone:** M6.5b, event revisions and conflicts on the API (`docs/19_M6_PLAN.md`, ADR-026). M6.5 ships in three PRs (a: events, b: revisions, c: support, notifications and the event stream).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23), M6.5a (PR #24).
+**Date:** 2026-12-03. Earlier reports are in git history: M6.5a at PR #24, M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
 | Area | Status | Evidence |
 |---|---|---|
-| Event drafts | Built. A customer starts a draft empty, from a package (Rooftop Night, Intimate Dinner) or from a free-text prompt (Panther AI's rule-based stand-in, first 500 characters). Drafted drinks follow the shelf: a sold-out or hidden bottle is swapped for a curated similar one in stock, and the draft says so. Saving recomputes the missing fields; the body's id must match the address. Drafts are private: anyone else's is not found | `events/events.test.ts` "event drafts" (5 tests) |
-| Quote and cart | Built. The quote is recomputed from live catalog prices, never from the draft, and names the items whose quantity with the cart's would pass the 99-per-line limit. Only a complete draft goes in the cart, never silently capped; the cart remembers which lines came from which draft | same file |
-| Event workspace | Built. Checking out a draft's lines opens the event (CONFIRMED, version 1, four checklist tasks, the quote total). Its services are booked for the event's start, not the delivery window (ADR-027 rule 2). A later partial checkout of the same draft links its orders to the event already open | `events.test.ts` "the event workspace" (4 tests) |
-| Checklist and chat | Built. The organizer ticks tasks without changing the event version. The organizer and the events team chat; providers can't read it; the chat closes when the event is completed or cancelled. The outbox records who wrote, never the text | same file |
-| Events team | Built. The team sees every event, a provider only those it has an order on, drivers and dispatch none. The team moves the event forward or puts it on hold; cancelling has its own command | `events.test.ts` "the events team" (4 tests), `security.test.ts` |
-| Cancellation cascade | Built (ADR-027 rule 1). Cancelling cancels and refunds every open order, cancels their open bookings and puts their stock back (a line reported short stays off the shelf). All or nothing: if an order is already ready or on its way, or a professional has started, nothing changes and the blocking orders are named | same file, and the parity script |
-| Event purchases stay the event's | Built (review fixes, engine and API alike). Checkout makes one order per provider and per event, so a plain purchase or another event's items never share an order with the event and survive its cancellation. An event's cart lines never merge with a plain purchase or another event (refused with the items named). A completed or cancelled event's remaining lines can't be bought: refused before payment, and checked again under the event's lock | `events.test.ts` "an event's purchases stay its own" (3 tests), `domain/event-cart.test.ts`, the parity script |
-| Contract | 16 operations (15 new) under `/event-drafts`, `/events` and `/partner/events`, and 7 request and response schemas in `contracts/openapi.yaml`; the stale `EventDraft` seed schema now matches the Zod one | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
-| Parity | One script through drafts (package, prompt, refusals), a partial checkout that opens the event and a later one that joins it, the bookings at the event's start, checklist, chat, who sees the event, the team's moves and the cancellation with every refund gives the same answers on the engine, the simulator and the API | `api/parity/event-parity.test.ts` |
+| Proposing a change | Built. The organizer proposes new details (date and time, length, guests, venue, items) against the event version they saw, with a note. The revision opens in review with its impact: price before and after, guest and length change, and which providers are affected. Refused: a stale version (VERSION_CONFLICT), unchanged details, a new start in the past, a bad field (named by its path), a completed or cancelled event. Another customer's event or revision is not found | `events/revisions.test.ts` "proposing a change" (3 tests), the parity script |
+| Withdraw, conflict and rebase | Built. The organizer withdraws a change in review. An approval on a version that has moved on turns the revision into CONFLICT (invariant 4); the organizer rebases it once onto the current version, keeping only the fields it changed (three-way merge) | parity script |
+| Deciding | Built. Only the platform admin decides (event.approve). Rejecting needs a reason. Approving applies the change in one transaction and raises the event version | `revisions.test.ts`, `security.test.ts` |
+| Applying to the orders | Built (ADR-021, ADR-027 rule 2), same rules as the engine. Added service hours lengthen the booking already made instead of adding a second one. Other additions become one supplementary order per provider, booked for the event's start and charged the way the event was paid (card, or the demo wallet, which must cover it). Reductions come off the newest orders not yet being prepared, refunded; an order left empty is cancelled. A new date or time moves every booking. Anything that can't be done (sold out, already being prepared, a cut to a booked service, a short wallet) refuses the approval as a whole and the change stays in review | `revisions.test.ts` "approving a change" (4 tests), parity script |
+| Finishing an event | Built. Completing or cancelling an event withdraws its changes still in review | parity script, `revisions.test.ts` |
+| Events team queue | Built. The team and support see every revision; a provider those on events it has an order on; drivers and dispatch none | `revisions.test.ts`, `security.test.ts` |
+| Contract | 6 operations (`/events/{id}/revisions`, `/event-revisions/{id}/withdraw` and `/rebase`, `/partner/event-revisions` and its `/decision`) and 2 request schemas in `contracts/openapi.yaml`; the unbuilt seed `/events/{id}/revisions/{revisionId}/approve` is gone | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
+| Parity | One script through refusals, an approval with a supplementary order and a longer booking, a conflict, a rebase, a rejection, a reschedule with fewer drinks and a refund, a cut that can't apply, a withdrawal, a cancellation and a completion with changes in review, and who sees which revision, gives the same answers on the engine, the simulator and the API | `api/parity/revision-parity.test.ts` |
 
 ## 2. Decisions
 
-- **Three PRs for M6.5.** Events are bigger than planned, so M6.5 is split in three (recorded in `docs/19_M6_PLAN.md`); each keeps its own parity script.
-- **Routes.** Drafts live at `/event-drafts`; the events team and providers use `/partner/events`, like the other staff queues. The unbuilt seed `POST /events` was replaced.
-- **Another customer's event is not found**, for reads and writes alike, as with orders. The engine says FORBIDDEN_SCOPE on writes; it has only one customer, so this can't differ in the demo.
-- **Lock order.** The event row is the last lock a command takes: checkout takes the cart and stock first and opens or links the event at its end; cancelling takes the orders, their bookings and the stock first, then the event. If checkout linked a new order to the event in between, the cancel is refused with VERSION_CONFLICT and nothing changes.
-- **Cancel reason** is stored on the event, but not put in the outbox (free text stays out of the event stream, docs/12).
+- **Routes.** The organizer's revisions hang off their event (`/events/{id}/revisions`), with withdraw and rebase at `/event-revisions/{id}`; the events team uses `/partner/event-revisions`, like its other queues.
+- **Lock order.** The revision is locked first, then orders, bookings, the wallet's cart row, stock, provider calendars and the event row last, as in M6.5a. Proposing holds the event row shared until it commits, so completing or cancelling the event either sees the new revision and withdraws it, or the proposal waits and is then refused (if a proposal lands between the two steps of a cancel, the cancel is refused with VERSION_CONFLICT and can simply be retried). If the event changed while an approval was being applied (another approval or a checkout), the approval is refused with VERSION_CONFLICT, nothing changes, and deciding again turns it into CONFLICT.
+- **Who pays for a change.** Extra hours are charged the way the order they extend was paid; a supplementary order the way the event's oldest order was. An event bought in several checkouts can mix card and wallet, so the wallet check counts only the charges that really use it.
+- **The supplementary order** reuses the checkout, address and delivery window of the event's oldest order (the engine now picks the oldest too).
+- **Notes stay out of the event stream.** The organizer's note and the team's answer are stored on the revision, never in the outbox or the audit log.
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16)
 
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 416 tests across the workspace (api 132 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 12 and the rest) |
+| `pnpm test` | Pass, 427 tests across the workspace (api 142 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 13 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 
 ## 4. Demo
@@ -40,12 +39,12 @@ Nothing changes in the running prototype: the apps still use the simulator until
 
 ## 5. Known gaps
 
-- Event revisions (propose, approve, conflict, rebase) are M6.5b. The journal timeline, notifications, support tickets and credits, the SSE stream and booking expiry are M6.5c.
+- The journal timeline, notifications (including "your change was approved"), support tickets and credits, the SSE stream and booking expiry are M6.5c.
 - A draft item whose listing was hidden is refused when it goes in the cart (out of stock); the engine lets it in and refuses it at checkout. Drafts swap hidden bottles first, so this only matters for a draft saved by hand.
 - Development sign-in only. Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.5a).
-2. Next: M6.5b, event revisions and conflicts.
+1. Review and merge this PR (M6.5b).
+2. Next: M6.5c, support, notifications and the event stream.
 3. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).

@@ -13,11 +13,13 @@ import {
   ReasonBody,
   ReportShortage,
   AdvanceEvent,
+  DecideEventRevision,
   DraftFromPrompt,
   EventDraft,
   EventDraftItem,
   NewEventDraft,
   PostEventMessage,
+  ProposeEventRevision,
   SetEventTask,
   AddCartLine,
   Address,
@@ -192,6 +194,18 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
     expect(schemas.EventDraft.properties.missingFields.items.enum).toEqual(
       EventDraft.shape.missingFields.element.options
     );
+  });
+
+  it("M6.5b revision schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    for (const [name, z] of Object.entries({ ProposeEventRevision, DecideEventRevision })) {
+      expect(required(z.shape), name).toEqual([...(schemas[name].required ?? [])].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
   });
 
   it("HealthStatus matches", () => {

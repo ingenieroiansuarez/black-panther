@@ -416,21 +416,39 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /events/{id}/revisions:
+    get:
+      operationId: listEventRevisions
+      description: The organizer's revisions of their own event, newest first.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Revisions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventRevision' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: proposeEventRevision
+      description: >-
+        The organizer proposes new details against the event version they saw. The revision opens in review
+        with its impact (price change, affected providers). A stale baseVersion is a 409 VERSION_CONFLICT;
+        unchanged details, a past new start or a closed event are refused.
+      security: [{ bearer: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [baseVersion, details, note]
-              properties:
-                baseVersion: { type: integer, minimum: 1 }
-                details: { $ref: '#/components/schemas/EventDetails' }
-                note: { type: string, maxLength: 280 }
+            schema: { $ref: '#/components/schemas/ProposeEventRevision' }
       responses:
         '200':
           description: Revision in review
@@ -441,27 +459,20 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/EventRevision' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /events/{id}/revisions/{revisionId}/approve:
+  /event-revisions/{id}/withdraw:
     post:
-      operationId: decideEventRevision
-      description: Approval applies atomically only when the base version is still current; otherwise the revision becomes CONFLICT.
+      operationId: withdrawEventRevision
+      description: The organizer withdraws a revision still in review.
+      security: [{ bearer: [] }]
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
-        - { in: path, name: revisionId, required: true, schema: { type: string, format: uuid } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [approve]
-              properties:
-                approve: { type: boolean }
-                note: { type: string, maxLength: 280 }
       responses:
         '200':
-          description: Decided revision
+          description: Withdrawn revision
           content:
             application/json:
               schema:
@@ -469,6 +480,32 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/EventRevision' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /event-revisions/{id}/rebase:
+    post:
+      operationId: rebaseEventRevision
+      description: >-
+        Re-proposes a CONFLICT revision on the current version: only the fields it changed from its own base are
+        carried over (field-level three-way merge). A revision can be rebased once.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The new revision, in review
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRevision' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /tickets:
     post:
@@ -1668,6 +1705,54 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /partner/event-revisions:
+    get:
+      operationId: listOpsEventRevisions
+      description: Revisions across events, newest first (event.read); a provider sees those on events it has an order on.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Revisions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventRevision' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/event-revisions/{id}/decision:
+    post:
+      operationId: decideEventRevision
+      description: >-
+        The events team approves or rejects a revision in review (event.approve); rejecting needs a note.
+        Approval applies atomically only on the version it was proposed against, otherwise the revision becomes
+        CONFLICT (invariant 4). Applying changes the orders behind the event (supplementary orders, refunded
+        reductions, longer or moved bookings); if that is not possible nothing changes and the revision stays
+        in review.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecideEventRevision' }
+      responses:
+        '200':
+          description: Decided revision (APPLIED, REJECTED or CONFLICT)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRevision' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /partner/events/{id}/cancel:
     post:
       operationId: cancelEvent
@@ -2147,6 +2232,19 @@ components:
       required: [to]
       properties:
         to: { $ref: '#/components/schemas/EventState' }
+    ProposeEventRevision:
+      type: object
+      required: [baseVersion, details, note]
+      properties:
+        baseVersion: { type: integer, minimum: 1 }
+        details: { type: object, description: 'Checked against EventDetails; a bad field is a 400 naming its path' }
+        note: { type: string, maxLength: 2000, description: 'Trimmed and cut to 280 characters' }
+    DecideEventRevision:
+      type: object
+      required: [approve, note]
+      properties:
+        approve: { type: boolean }
+        note: { type: string, maxLength: 2000, description: 'Required (not blank) to reject; trimmed and cut to 280 characters' }
     DeliveryState:
       type: string
       enum: [CREATED, UNASSIGNED, ASSIGNED, AT_PICKUP, PICKED_UP, IN_TRANSIT, AT_DROPOFF, DELIVERED, DELIVERY_FAILED, RETURNING, RETURNED]

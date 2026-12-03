@@ -276,7 +276,7 @@ async function setBooking(
 }
 
 /** Keeps the order in step with its bookings once every booking agrees (rule in @bp/domain). */
-async function syncOrder(c: Queryable, order: OrderRow, cid: string) {
+export async function syncOrder(c: Queryable, order: OrderRow, cid: string) {
   const states = (
     await c.query<{ state: Booking["state"] }>("SELECT state FROM bookings WHERE order_id = $1", [order.id])
   ).rows.map((r) => r.state);

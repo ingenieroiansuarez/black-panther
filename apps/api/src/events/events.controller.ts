@@ -1,10 +1,12 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, UseGuards } from "@nestjs/common";
 import {
   AdvanceEvent,
+  DecideEventRevision,
   DraftFromPrompt,
   EventDraft,
   NewEventDraft,
   PostEventMessage,
+  ProposeEventRevision,
   ReasonBody,
   SetEventTask,
   Uuid,
@@ -15,6 +17,7 @@ import { parseInput } from "../http/validate";
 import { AuthGuard, CorrelationId, CurrentPrincipal } from "../identity/auth.guard";
 import type { Principal } from "../identity/sessions";
 import * as repo from "./events.repo";
+import * as revisions from "./revisions.repo";
 
 const id = (v: string) => parseInput(Uuid, v.toLowerCase());
 
@@ -28,6 +31,7 @@ function customerId(p: Principal): string {
  * docs/06 "Events" (M6.5a). The organizer drafts an event (wizard, package or Panther AI prompt),
  * quotes it, puts it in the cart and, once bought, works its checklist and chats with the events team.
  * The events team moves the event along or cancels it; providers see the events they have work on.
+ * M6.5b: the organizer proposes changes (revisions) the events team approves or rejects.
  */
 @Controller()
 @UseGuards(AuthGuard)
@@ -122,7 +126,64 @@ export class EventsController {
     return { data: await repo.postMyEventMessage(this.db, user, id(eventId), msg.body, cid) };
   }
 
+  /* ---------- the organizer's revisions (M6.5b) ---------- */
+
+  @Get("events/:id/revisions")
+  async revisions(@CurrentPrincipal() p: Principal, @Param("id") eventId: string) {
+    return { data: await revisions.listMyRevisions(this.db, customerId(p), id(eventId)) };
+  }
+
+  @Post("events/:id/revisions")
+  @HttpCode(200)
+  async propose(
+    @CurrentPrincipal() p: Principal,
+    @CorrelationId() cid: string,
+    @Param("id") eventId: string,
+    @Body() body: unknown
+  ) {
+    const user = customerId(p);
+    const req = parseInput(ProposeEventRevision, body);
+    return { data: await revisions.proposeRevision(this.db, user, id(eventId), req, cid) };
+  }
+
+  @Post("event-revisions/:id/withdraw")
+  @HttpCode(200)
+  async withdraw(
+    @CurrentPrincipal() p: Principal,
+    @CorrelationId() cid: string,
+    @Param("id") revisionId: string
+  ) {
+    return { data: await revisions.withdrawRevision(this.db, customerId(p), id(revisionId), cid) };
+  }
+
+  @Post("event-revisions/:id/rebase")
+  @HttpCode(200)
+  async rebase(
+    @CurrentPrincipal() p: Principal,
+    @CorrelationId() cid: string,
+    @Param("id") revisionId: string
+  ) {
+    return { data: await revisions.rebaseRevision(this.db, customerId(p), id(revisionId), cid) };
+  }
+
   /* ---------- events team and providers ---------- */
+
+  @Get("partner/event-revisions")
+  async opsRevisions(@CurrentPrincipal() p: Principal) {
+    return { data: await revisions.listOpsRevisions(this.db, p.actor) };
+  }
+
+  @Post("partner/event-revisions/:id/decision")
+  @HttpCode(200)
+  async decide(
+    @CurrentPrincipal() p: Principal,
+    @CorrelationId() cid: string,
+    @Param("id") revisionId: string,
+    @Body() body: unknown
+  ) {
+    const { approve, note } = parseInput(DecideEventRevision, body);
+    return { data: await revisions.decideRevision(this.db, p.actor, id(revisionId), approve, note, cid) };
+  }
 
   @Get("partner/events")
   async opsEvents(@CurrentPrincipal() p: Principal) {
