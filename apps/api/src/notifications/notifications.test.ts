@@ -98,6 +98,54 @@ describe("notifications", () => {
     ]);
   });
 
+  it("credits each command to whoever ran it, even when clients reuse a correlation id", async () => {
+    const a = await customer();
+    const cid = `shared-${randomUUID()}`;
+    const orderId = await buy(a);
+    // The customer's own command goes first under that id.
+    await a.call("POST", "/tickets", { orderId: null, message: "Hello" }, { "x-correlation-id": cid });
+    // A store's command sharing the customer's correlation id is still the store's.
+    await api.call("POST", `/partner/orders/${orderId}/accept`, {
+      token: await api.signIn(ACTOR.partnerHarbor),
+      body: {},
+      headers: { "x-correlation-id": cid },
+    });
+    const feed = await feedOf(a.call);
+    expect(feed.items.filter((n) => n.aggregateId === orderId).map((n) => n.type)).toContain(
+      "order_accepted"
+    );
+  });
+
+  it("a store member who orders as a customer is a customer to their own store", async () => {
+    const id = randomUUID();
+    const asCustomer = randomUUID();
+    await db.query("INSERT INTO users (id, display_name) VALUES ($1, 'Two hats')", [id]);
+    await db.query(
+      `INSERT INTO memberships (id, user_id, organization_id, role) VALUES
+         ($1, $3, NULL, 'CUSTOMER'),
+         ($2, $3, (SELECT provider_id FROM catalog_items WHERE id = $4), 'PARTNER_STAFF')`,
+      [asCustomer, randomUUID(), id, ITEM.tequila]
+    );
+    const token = await api.signIn(id, asCustomer);
+    const who = {
+      id,
+      token,
+      call: (method: string, path: string, body?: unknown, headers?: Record<string, string>) =>
+        api.call(method, path, {
+          token,
+          ...(body !== undefined ? { body } : {}),
+          ...(headers ? { headers } : {}),
+        }),
+    };
+    const orderId = await buy(who);
+    const store = NotificationFeed.parse(
+      (await staff(ACTOR.partnerHarbor, "GET", "/notifications")).body.data
+    );
+    expect(store.items.filter((n) => n.aggregateId === orderId).map((n) => n.type)).toEqual([
+      "order_created",
+    ]);
+  });
+
   it("never carries what people wrote; roles without a feed are refused", async () => {
     const a = await customer();
     const t = (await a.call("POST", "/tickets", { orderId: null, message: "My secret question" })).body.data;

@@ -468,6 +468,12 @@ export const reportShortage = (
       payload: { orderId, state: x.state },
       correlationId: cid,
     });
-    await audit(c, { actorId: actor.id, command: "substitution.propose", outcome: "OK", correlationId: cid });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: "substitution.propose",
+      outcome: "OK",
+      correlationId: cid,
+    });
     return x;
   });

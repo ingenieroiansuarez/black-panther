@@ -52,7 +52,13 @@ const command = <T>(
 ) =>
   db.tx(async (c) => {
     const result = await fn(c);
-    await audit(c, { actorId: actor.id, command: name, outcome: "OK", correlationId });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: name,
+      outcome: "OK",
+      correlationId,
+    });
     return result;
   });
 

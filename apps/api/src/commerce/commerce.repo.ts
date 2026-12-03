@@ -810,7 +810,13 @@ export const decideCancellation = (
       o = transitionOrder(transitionOrder(o, "CANCEL_DENIED", "PROVIDER", at), "PREPARING", "PROVIDER", at);
     }
     await saveOrder(c, o);
-    await audit(c, { actorId: actor.id, command: "order.decideCancellation", outcome: "OK", correlationId });
+    await audit(c, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      command: "order.decideCancellation",
+      outcome: "OK",
+      correlationId,
+    });
     await appendOrderSteps(c, before, o, correlationId);
     return o;
   });

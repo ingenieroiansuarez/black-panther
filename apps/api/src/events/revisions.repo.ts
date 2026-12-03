@@ -603,6 +603,7 @@ export const decideRevision = (
     const done = async (row: RevisionRow) => {
       await audit(c, {
         actorId: actor.id,
+        organizationId: actor.organizationId,
         command: "event.decideRevision",
         outcome: "OK",
         correlationId: cid,

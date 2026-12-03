@@ -32,6 +32,8 @@ interface Entry {
   aggregateId: string;
   /** Who did it: a user id, or "system" for the scheduled jobs and automatic steps. */
   actor: string;
+  /** The organization the actor acted for, if they acted as staff. */
+  actorOrg: string | null;
   payload: Record<string, unknown>;
   at: string;
 }
@@ -44,6 +46,7 @@ interface Row {
   aggregate_id: string;
   payload: Record<string, unknown>;
   actor: string | null;
+  actor_org: string | null;
   occurred_at: Date;
 }
 
@@ -57,11 +60,15 @@ export function journalType(topic: string, payload: Record<string, unknown>): st
 
 const SELECT = `
   SELECT o.position, o.id, o.topic, o.aggregate_type, o.aggregate_id, o.payload, o.occurred_at,
-         COALESCE(o.payload ->> 'actor', a.actor_id) AS actor
+         COALESCE(o.payload ->> 'actor', a.actor_id) AS actor,
+         CASE WHEN o.payload ? 'actor' THEN NULL ELSE a.organization_id::text END AS actor_org
     FROM outbox o
+    -- The command that wrote the event is the audit record of the same transaction; correlation
+    -- ids are the client's and may be shared by several commands.
     LEFT JOIN LATERAL (
-      SELECT actor_id FROM audit_log l
-       WHERE l.correlation_id = o.correlation_id AND l.outcome = 'OK'
+      SELECT actor_id, organization_id FROM audit_log l
+       WHERE l.outcome = 'OK'
+         AND (l.tx = o.tx OR (o.tx IS NULL AND l.tx IS NULL AND l.correlation_id = o.correlation_id))
        ORDER BY l.sequence LIMIT 1) a ON true
    WHERE o.position IS NOT NULL`;
 
@@ -75,6 +82,7 @@ const toEntry = (r: Row): Entry | undefined => {
     aggregateType,
     aggregateId: r.aggregate_id,
     actor: r.actor ?? "system",
+    actorOrg: r.actor_org,
     payload: r.payload,
     at: r.occurred_at.toISOString(),
   };
@@ -210,15 +218,8 @@ async function orgFeed(db: Database, org: string, read: number): Promise<Notific
            SELECT id::text FROM event_revisions WHERE impact -> 'affectedProviderIds' ? $1::text))`,
     [org]
   );
-  // Nobody is told what their own organization did.
-  const insiders = new Set(
-    (
-      await db.query<{ user_id: string }>("SELECT user_id FROM memberships WHERE organization_id = $1", [org])
-    ).rows.map((r) => r.user_id)
-  );
-  const picked = all
-    .filter((e) => OPS_NOTIFY[e.type] === e.aggregateType && !insiders.has(e.actor))
-    .slice(0, 50);
+  // Nobody is told what their own organization did; a member acting as a customer is a customer.
+  const picked = all.filter((e) => OPS_NOTIFY[e.type] === e.aggregateType && e.actorOrg !== org).slice(0, 50);
   const subs = await substitutions(db, picked);
   const revisions = await revisionEvents(db, picked);
   const titles = await eventTitles(db, picked, revisions);
