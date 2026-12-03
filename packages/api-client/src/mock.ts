@@ -62,6 +62,9 @@ import {
   multiply,
   sum,
   SUBSTITUTION_TTL_MINUTES,
+  SHORTAGE_ORDER_STATES,
+  CLOSED_ORDER_STATES,
+  trackingProgress,
   assertSubstitutionTransition,
   suggestSubstitute,
   EVENT_TASK_KEYS,
@@ -544,7 +547,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
   function removeOrderLine(a: Actor, x: Substitution) {
     const o = s.orders[x.orderId]!;
     // Defensive: an order that already ended is never modified (its proposal is retired with it).
-    if (["REJECTED", "CANCELLED", "FULFILLED", "FULFILLMENT_FAILED"].includes(o.state)) return;
+    if (CLOSED_ORDER_STATES.includes(o.state)) return;
     const refund = multiply(x.originalUnitPrice, x.quantity);
     const lines = o.lines.filter((l) => l.itemId !== x.originalItemId);
     if (!lines.length) {
@@ -989,24 +992,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
 
   function tracking(o: Order): OrderTracking {
     const d = Object.values(s.deliveries).find((x) => x.orderId === o.id);
-    const PROGRESS: Record<string, number> = {
-      CREATED: 0.05,
-      UNASSIGNED: 0.05,
-      ASSIGNED: 0.15,
-      AT_PICKUP: 0.3,
-      PICKED_UP: 0.45,
-      IN_TRANSIT: 0.65,
-      AT_DROPOFF: 0.9,
-      DELIVERED: 1,
-      DELIVERY_FAILED: 0.9,
-      RETURNING: 0.5,
-      RETURNED: 0,
-    };
     return OrderTracking.parse({
       orderId: o.id,
       deliveryState: d?.state ?? null,
       driverName: d?.driverId ? (actorById(d.driverId)?.name ?? null) : null,
-      progress: d ? (PROGRESS[d.state] ?? 0) : o.state === "FULFILLED" ? 1 : 0,
+      progress: trackingProgress(d?.state ?? null, o.state),
       updatedAt: d?.updatedAt ?? o.history.at(-1)!.at,
     });
   }
@@ -2303,7 +2293,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       reportShortage: (orderId, itemId, reason, v) =>
         cmd(Substitution, (a) => {
           const o = orderFor(a, orderId, "substitution.propose", v);
-          if (!["CREATED", "ACCEPTED", "PREPARING"].includes(o.state))
+          if (!SHORTAGE_ORDER_STATES.includes(o.state))
             fail("INVALID_TRANSITION", `A ${o.state} order cannot change its items`, { allowedActions: [] });
           const line =
             o.lines.find((l) => l.itemId === itemId) ??

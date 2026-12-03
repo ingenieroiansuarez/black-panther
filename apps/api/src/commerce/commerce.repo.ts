@@ -34,6 +34,7 @@ import type { Database, Queryable } from "../db/database";
 import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
+import { releasableLines, retirePendingSubstitution } from "../fulfillment/pending-substitution";
 import { cardAccount, ORDERS_ACCOUNT, post, refundOrder, walletAccount, walletBalance } from "./ledger";
 import type { PaymentAdapter } from "./payment-adapter";
 
@@ -677,7 +678,9 @@ export const decideCancellation = (
     const at = iso();
     if (approve) {
       // Item id order, the same order checkout locks stock rows in, so the two never deadlock.
-      const byItem = [...o.lines].sort((x, y) => (x.itemId < y.itemId ? -1 : x.itemId > y.itemId ? 1 : 0));
+      // A line reported short stays off the shelf: the store has none of it (its proposal expires below).
+      const lines = await releasableLines(c, o.id, o.lines);
+      const byItem = [...lines].sort((x, y) => (x.itemId < y.itemId ? -1 : x.itemId > y.itemId ? 1 : 0));
       for (const l of byItem)
         await c.query("UPDATE inventory_levels SET available = available + $2 WHERE item_id = $1", [
           l.itemId,
@@ -695,6 +698,7 @@ export const decideCancellation = (
           );
       }
       o = transitionOrder(o, "CANCELLED", "PROVIDER", at);
+      await retirePendingSubstitution(c, o.id, correlationId);
       await refundOrder(
         c,
         { id: o.id, userId: row.user_id, total: o.total, paidByWallet: row.paid_by_wallet },
