@@ -165,6 +165,39 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     }
   });
 
+  it("support: only customers open tickets; only support and the platform admin work the queue", async () => {
+    // [own tickets, support queue (ticket.read)]
+    const SUPPORT: Record<string, [boolean, boolean]> = {
+      [ACTOR.customerA]: [true, false],
+      [ACTOR.partnerHarbor]: [false, false],
+      [ACTOR.partnerGaslamp]: [false, false],
+      [ACTOR.bartender1]: [false, false],
+      [ACTOR.driverA]: [false, false],
+      [ACTOR.driverB]: [false, false],
+      [ACTOR.dispatcher]: [false, false],
+      [ACTOR.support]: [false, true],
+      [ACTOR.orgAdmin]: [false, true],
+      [ACTOR.partnerEventCo]: [false, false],
+      [ACTOR.djCoastal]: [false, false],
+    };
+    expect(Object.keys(SUPPORT).sort()).toEqual(ACTORS.map((a) => a.id).sort());
+    for (const a of ACTORS) {
+      const [own, queue] = SUPPORT[a.id]!;
+      const token = await api.signIn(a.id);
+      expect((await api.call("GET", "/tickets", { token })).status, `${a.name} /tickets`).toBe(
+        own ? 200 : 403
+      );
+      expect((await api.call("GET", "/support/tickets", { token })).status, `${a.name} queue`).toBe(
+        queue ? 200 : 403
+      );
+      const resolve = await api.call("POST", `/support/tickets/${randomUUID()}/resolve`, {
+        token,
+        body: { action: "NO_ACTION", note: "x" },
+      });
+      expect(resolve.status, `${a.name} resolve`).toBe(queue ? 404 : 403);
+    }
+  });
+
   it("the platform can hide a provider's listing but never set its price", async () => {
     const token = await api.signIn(ACTOR.orgAdmin);
     const r = await api.call("PATCH", `/partner/catalog/${ITEM.tonic}`, {

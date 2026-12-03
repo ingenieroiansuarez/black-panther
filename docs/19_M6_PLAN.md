@@ -30,7 +30,7 @@ The existing engine suites (`packages/api-client/src/*.test.ts`) and the ten sce
 | **M6.6 Apps on the API** | HTTP client for the API behind `CustomerApi` and the ops facades; apps choose a backend by configuration; real sign-in screens replace the demo actor switcher when on the API | All six apps' e2e suites pass against the API |
 | **M6.7 Hardening** | STRIDE table (docs/12); OpenTelemetry traces and metrics export; rate limits; bounded retries and dead-letter queue; load smoke; backup and restore drill; preview environment per PR | Security suite and threat-model tests pass; preview deploy works (needs the hosting decision) |
 
-M6.5 ships in three PRs, each with its own parity script: **M6.5a** event drafts, the event workspace (checklist, chat) and the events team's moves, including the cancellation cascade; **M6.5b** event revisions and conflicts; **M6.5c** support tickets and credits, the journal timeline, notifications, the SSE stream and the scheduled jobs (booking and substitution expiry).
+M6.5 ships in three PRs, each with its own parity script: **M6.5a** event drafts, the event workspace (checklist, chat) and the events team's moves, including the cancellation cascade; **M6.5b** event revisions and conflicts; **M6.5c** support tickets and credits, the journal timeline, notifications, the SSE stream and the scheduled jobs (booking and substitution expiry). M6.5c is itself split in two: **M6.5c1** support tickets and credits; **M6.5c2** the journal timeline, notifications, the SSE stream and the scheduled jobs.
 
 `contracts/openapi.yaml` is a seed, not a complete API (docs/00). Each slice first expands it with its own resources, then builds them, and the contract test checks the API against it.
 

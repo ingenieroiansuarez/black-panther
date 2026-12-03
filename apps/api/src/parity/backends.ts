@@ -30,6 +30,7 @@ import type {
   OrderTracking,
   Provider,
   Substitution,
+  SupportTicket,
   Wallet,
 } from "@bp/contracts";
 import { createSimServer } from "@bp/simulator-api/server";
@@ -77,7 +78,13 @@ export type FulfillmentOp =
   | "cancelEvent"
   // M6.5b: revisions.
   | "listEventRevisions"
-  | "decideEventRevision";
+  | "decideEventRevision"
+  // M6.5c1: support.
+  | "listTickets"
+  | "getTicket"
+  | "assignTicket"
+  | "replyTicket"
+  | "resolveTicket";
 
 type Route = [method: string, path: string, body?: unknown, version?: number];
 /** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
@@ -133,6 +140,16 @@ const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]
     `/partner/event-revisions/${id}/decision`,
     { approve, note },
   ],
+  listTickets: () => ["GET", "/support/tickets"],
+  getTicket: (id) => ["GET", `/support/tickets/${id}`],
+  assignTicket: (id, v) => ["POST", `/support/tickets/${id}/assign`, {}, v],
+  replyTicket: (id, message, waitForCustomer, v) => [
+    "POST",
+    `/support/tickets/${id}/messages`,
+    { message, waitForCustomer },
+    v,
+  ],
+  resolveTicket: (id, resolution, v) => ["POST", `/support/tickets/${id}/resolve`, resolution, v],
 };
 
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
@@ -213,6 +230,15 @@ export interface Backend {
   ): Promise<Outcome<EventRevision>>;
   withdraw(id: string): Promise<Outcome<EventRevision>>;
   rebase(id: string): Promise<Outcome<EventRevision>>;
+
+  /* M6.5c1: Customer A's support tickets. */
+  tickets(): Promise<Outcome<SupportTicket[]>>;
+  ticket(id: string): Promise<Outcome<SupportTicket>>;
+  openTicket(orderId: string | null, message: string): Promise<Outcome<SupportTicket>>;
+  replyTicket(id: string, message: string): Promise<Outcome<SupportTicket>>;
+  ticketSolved(id: string): Promise<Outcome<SupportTicket>>;
+  closeTicket(id: string): Promise<Outcome<SupportTicket>>;
+  reopenTicket(id: string, message: string): Promise<Outcome<SupportTicket>>;
 }
 
 const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
@@ -273,6 +299,13 @@ function overMockApi(name: string, api: MockApi): Backend {
       settle(api.proposeEventRevision(eventId, { baseVersion, details: details as EventDetails, note })),
     withdraw: (id) => settle(api.withdrawEventRevision(id)),
     rebase: (id) => settle(api.rebaseEventRevision(id)),
+    tickets: () => settle(api.listTickets()),
+    ticket: (id) => settle(api.getTicket(id)),
+    openTicket: (orderId, message) => settle(api.openTicket({ orderId, message })),
+    replyTicket: (id, message) => settle(api.replyTicket(id, message)),
+    ticketSolved: (id) => settle(api.markTicketSolved(id)),
+    closeTicket: (id) => settle(api.closeTicket(id)),
+    reopenTicket: (id, message) => settle(api.reopenTicket(id, message)),
   };
 }
 
@@ -428,5 +461,15 @@ export async function apiBackend(): Promise<Backend> {
       ),
     withdraw: async (id) => outcome(http.call("POST", `/event-revisions/${id}/withdraw`, await asCustomer())),
     rebase: async (id) => outcome(http.call("POST", `/event-revisions/${id}/rebase`, await asCustomer())),
+    tickets: async () => outcome(http.call("GET", "/tickets", await asCustomer())),
+    ticket: async (id) => outcome(http.call("GET", `/tickets/${id}`, await asCustomer())),
+    openTicket: async (orderId, message) =>
+      outcome(http.call("POST", "/tickets", { ...(await asCustomer()), body: { orderId, message } })),
+    replyTicket: async (id, message) =>
+      outcome(http.call("POST", `/tickets/${id}/messages`, { ...(await asCustomer()), body: { message } })),
+    ticketSolved: async (id) => outcome(http.call("POST", `/tickets/${id}/solved`, await asCustomer())),
+    closeTicket: async (id) => outcome(http.call("POST", `/tickets/${id}/close`, await asCustomer())),
+    reopenTicket: async (id, message) =>
+      outcome(http.call("POST", `/tickets/${id}/reopen`, { ...(await asCustomer()), body: { message } })),
   };
 }
