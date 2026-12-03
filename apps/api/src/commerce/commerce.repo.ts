@@ -46,6 +46,7 @@ import {
 } from "../events/open-events";
 import { cardAccount, ORDERS_ACCOUNT, post, refundOrder, walletAccount, walletBalance } from "./ledger";
 import type { PaymentAdapter } from "./payment-adapter";
+import { clock } from "../platform/clock";
 
 /*
  * Cart, addresses, checkout and orders (docs/06 "Cart", "Checkout", "Orders"; REQ-CHK-01). The rules
@@ -53,7 +54,7 @@ import type { PaymentAdapter } from "./payment-adapter";
  */
 
 const HOUR = 3_600_000;
-const iso = () => new Date().toISOString();
+const iso = () => clock.iso();
 
 /* ---------- cart ---------- */
 
@@ -217,9 +218,24 @@ function revalidate(
   };
 }
 
-export async function createCheckout(c: PoolClient, userId: string, req: CreateCheckoutSession) {
+export async function createCheckout(
+  c: PoolClient,
+  userId: string,
+  req: CreateCheckoutSession,
+  /** The development simulation's STOCK_DROP fault: a selected item loses stock just before checkout. */
+  stockDrop = false
+) {
   const cart = await loadCart(c, userId, true);
   if (req.cartId !== cart.id) throw new ApiError("RESOURCE_NOT_FOUND", "Cart not found");
+  if (stockDrop) {
+    for (const l of cart.lines.filter((x) => req.selectedLineIds.includes(x.id))) {
+      const hit = await c.query(
+        "UPDATE inventory_levels SET available = GREATEST(0, $2::int - 1) WHERE item_id = $1 AND available IS NOT NULL",
+        [l.itemId, l.quantity]
+      );
+      if (hit.rowCount) break;
+    }
+  }
   const available = await availabilityOf(
     c,
     cart.lines.map((l) => l.itemId)
@@ -330,7 +346,7 @@ export async function confirmCheckout(
     userId,
   ]);
   if (!owns.rowCount) throw new ApiError("VALIDATION_FAILED", "Unknown address");
-  if (req.window.kind === "SCHEDULED" && (!req.window.start || new Date(req.window.start) <= new Date()))
+  if (req.window.kind === "SCHEDULED" && (!req.window.start || new Date(req.window.start) <= clock.now()))
     throw new ApiError("VALIDATION_FAILED", "Scheduled time must be in the future");
 
   const cart = await loadCart(c, userId, true);
@@ -632,7 +648,7 @@ export async function createBookings(
   const windowStart =
     o.window.kind === "SCHEDULED" && o.window.start
       ? o.window.start
-      : new Date(Date.now() + 2 * HOUR).toISOString();
+      : new Date(clock.nowMs() + 2 * HOUR).toISOString();
   const mode = await c.query<{ confirmation_mode: "AUTO" | "MANUAL" }>(
     "SELECT confirmation_mode FROM organizations WHERE id = $1",
     [o.providerId]

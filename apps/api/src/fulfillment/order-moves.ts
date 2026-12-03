@@ -5,13 +5,14 @@ import { refundOrder } from "../commerce/ledger";
 import type { Queryable } from "../db/database";
 import { appendEvent } from "../platform/outbox";
 import { retirePendingSubstitution } from "./pending-substitution";
+import { clock } from "../platform/clock";
 
 /*
  * Order moves shared by the fulfillment and substitution commands. Callers hold the order's row lock.
  */
 
 export type Who = "PROVIDER" | "SYSTEM" | "CUSTOMER";
-export const iso = () => new Date().toISOString();
+export const iso = () => clock.iso();
 
 /**
  * Walks the order along `path` (steps already passed are skipped). An order that ends unfulfilled is

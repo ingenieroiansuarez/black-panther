@@ -33,6 +33,7 @@ import { runIdempotent } from "../platform/idempotency";
 import * as repo from "./commerce.repo";
 import { wallet } from "./ledger";
 import { PAYMENT_ADAPTER, type PaymentAdapter } from "./payment-adapter";
+import { Simulation } from "../simulation/simulation";
 
 /** Cart, checkout, orders and wallet belong to a signed-in customer; staff use the portal routes. */
 function customerId(p: Principal): string {
@@ -63,7 +64,8 @@ function optionalVersion(ifMatch: string | undefined): number | undefined {
 export class CommerceController {
   constructor(
     @Inject(Database) private readonly db: Database,
-    @Inject(PAYMENT_ADAPTER) private readonly payments: PaymentAdapter
+    @Inject(PAYMENT_ADAPTER) private readonly payments: PaymentAdapter,
+    @Inject(Simulation) private readonly sim: Simulation
   ) {}
 
   /* ---------- cart ---------- */
@@ -124,7 +126,7 @@ export class CommerceController {
     };
     return this.idempotent(res, user, key, correlationId, { op: "checkout.create", ...lower }, async (c) => ({
       status: 201,
-      body: { data: await repo.createCheckout(c, user, lower) },
+      body: { data: await repo.createCheckout(c, user, lower, this.sim.take("STOCK_DROP")) },
     }));
   }
 

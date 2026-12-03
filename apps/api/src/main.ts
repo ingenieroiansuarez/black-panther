@@ -19,7 +19,11 @@ if (config.seedDemo && !(await hasData(db))) {
   await db.tx(seedDemoWorld);
   logger.info("demo world seeded");
 }
-const app = await createApp(db, { logger, authProvider: config.authProvider });
+const app = await createApp(db, {
+  logger,
+  authProvider: config.authProvider,
+  simulation: config.simulation,
+});
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });
 

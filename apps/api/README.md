@@ -6,7 +6,7 @@ The production API (M6, `docs/19_M6_PLAN.md`, ADR-026): a NestJS modular monolit
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d          # PostgreSQL 16 on 127.0.0.1:5432
-DATABASE_URL=postgres://postgres@localhost:5432/postgres AUTH_PROVIDER=dev SEED_DEMO=1 pnpm dev:api
+DATABASE_URL=postgres://postgres@localhost:5432/postgres AUTH_PROVIDER=dev SEED_DEMO=1 SIMULATION=1 pnpm dev:api
 curl http://localhost:4200/v1/health/ready
 curl -X POST http://localhost:4200/v1/auth/session -H 'content-type: application/json' \
   -d '{"provider":"dev","userId":"e0000000-0000-4000-8000-000000000002"}'   # Partner Store 1
@@ -14,12 +14,13 @@ curl -X POST http://localhost:4200/v1/auth/session -H 'content-type: application
 
 It applies pending migrations on start. Settings:
 
-| Variable        | Default  | Meaning                                                                                                                                       |
-| --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`  | required | PostgreSQL connection string                                                                                                                  |
-| `PORT`          | 4200     | HTTP port                                                                                                                                     |
-| `AUTH_PROVIDER` | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                          |
-| `SEED_DEMO`     | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production` |
+| Variable        | Default  | Meaning                                                                                                                                                             |
+| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`  | required | PostgreSQL connection string                                                                                                                                        |
+| `PORT`          | 4200     | HTTP port                                                                                                                                                           |
+| `AUTH_PROVIDER` | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                                                |
+| `SEED_DEMO`     | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production`                       |
+| `SIMULATION`    | off      | `1` mounts the development simulation under `/v1/sim` (virtual clock, demo orders, faults, reset), for roles with `sim.control`. Refused with `NODE_ENV=production` |
 
 ## Modules
 
@@ -34,7 +35,7 @@ It applies pending migrations on start. Settings:
 
 ## Parity harness
 
-`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Each slice adds its domain's methods to `backends.ts` and its own script: `parity.test.ts` (identity and catalog), `commerce-parity.test.ts` (cart to refund) and `fulfillment-parity.test.ts` (store, dispatch, driver and professional). Ids the backends create differently are compared by order of appearance, and times are left out.
+`src/parity/` runs one script against the in-memory engine, the simulator and this API through a common interface, and requires identical answers (data or error code). Since M6.6a the API backend is the apps' own REST client (`createRestApi` in `@bp/api-client`), and `client-parity.test.ts` covers the rest of the client surface and the simulation controls. Each slice adds its domain's methods to `backends.ts` and its own script: `parity.test.ts` (identity and catalog), `commerce-parity.test.ts` (cart to refund) and `fulfillment-parity.test.ts` (store, dispatch, driver and professional). Ids the backends create differently are compared by order of appearance, and times are left out.
 
 ## Test it
 

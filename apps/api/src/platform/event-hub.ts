@@ -107,6 +107,7 @@ export class EventHub {
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   private readonly listeners = new Set<(events: Published[]) => void>();
+  private readonly resetListeners = new Set<() => void>();
 
   constructor(
     private readonly db: Database,
@@ -131,6 +132,7 @@ export class EventHub {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.listeners.clear();
+    this.resetListeners.clear();
   }
 
   /** The newest position handed to the streams: a new stream with no cursor starts here. */
@@ -141,6 +143,21 @@ export class EventHub {
   subscribe(fn: (events: Published[]) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Called when the journal starts over (the development simulation's reset). */
+  onReset(fn: () => void): () => void {
+    this.resetListeners.add(fn);
+    return () => this.resetListeners.delete(fn);
+  }
+
+  /**
+   * The journal was emptied (POST /sim/reset): positions start again from 1, so the next tick reads
+   * the new head, and open streams end so their clients reconnect without a stale cursor.
+   */
+  reset(): void {
+    this.last = undefined;
+    for (const fn of [...this.resetListeners]) fn();
   }
 
   /** Published events after `cursor`, up to the hub's head, with their audiences. */

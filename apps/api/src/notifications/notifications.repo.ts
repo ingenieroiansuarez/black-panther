@@ -1,4 +1,4 @@
-import type { Actor, Notification, NotificationFeed, TimelineEntry } from "@bp/contracts";
+import type { Actor, AuditEvent, Notification, NotificationFeed, TimelineEntry } from "@bp/contracts";
 import { can, type OpsAction } from "@bp/domain";
 import type { Database, Queryable } from "../db/database";
 import { ApiError } from "../http/errors";
@@ -425,5 +425,49 @@ export async function eventTimeline(
     aggregateId: e.aggregateId,
     by: by(e.actor),
     at: e.at,
+  }));
+}
+
+/* ---------- the journal (audit.read) ---------- */
+
+const AUDIT_AGG: Record<string, AuditEvent["aggregateType"]> = {
+  ...AGG,
+  Inventory: "INVENTORY",
+  CatalogItem: "CATALOG",
+  Simulation: "SIMULATION",
+};
+
+/** Who "the system" is in the journal: scheduled jobs and automatic steps have no user. */
+export const SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The platform's journal, newest first (the engine's `listAudit`): every published domain event with
+ * who did it and for which organization. Payloads carry ids and states, never what people wrote.
+ */
+export async function listAudit(db: Database, actor: Actor, limit = 100): Promise<AuditEvent[]> {
+  if (!can(actor, "audit.read"))
+    throw new ApiError("FORBIDDEN_SCOPE", "Only platform roles read the journal");
+  await publish(db);
+  const n = Math.min(Math.max(1, Math.trunc(limit)), 500);
+  const types = Object.keys(AUDIT_AGG);
+  const { rows } = await db.query<Row & { correlation_id: string }>(
+    `${SELECT.replace("SELECT o.position,", "SELECT o.correlation_id, o.position,")}
+       AND o.aggregate_type = ANY($1) ORDER BY o.position DESC LIMIT ${n}`,
+    [types]
+  );
+  return rows.map((r) => ({
+    eventId: r.id,
+    sequence: Number(r.position),
+    aggregateType: AUDIT_AGG[r.aggregate_type]!,
+    aggregateId: r.aggregate_id,
+    aggregateVersion: typeof r.payload.version === "number" ? r.payload.version : 0,
+    eventType: journalType(r.topic, r.payload),
+    actorId: r.actor && UUID_RE.test(r.actor) ? r.actor : SYSTEM_ACTOR_ID,
+    organizationId: r.actor_org,
+    occurredAt: r.occurred_at.toISOString(),
+    correlationId: r.correlation_id,
+    payload: r.payload,
   }));
 }

@@ -4,12 +4,12 @@
  *
  * - memory: the in-process engine the apps used in M2-M3 (`createMockApi`)
  * - simulator: `apps/simulator-api` over HTTP through `@bp/simulator-sdk`
- * - api: this production API over HTTP, signed in with the development provider
+ * - api: this production API over HTTP through `createRestApi`, signed in with the development provider
  *
  * Each slice adds the methods of the domain it moves to the API.
  */
 import type { AddressInfo } from "node:net";
-import { createMockApi, type EventQuote, type MockApi, type OpsApi } from "@bp/api-client";
+import { createMockApi, createRestApi, type EventQuote, type MockApi, type OpsApi } from "@bp/api-client";
 import { ACTOR } from "@bp/api-client";
 import type {
   Actor,
@@ -38,7 +38,7 @@ import type {
 import { createSimServer } from "@bp/simulator-api/server";
 import { createHttpApi } from "@bp/simulator-sdk";
 import { afterAll } from "vitest";
-import { client, demoDatabase, startApi } from "../testing";
+import { demoDatabase, startApi } from "../testing";
 
 /** The OpsApi methods M6.4 moves to the API. */
 export type FulfillmentOp =
@@ -91,79 +91,13 @@ export type FulfillmentOp =
   | "listNotifications"
   | "markNotificationsRead";
 
-type Route = [method: string, path: string, body?: unknown, version?: number];
-/** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
-const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]>) => Route } = {
-  listOrders: () => ["GET", "/partner/orders"],
-  acceptOrder: (id, v) => ["POST", `/partner/orders/${id}/accept`, {}, v],
-  rejectOrder: (id, reason, v) => ["POST", `/partner/orders/${id}/reject`, { reason }, v],
-  startPreparing: (id, v) => ["POST", `/partner/orders/${id}/preparing`, {}, v],
-  markReady: (id, v) => ["POST", `/partner/orders/${id}/ready`, {}, v],
-  listInventory: () => ["GET", "/partner/inventory"],
-  adjustInventory: (itemId, onHand, v) => ["PATCH", `/partner/inventory/${itemId}`, { onHand }, v],
-  listBookings: () => ["GET", "/partner/bookings"],
-  acceptBooking: (id, v) => ["POST", `/partner/bookings/${id}/accept`, {}, v],
-  declineBooking: (id, reason, v) => ["POST", `/partner/bookings/${id}/decline`, { reason }, v],
-  checkInBooking: (id, v) => ["POST", `/partner/bookings/${id}/check-in`, {}, v],
-  startBooking: (id, v) => ["POST", `/partner/bookings/${id}/start`, {}, v],
-  completeBooking: (id, v) => ["POST", `/partner/bookings/${id}/complete`, {}, v],
-  listDeliveries: () => ["GET", "/deliveries"],
-  listDrivers: () => ["GET", "/dispatch/drivers"],
-  offerDelivery: (id, driverId, v) => ["POST", `/deliveries/${id}/offers`, { driverId }, v],
-  myStatus: () => ["GET", "/driver/status"],
-  setAvailability: (online) => ["PUT", "/driver/availability", { online }],
-  acceptOffer: (id, v) => ["POST", `/deliveries/${id}/offer/accept`, {}, v],
-  declineOffer: (id, v) => ["POST", `/deliveries/${id}/offer/decline`, {}, v],
-  arriveAtPickup: (id, v) => ["POST", `/deliveries/${id}/arrive-pickup`, {}, v],
-  confirmPickup: (id, note, v) => ["POST", `/deliveries/${id}/pickup`, { note }, v],
-  departPickup: (id, v) => ["POST", `/deliveries/${id}/depart`, {}, v],
-  arriveAtDropoff: (id, v) => ["POST", `/deliveries/${id}/arrive-dropoff`, {}, v],
-  completeDelivery: (id, verification, note, v) => [
-    "POST",
-    `/deliveries/${id}/complete`,
-    { verification, note },
-    v,
-  ],
-  reportException: (id, reason, v) => ["POST", `/deliveries/${id}/exception`, { reason }, v],
-  startReturn: (id, v) => ["POST", `/deliveries/${id}/return`, {}, v],
-  confirmReturned: (id, v) => ["POST", `/deliveries/${id}/returned`, {}, v],
-  listSubstitutions: () => ["GET", "/partner/substitutions"],
-  reportShortage: (orderId, itemId, reason, v) => [
-    "POST",
-    `/partner/orders/${orderId}/shortages`,
-    { itemId, reason },
-    v,
-  ],
-  listEvents: () => ["GET", "/partner/events"],
-  listEventMessages: (id) => ["GET", `/partner/events/${id}/messages`],
-  postEventMessage: (id, body) => ["POST", `/partner/events/${id}/messages`, { body }],
-  advanceEvent: (id, to) => ["POST", `/partner/events/${id}/advance`, { to }],
-  cancelEvent: (id, reason) => ["POST", `/partner/events/${id}/cancel`, { reason }],
-  listEventRevisions: () => ["GET", "/partner/event-revisions"],
-  decideEventRevision: (id, approve, note) => [
-    "POST",
-    `/partner/event-revisions/${id}/decision`,
-    { approve, note },
-  ],
-  listTickets: () => ["GET", "/support/tickets"],
-  getTicket: (id) => ["GET", `/support/tickets/${id}`],
-  assignTicket: (id, v) => ["POST", `/support/tickets/${id}/assign`, {}, v],
-  replyTicket: (id, message, waitForCustomer, v) => [
-    "POST",
-    `/support/tickets/${id}/messages`,
-    { message, waitForCustomer },
-    v,
-  ],
-  resolveTicket: (id, resolution, v) => ["POST", `/support/tickets/${id}/resolve`, resolution, v],
-  listNotifications: () => ["GET", "/notifications"],
-  markNotificationsRead: (upTo) => ["POST", "/notifications/read", { upToSequence: upTo }],
-};
-
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
 export type Outcome<T> = { ok: T } | { error: string };
 
 export interface Backend {
   name: string;
+  /** The whole client surface, for scripts that call it directly (M6.6a). */
+  api: MockApi;
   providers(): Promise<Outcome<Provider[]>>;
   catalog(kinds?: ItemKind[]): Promise<Outcome<CatalogItem[]>>;
   item(id: string): Promise<Outcome<CatalogItem>>;
@@ -253,7 +187,7 @@ export interface Backend {
   timeline(eventId: string): Promise<Outcome<TimelineEntry[]>>;
 }
 
-const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
+export const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
   try {
     return { ok: await p };
   } catch (e) {
@@ -267,6 +201,7 @@ const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
 function overMockApi(name: string, api: MockApi): Backend {
   return {
     name,
+    api,
     providers: () => settle(api.listProviders()),
     catalog: (kinds) => settle(api.listCatalog(kinds)),
     item: (id) => settle(api.getItem(id)),
@@ -340,159 +275,10 @@ export async function simulatorBackend(): Promise<Backend> {
   return overMockApi("simulator", createHttpApi({ baseUrl }));
 }
 
+/** The production API through the apps' own REST client (M6.6a), signed in with the development provider. */
 export async function apiBackend(): Promise<Backend> {
-  const http = client((await startApi(await demoDatabase())).base);
-  const tokens = new Map<string, string>();
-  const tokenFor = async (actorId: string) => {
-    if (!tokens.has(actorId)) tokens.set(actorId, await http.signIn(actorId));
-    return tokens.get(actorId)!;
-  };
-  const outcome = async <T>(
-    r: Promise<{ body: { data?: unknown; error?: { code: string } } }>
-  ): Promise<Outcome<T>> => {
-    const { body } = await r;
-    return body.error ? { error: body.error.code } : { ok: body.data as T };
-  };
-  const asCustomer = async () => ({ token: await tokenFor(ACTOR.customerA) });
-  return {
-    name: "api",
-    providers: () => outcome(http.call("GET", "/providers")),
-    catalog: (kinds) => outcome(http.call("GET", `/catalog/items${kinds ? `?kind=${kinds.join(",")}` : ""}`)),
-    item: (id) => outcome(http.call("GET", `/catalog/items/${id}`)),
-    listings: async (actorId) =>
-      outcome(http.call("GET", "/partner/catalog", { token: await tokenFor(actorId) })),
-    updateListing: async (actorId, itemId, patch, version) =>
-      outcome(
-        http.call("PATCH", `/partner/catalog/${itemId}`, {
-          token: await tokenFor(actorId),
-          headers: { "if-match": String(version) },
-          body: patch,
-        })
-      ),
-    directory: async (actorId) =>
-      outcome(http.call("GET", "/admin/directory", { token: await tokenFor(actorId) })),
-    ops: async (actorId, op, ...args) => {
-      const route = FULFILLMENT_ROUTES[op] as (...a: unknown[]) => Route;
-      const [method, path, body, version] = route(...args);
-      return outcome(
-        http.call(method, path, {
-          token: await tokenFor(actorId),
-          ...(body !== undefined ? { body } : {}),
-          ...(version !== undefined ? { headers: { "if-match": String(version) } } : {}),
-        })
-      );
-    },
-    cart: async () => outcome(http.call("GET", "/cart", await asCustomer())),
-    addToCart: async (itemId, quantity) =>
-      outcome(http.call("POST", "/cart/lines", { ...(await asCustomer()), body: { itemId, quantity } })),
-    updateCartLine: async (lineId, patch) =>
-      outcome(http.call("PATCH", `/cart/lines/${lineId}`, { ...(await asCustomer()), body: patch })),
-    removeCartLine: async (lineId) =>
-      outcome(http.call("DELETE", `/cart/lines/${lineId}`, await asCustomer())),
-    createCheckout: async (req, key) =>
-      outcome(
-        http.call("POST", "/checkout/sessions", {
-          ...(await asCustomer()),
-          headers: { "idempotency-key": key },
-          body: req,
-        })
-      ),
-    resolveIssue: async (id, lineId, action) =>
-      outcome(
-        http.call("POST", `/checkout/sessions/${id}/issues/${lineId}`, {
-          ...(await asCustomer()),
-          body: { action },
-        })
-      ),
-    confirmCheckout: async (id, req, key) =>
-      outcome(
-        http.call("POST", `/checkout/sessions/${id}/confirm`, {
-          ...(await asCustomer()),
-          headers: { "idempotency-key": key },
-          body: req,
-        })
-      ),
-    cancelCheckout: async (id) =>
-      outcome(http.call("POST", `/checkout/sessions/${id}/cancel`, await asCustomer())),
-    orders: async () => outcome(http.call("GET", "/orders", await asCustomer())),
-    order: async (id) => outcome(http.call("GET", `/orders/${id}`, await asCustomer())),
-    orderBookings: async (id) => outcome(http.call("GET", `/orders/${id}/bookings`, await asCustomer())),
-    requestCancel: async (id) =>
-      outcome(http.call("POST", `/orders/${id}/cancel-requests`, await asCustomer())),
-    wallet: async () => outcome(http.call("GET", "/wallet", await asCustomer())),
-    providerOrders: async (actorId) =>
-      outcome(http.call("GET", "/partner/orders", { token: await tokenFor(actorId) })),
-    decideCancellation: async (actorId, id, approve, version) =>
-      outcome(
-        http.call("POST", `/partner/orders/${id}/cancellation`, {
-          token: await tokenFor(actorId),
-          ...(version !== undefined ? { headers: { "if-match": String(version) } } : {}),
-          body: { approve },
-        })
-      ),
-    substitutions: async () => outcome(http.call("GET", "/substitutions", await asCustomer())),
-    decideSubstitution: async (id, approve, version) =>
-      outcome(
-        http.call("POST", `/substitutions/${id}/decision`, {
-          ...(await asCustomer()),
-          ...(version !== undefined ? { headers: { "if-match": String(version) } } : {}),
-          body: { approve },
-        })
-      ),
-    tracking: async (orderId) => outcome(http.call("GET", `/orders/${orderId}/tracking`, await asCustomer())),
-    newDraft: async (packageId) =>
-      outcome(
-        http.call("POST", "/event-drafts", { ...(await asCustomer()), body: packageId ? { packageId } : {} })
-      ),
-    draftFromPrompt: async (prompt) =>
-      outcome(
-        http.call("POST", "/event-drafts/from-prompt", {
-          ...(await asCustomer()),
-          body: { prompt, locale: "en" },
-        })
-      ),
-    saveDraft: async (draft) =>
-      outcome(http.call("PUT", `/event-drafts/${draft.id}`, { ...(await asCustomer()), body: draft })),
-    draft: async (id) => outcome(http.call("GET", `/event-drafts/${id}`, await asCustomer())),
-    quote: async (id) => outcome(http.call("GET", `/event-drafts/${id}/quote`, await asCustomer())),
-    draftToCart: async (id) => outcome(http.call("POST", `/event-drafts/${id}/cart`, await asCustomer())),
-    events: async () => outcome(http.call("GET", "/events", await asCustomer())),
-    event: async (id) => outcome(http.call("GET", `/events/${id}`, await asCustomer())),
-    setTask: async (eventId, taskId, done) =>
-      outcome(
-        http.call("PUT", `/events/${eventId}/tasks/${taskId}`, { ...(await asCustomer()), body: { done } })
-      ),
-    messages: async (eventId) => outcome(http.call("GET", `/events/${eventId}/messages`, await asCustomer())),
-    postMessage: async (eventId, body) =>
-      outcome(http.call("POST", `/events/${eventId}/messages`, { ...(await asCustomer()), body: { body } })),
-    revisions: async (eventId) =>
-      outcome(http.call("GET", `/events/${eventId}/revisions`, await asCustomer())),
-    propose: async (eventId, baseVersion, details, note) =>
-      outcome(
-        http.call("POST", `/events/${eventId}/revisions`, {
-          ...(await asCustomer()),
-          body: { baseVersion, details, note },
-        })
-      ),
-    withdraw: async (id) => outcome(http.call("POST", `/event-revisions/${id}/withdraw`, await asCustomer())),
-    rebase: async (id) => outcome(http.call("POST", `/event-revisions/${id}/rebase`, await asCustomer())),
-    tickets: async () => outcome(http.call("GET", "/tickets", await asCustomer())),
-    ticket: async (id) => outcome(http.call("GET", `/tickets/${id}`, await asCustomer())),
-    openTicket: async (orderId, message) =>
-      outcome(http.call("POST", "/tickets", { ...(await asCustomer()), body: { orderId, message } })),
-    replyTicket: async (id, message) =>
-      outcome(http.call("POST", `/tickets/${id}/messages`, { ...(await asCustomer()), body: { message } })),
-    ticketSolved: async (id) => outcome(http.call("POST", `/tickets/${id}/solved`, await asCustomer())),
-    closeTicket: async (id) => outcome(http.call("POST", `/tickets/${id}/close`, await asCustomer())),
-    reopenTicket: async (id, message) =>
-      outcome(http.call("POST", `/tickets/${id}/reopen`, { ...(await asCustomer()), body: { message } })),
-    notifications: async () => outcome(http.call("GET", "/notifications", await asCustomer())),
-    markRead: async (n) =>
-      outcome(
-        http.call("POST", "/notifications/read", { ...(await asCustomer()), body: { upToSequence: n } })
-      ),
-    timeline: async (id) => outcome(http.call("GET", `/events/${id}/timeline`, await asCustomer())),
-  };
+  const { base } = await startApi(await demoDatabase(), { simulation: true });
+  return overMockApi("api", createRestApi({ baseUrl: base, customerActorId: ACTOR.customerA }));
 }
 
 /**

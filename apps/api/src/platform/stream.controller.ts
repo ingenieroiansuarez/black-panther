@@ -96,6 +96,7 @@ export class StreamController {
       closed = true;
       clearInterval(ping);
       off();
+      offReset();
       res.end();
     };
     const deliver = (batch: Published[]) => {
@@ -111,6 +112,7 @@ export class StreamController {
       if (ready) deliver(batch);
       else queue.push(...batch);
     });
+    const offReset = this.hub.onReset(() => end());
     const ping = setInterval(() => {
       chain = chain.then(async () => {
         if (closed) return;
@@ -122,6 +124,7 @@ export class StreamController {
       closed = true;
       clearInterval(ping);
       off();
+      offReset();
     });
 
     res.status(200).set({

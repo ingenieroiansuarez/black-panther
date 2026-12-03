@@ -5,6 +5,7 @@ import { findItem } from "../catalog/catalog.repo";
 import type { Queryable } from "../db/database";
 import { ApiError } from "../http/errors";
 import { appendEvent } from "../platform/outbox";
+import { clock } from "../platform/clock";
 
 /*
  * What checkout needs from events (FLOW-002, ADR-027 rule 2): which cart line came from which draft,
@@ -118,7 +119,7 @@ export async function openEventsFor(
     if (orderId) drafts.get(draftId)!.add(orderId);
   }
   for (const [draftId, orderIds] of drafts) {
-    const at = new Date().toISOString();
+    const at = clock.iso();
     const { rows } = await c.query<EventRow>(`${EVENT_SQL} WHERE draft_id = $1 FOR UPDATE`, [draftId]);
     const existing = rows[0];
     if (existing) {

@@ -14,6 +14,7 @@ import type { Database, Queryable } from "../db/database";
 import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
+import { clock } from "../platform/clock";
 
 /*
  * Support tickets (docs/05 "Support", FLOW-007). The customer opens a request; Panther AI's rule-based
@@ -24,7 +25,7 @@ import { appendEvent } from "../platform/outbox";
  * Lock order: the ticket, then (for a credit) its order. Message text never reaches the outbox or audit.
  */
 
-const iso = () => new Date().toISOString();
+const iso = () => clock.iso();
 
 interface TicketRow {
   id: string;
