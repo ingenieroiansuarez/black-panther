@@ -529,7 +529,7 @@ export const toOrder = (r: OrderRow): Order => ({
   history: r.history,
 });
 
-async function insertOrder(c: Queryable, userId: string, o: Order, paidByWallet: boolean) {
+export async function insertOrder(c: Queryable, userId: string, o: Order, paidByWallet: boolean) {
   await c.query(
     `INSERT INTO orders (id, user_id, checkout_id, provider_id, state, version, lines, total_minor, currency,
                          address_id, time_window, history, paid_by_wallet, created_at)
@@ -598,7 +598,7 @@ export const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, ho
  * confirmed at once unless it clashes with confirmed work (invariant 3), and then the order is accepted.
  * confirmCheckout has already locked the provider's calendar, so two checkouts can't both take the same slot.
  */
-async function createBookings(
+export async function createBookings(
   c: Queryable,
   o: Order,
   eventStartFor: (itemId: string) => string | undefined = () => undefined

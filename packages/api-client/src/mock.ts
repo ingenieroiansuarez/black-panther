@@ -859,7 +859,13 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     const qty = (items: EventDetails["items"], id: string) =>
       items.filter((i) => i.referenceId === id).reduce((n, i) => n + i.quantity, 0);
     const ids = [...new Set([...e.details.items, ...next.items].map((i) => i.referenceId))].sort();
-    const template = e.orderIds.map((id) => s.orders[id]).find(Boolean);
+    // The oldest order carries the checkout, address and delivery window a supplementary order reuses.
+    const template = e.orderIds
+      .map((id) => s.orders[id])
+      .filter((o): o is Order => !!o)
+      .sort((x, y) =>
+        x.createdAt === y.createdAt ? (x.id < y.id ? -1 : 1) : x.createdAt < y.createdAt ? -1 : 1
+      )[0];
     const extra = new Map<string, Order["lines"]>();
     const extended: { booking: Booking; delta: number }[] = [];
     /** The price the booked line keeps: added hours cost what the first ones did. */

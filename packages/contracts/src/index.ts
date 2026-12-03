@@ -699,7 +699,15 @@ export const Notification = z.object({
   sequence: z.number().int().min(1),
   /** i18n key suffix under `notify.` */
   type: z.string(),
-  aggregateType: z.enum(["ORDER", "SUBSTITUTION", "EVENT", "EVENT_REVISION", "TICKET", "BOOKING", "DELIVERY"]),
+  aggregateType: z.enum([
+    "ORDER",
+    "SUBSTITUTION",
+    "EVENT",
+    "EVENT_REVISION",
+    "TICKET",
+    "BOOKING",
+    "DELIVERY",
+  ]),
   aggregateId: Uuid,
   /** App-relative link to the record, e.g. `/orders/{id}`. */
   href: z.string(),
@@ -737,7 +745,10 @@ export const EventMessage = z.object({
 export type EventMessage = z.infer<typeof EventMessage>;
 
 /* M6.5a request bodies: event drafts, the event checklist and chat, and the events team's moves. */
-export const NewEventDraft = z.object({ packageId: Uuid.optional(), locale: z.string().min(2).max(20).optional() });
+export const NewEventDraft = z.object({
+  packageId: Uuid.optional(),
+  locale: z.string().min(2).max(20).optional(),
+});
 export type NewEventDraft = z.infer<typeof NewEventDraft>;
 /** Only the first 500 characters are read (the rule-based stand-in for Panther AI). */
 export const DraftFromPrompt = z.object({ prompt: z.string().max(4000), locale: z.string().min(2).max(20) });
@@ -749,6 +760,19 @@ export const PostEventMessage = z.object({ body: z.string().max(4000) });
 export type PostEventMessage = z.infer<typeof PostEventMessage>;
 export const AdvanceEvent = z.object({ to: EventState });
 export type AdvanceEvent = z.infer<typeof AdvanceEvent>;
+
+/* M6.5b request bodies: event revisions. */
+/** `details` is checked against EventDetails by the command, so a bad field is a VALIDATION_FAILED with its path. */
+export const ProposeEventRevision = z.object({
+  baseVersion: z.number().int().min(1),
+  details: z.record(z.string(), z.unknown()),
+  /** Trimmed and cut to 280 characters. */
+  note: z.string().max(2000),
+});
+export type ProposeEventRevision = z.infer<typeof ProposeEventRevision>;
+/** Rejecting needs a note; it is trimmed and cut to 280 characters. */
+export const DecideEventRevision = z.object({ approve: z.boolean(), note: z.string().max(2000) });
+export type DecideEventRevision = z.infer<typeof DecideEventRevision>;
 
 /** What the customer may see of a delivery: no driver location history, no contact details. */
 export const OrderTracking = z.object({

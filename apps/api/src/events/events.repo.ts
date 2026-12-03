@@ -49,6 +49,7 @@ import {
   toEvent,
   type EventRow,
 } from "./open-events";
+import { lockReviewing, sameReviewing, withdrawReviewing } from "./revisions.repo";
 
 /*
  * Private events (docs/06 "Events"; FLOW-002; ADR-027 rule 1). Drafts, the event workspace with its
@@ -429,11 +430,16 @@ export const postOpsEventMessage = (db: Database, actor: Actor, eventId: string,
 export const advanceEvent = (db: Database, actor: Actor, id: string, to: EventState, correlationId: string) =>
   db.tx(async (c) => {
     authorize(actor, "event.operate");
+    // Revisions still in review on a finished event can no longer apply. They are locked before the
+    // event row, as every revision command does.
+    const reviewing = to === "COMPLETED" ? await lockReviewing(c, id) : [];
     const row = await eventOrFail(c, id, true);
     if (to === "CANCELLED") throw new ApiError("VALIDATION_FAILED", "Use cancelEvent to cancel an event");
     assertEventTransition(row.state, to);
+    if (to === "COMPLETED") await sameReviewing(c, id, reviewing);
     const at = iso();
     await c.query("UPDATE events SET state = $2, updated_at = $3 WHERE id = $1", [id, to, at]);
+    await withdrawReviewing(c, reviewing, correlationId);
     await audit(c, { actorId: actor.id, command: "event.advance", outcome: "OK", correlationId });
     await appendEvent(c, {
       topic: `event.${to.toLowerCase()}`,
@@ -459,6 +465,8 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
     const why = reason.trim().slice(0, 280);
     if (!why) throw new ApiError("VALIDATION_FAILED", "A reason is required");
     assertEventTransition(seen.state, "CANCELLED");
+    // Revisions in review first: they can no longer apply once the event is cancelled.
+    const reviewing = await lockReviewing(c, id);
 
     // Orders in id order, then their bookings: the lock order every order command uses.
     const orderIds = [...seen.order_ids].sort();
@@ -497,11 +505,13 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
     assertEventTransition(row.state, "CANCELLED");
     if ([...row.order_ids].sort().join() !== orderIds.join())
       throw new ApiError("VERSION_CONFLICT", "The event gained an order meanwhile; try again");
+    await sameReviewing(c, id, reviewing);
     const at = iso();
     await c.query(
       "UPDATE events SET state = 'CANCELLED', cancel_reason = $2, updated_at = $3 WHERE id = $1",
       [id, why, at]
     );
+    await withdrawReviewing(c, reviewing, correlationId);
     await audit(c, { actorId: actor.id, command: "event.cancel", outcome: "OK", correlationId });
     await appendEvent(c, {
       topic: "event.cancelled",

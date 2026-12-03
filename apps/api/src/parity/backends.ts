@@ -16,9 +16,11 @@ import type {
   Booking,
   Cart,
   CatalogItem,
+  EventDetails,
   EventDraft,
   EventMessage,
   EventRecord,
+  EventRevision,
   CatalogListing,
   CheckoutSession,
   ConfirmCheckout,
@@ -72,7 +74,10 @@ export type FulfillmentOp =
   | "listEventMessages"
   | "postEventMessage"
   | "advanceEvent"
-  | "cancelEvent";
+  | "cancelEvent"
+  // M6.5b: revisions.
+  | "listEventRevisions"
+  | "decideEventRevision";
 
 type Route = [method: string, path: string, body?: unknown, version?: number];
 /** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
@@ -122,6 +127,12 @@ const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]
   postEventMessage: (id, body) => ["POST", `/partner/events/${id}/messages`, { body }],
   advanceEvent: (id, to) => ["POST", `/partner/events/${id}/advance`, { to }],
   cancelEvent: (id, reason) => ["POST", `/partner/events/${id}/cancel`, { reason }],
+  listEventRevisions: () => ["GET", "/partner/event-revisions"],
+  decideEventRevision: (id, approve, note) => [
+    "POST",
+    `/partner/event-revisions/${id}/decision`,
+    { approve, note },
+  ],
 };
 
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
@@ -191,6 +202,17 @@ export interface Backend {
   setTask(eventId: string, taskId: string, done: boolean): Promise<Outcome<EventRecord>>;
   messages(eventId: string): Promise<Outcome<EventMessage[]>>;
   postMessage(eventId: string, body: string): Promise<Outcome<EventMessage>>;
+
+  /* M6.5b: Customer A's event revisions. */
+  revisions(eventId: string): Promise<Outcome<EventRevision[]>>;
+  propose(
+    eventId: string,
+    baseVersion: number,
+    details: unknown,
+    note: string
+  ): Promise<Outcome<EventRevision>>;
+  withdraw(id: string): Promise<Outcome<EventRevision>>;
+  rebase(id: string): Promise<Outcome<EventRevision>>;
 }
 
 const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
@@ -246,6 +268,11 @@ function overMockApi(name: string, api: MockApi): Backend {
     setTask: (eventId, taskId, done) => settle(api.setEventTask(eventId, taskId, done)),
     messages: (eventId) => settle(api.listEventMessages(eventId)),
     postMessage: (eventId, body) => settle(api.postEventMessage(eventId, body)),
+    revisions: (eventId) => settle(api.listEventRevisions(eventId)),
+    propose: (eventId, baseVersion, details, note) =>
+      settle(api.proposeEventRevision(eventId, { baseVersion, details: details as EventDetails, note })),
+    withdraw: (id) => settle(api.withdrawEventRevision(id)),
+    rebase: (id) => settle(api.rebaseEventRevision(id)),
   };
 }
 
@@ -390,5 +417,16 @@ export async function apiBackend(): Promise<Backend> {
     messages: async (eventId) => outcome(http.call("GET", `/events/${eventId}/messages`, await asCustomer())),
     postMessage: async (eventId, body) =>
       outcome(http.call("POST", `/events/${eventId}/messages`, { ...(await asCustomer()), body: { body } })),
+    revisions: async (eventId) =>
+      outcome(http.call("GET", `/events/${eventId}/revisions`, await asCustomer())),
+    propose: async (eventId, baseVersion, details, note) =>
+      outcome(
+        http.call("POST", `/events/${eventId}/revisions`, {
+          ...(await asCustomer()),
+          body: { baseVersion, details, note },
+        })
+      ),
+    withdraw: async (id) => outcome(http.call("POST", `/event-revisions/${id}/withdraw`, await asCustomer())),
+    rebase: async (id) => outcome(http.call("POST", `/event-revisions/${id}/rebase`, await asCustomer())),
   };
 }
