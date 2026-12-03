@@ -32,7 +32,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 393 tests across the workspace (api 113 against PostgreSQL, api-client 79, domain 52, simulator-api 30, ops-web 26, design-tokens 23 and the rest) |
+| `pnpm test` | Pass, 394 tests across the workspace (api 114 against PostgreSQL, api-client 79, domain 52, simulator-api 30, ops-web 26, design-tokens 23 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 | `pnpm --filter @bp/customer-mobile --filter @bp/driver-mobile build`, customer-mobile Playwright smoke | Pass on the overridden toolchain |
 | GitHub Actions | Runs again on GitHub-hosted runners (2026-12-03). The re-run on main passed Playwright and failed only the audit step, which this PR fixes |

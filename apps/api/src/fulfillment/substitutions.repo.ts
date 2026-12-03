@@ -121,6 +121,8 @@ const refundTo = (c: Queryable, row: OrderRow, minor: number, reasonKey: string)
  */
 async function removeOrderLine(c: Queryable, row: OrderRow, x: Substitution, cid: string) {
   if (CLOSED_ORDER_STATES.includes(row.state)) return;
+  // Defensive: an item already off the order is never refunded twice.
+  if (!row.lines.some((l) => l.itemId === x.originalItemId)) return;
   const lines = row.lines.filter((l) => l.itemId !== x.originalItemId);
   if (!lines.length) {
     await moveOrder(
@@ -384,10 +386,13 @@ export const reportShortage = (
   cid: string
 ) =>
   db.tx(async (c) => {
-    const found = await loadOrder(c, orderId, true);
-    if (!found) throw new ApiError("RESOURCE_NOT_FOUND", "Order not found");
-    authorize(actor, "substitution.propose", found.provider_id);
-    assertVersion(found.version, v);
+    const locked = await loadOrder(c, orderId, true);
+    if (!locked) throw new ApiError("RESOURCE_NOT_FOUND", "Order not found");
+    authorize(actor, "substitution.propose", locked.provider_id);
+    assertVersion(locked.version, v);
+    // A proposal whose time ran out expires first: it may just have taken a line off (or emptied) the
+    // order, so everything below is checked on the order as it is afterwards.
+    const { order: found, pending } = await pendingFor(c, locked, cid);
     if (!SHORTAGE_ORDER_STATES.includes(found.state))
       throw new ApiError("INVALID_TRANSITION", `A ${found.state} order cannot change its items`, {
         allowedActions: [],
@@ -397,7 +402,6 @@ export const reportShortage = (
     if (line.kind !== "PRODUCT" && line.kind !== "RENTAL")
       throw new ApiError("VALIDATION_FAILED", "Only stocked items can be substituted");
     if (!reason.trim()) throw new ApiError("VALIDATION_FAILED", "A reason is required");
-    const { pending } = await pendingFor(c, found, cid);
     if (pending) throw new ApiError("VALIDATION_FAILED", "This order already has a substitution waiting");
 
     // The shelf is empty.

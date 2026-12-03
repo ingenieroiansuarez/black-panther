@@ -366,6 +366,27 @@ describe("the time limit", () => {
     expect((await order(c.token, c.orders[0]!.id)).lines.map((l) => l.itemId)).toEqual([ITEM.sparkling]);
   });
 
+  it("reporting the same item again after its proposal ran out finds it already off the order", async () => {
+    const { token, orders } = await buy([
+      [ITEM.sparkling, 1],
+      [ITEM.cava, 1],
+    ]);
+    const o = orders[0]!;
+    const x = (await short(o.id, ITEM.cava)).body.data as Substitution;
+    await backdate(x.id);
+    // The sweeper hasn't run: the report expires the old proposal first, then sees the item is gone.
+    // The refusal rolls the whole command back; the expiry happens once, when the sweeper runs.
+    expect((await short(o.id, ITEM.cava)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
+    expect(await expireDueSubstitutions(db)).toBe(1);
+    expect((await short(o.id, ITEM.cava)).body.error?.code).toBe("RESOURCE_NOT_FOUND");
+    expect((await order(token, o.id)).lines.map((l) => l.itemId)).toEqual([ITEM.sparkling]);
+    const refunds = (await wallet(token)).entries.filter((e) => e.reasonKey === "wallet.reason.item_removed");
+    expect(refunds).toHaveLength(1);
+    expect(
+      Substitution.array().parse((await api.call("GET", "/substitutions", { token })).body.data)
+    ).toMatchObject([{ id: x.id, state: "EXPIRED" }]);
+  });
+
   it("an order that ends retires its proposal and leaves the short shelf empty", async () => {
     const { token, orders } = await buy([
       [ITEM.sparkling, 2],
