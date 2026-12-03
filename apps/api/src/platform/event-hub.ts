@@ -35,17 +35,19 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
   const ids = (type: string) => [
     ...new Set(events.filter((e) => e.aggregateType === type).map((e) => e.aggregateId)),
   ];
+  // Keyed by type and id: a stock level and a catalog listing share the item's id but not its audience.
+  const key = (type: string, id: string) => `${type}:${id}`;
   const out = new Map<string, Set<Audience>>();
-  const add = (rows: Rows) => {
+  const add = (type: string, rows: Rows) => {
     for (const r of rows) {
-      const s = out.get(r.id) ?? new Set<Audience>();
+      const s = out.get(key(type, r.id)) ?? new Set<Audience>();
       for (const a of r.a) if (a) s.add(a);
-      out.set(r.id, s);
+      out.set(key(type, r.id), s);
     }
   };
   const q = async (type: string, sql: string) => {
     const list = ids(type).filter((id) => /^[0-9a-f-]{36}$/.test(id));
-    if (list.length) add((await db.query<Rows[number]>(sql, [list])).rows);
+    if (list.length) add(type, (await db.query<Rows[number]>(sql, [list])).rows);
   };
   const eventAudience = `ARRAY['user:' || e.owner_id] || ARRAY(
       SELECT DISTINCT 'org:' || o.provider_id FROM orders o WHERE o.id = ANY(e.order_ids))`;
@@ -87,7 +89,7 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
     "Inventory",
     "SELECT id::text, ARRAY['org:' || provider_id] AS a FROM catalog_items WHERE id = ANY($1::uuid[])"
   );
-  for (const id of ids("CatalogItem")) out.set(id, new Set(["all"]));
+  for (const id of ids("CatalogItem")) out.set(key("CatalogItem", id), new Set(["all"]));
   return out;
 }
 
@@ -176,6 +178,9 @@ export class EventHub {
   private async withAudience(events: OutboxEvent[]): Promise<Published[]> {
     if (!events.length) return [];
     const who = await resolve(this.db, events);
-    return events.map((e) => ({ ...e, audience: who.get(e.aggregateId) ?? new Set<Audience>() }));
+    return events.map((e) => ({
+      ...e,
+      audience: who.get(`${e.aggregateType}:${e.aggregateId}`) ?? new Set<Audience>(),
+    }));
   }
 }

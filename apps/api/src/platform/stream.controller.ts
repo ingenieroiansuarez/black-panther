@@ -77,22 +77,46 @@ export class StreamController {
       );
     };
 
+    // The stream keeps the authorization it opened with only while the session still has it: signing
+    // out or switching to another profile (POST /session/switch-context) ends it, and the client
+    // reconnects under the new profile. Checked before each live batch and at every ping.
+    const token = req
+      .header("authorization")
+      ?.replace(/^Bearer /, "")
+      .trim();
+    const still = () =>
+      resolveSession(this.db, token).then(
+        (now) => now.membership.id === p.membership.id,
+        () => false
+      );
+    let closed = false;
+    let chain = Promise.resolve();
+    const end = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(ping);
+      off();
+      res.end();
+    };
+    const deliver = (batch: Published[]) => {
+      chain = chain.then(async () => {
+        if (closed) return;
+        if (!(await still())) return end();
+        batch.forEach(send);
+      });
+    };
+
     // Listen first and hold what arrives, so nothing published while the backlog is read is lost.
     const off = this.hub.subscribe((batch) => {
-      if (ready) batch.forEach(send);
+      if (ready) deliver(batch);
       else queue.push(...batch);
     });
-    let closed = false;
     const ping = setInterval(() => {
-      resolveSession(
-        this.db,
-        req
-          .header("authorization")
-          ?.replace(/^Bearer /, "")
-          .trim()
-      )
-        .then(() => res.write(": ping\n\n"))
-        .catch(() => res.end());
+      chain = chain.then(async () => {
+        if (closed) return;
+        if (await still()) res.write(": ping\n\n");
+        else end();
+      });
     }, PING_MS);
     req.on("close", () => {
       closed = true;
@@ -117,6 +141,6 @@ export class StreamController {
         cur = backlog[backlog.length - 1]!.position;
       }
     ready = true;
-    queue.splice(0).forEach(send);
+    deliver(queue.splice(0));
   }
 }

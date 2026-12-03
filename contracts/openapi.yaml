@@ -263,8 +263,8 @@ paths:
         `{position, topic, aggregateType, aggregateId, occurredAt}`; refetch the record to see what
         changed. Platform roles that read the audit journal get `event: domain` with the whole event
         (`id`, `payload`, `correlationId` too). `cursor` or Last-Event-ID resumes after a position;
-        with neither the stream starts now. A `: ping` comment every 15 seconds also rechecks the
-        session. The stream is a hint, not the record: after a gap, reload the views.
+        with neither the stream starts now. A `: ping` comment comes every 15 seconds. Signing
+        out or switching profile ends the stream (checked at each ping and before each batch). The stream is a hint, not the record: after a gap, reload the views.
       security: [{ bearer: [] }]
       parameters:
         - { in: query, name: cursor, required: false, schema: { type: integer, minimum: 0 } }

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { ACTOR, ITEM } from "@bp/api-client";
 import { client, demoDatabase, startApi } from "../testing";
+import { appendEvent } from "./outbox";
 
 const db = await demoDatabase();
 const { base } = await startApi(db, { eventPollMs: 25 });
@@ -32,7 +33,11 @@ async function listen(token: string, opts: { query?: string; lastEventId?: strin
       try {
         for (;;) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done) {
+            // The server ended the stream (marked so tests can wait for it).
+            frames.push({ event: "closed", data: null });
+            break;
+          }
           buf += dec.decode(value, { stream: true });
           for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
             const block = buf.slice(0, i);
@@ -200,5 +205,64 @@ describe("live events (GET /events/stream)", () => {
         again.close();
       }
     }
+  });
+
+  it("a stock level keeps its own audience when its listing changes in the same batch", async () => {
+    const who = await customer();
+    const s = await listen(who.token);
+    const store = await listen(await api.signIn(ACTOR.partnerHarbor));
+    try {
+      await s.until((f) => f.event === "hello");
+      await store.until((f) => f.event === "hello");
+      const cid = `t-${randomUUID()}`;
+      await db.tx(async (c) => {
+        const e = { aggregateId: ITEM.tequila, payload: {}, correlationId: cid };
+        await appendEvent(c, { ...e, topic: "inventory.adjusted", aggregateType: "Inventory" });
+        await appendEvent(c, { ...e, topic: "catalog.listing_updated", aggregateType: "CatalogItem" });
+      });
+      await s.until(
+        (f) => f.data?.topic === "catalog.listing_updated" && f.data?.aggregateId === ITEM.tequila
+      );
+      await store.until(
+        (f) => f.data?.topic === "inventory.adjusted" && f.data?.aggregateId === ITEM.tequila
+      );
+      await settle();
+      expect(s.frames.filter((f) => f.data?.topic === "inventory.adjusted")).toEqual([]);
+    } finally {
+      s.close();
+      store.close();
+    }
+  });
+
+  it("switching to another profile ends the stream", async () => {
+    const id = randomUUID();
+    const customerMembership = randomUUID();
+    const staffMembership = randomUUID();
+    await db.query("INSERT INTO users (id, display_name) VALUES ($1, 'Two hats')", [id]);
+    await db.query(
+      `INSERT INTO memberships (id, user_id, organization_id, role) VALUES
+         ($1, $3, NULL, 'CUSTOMER'),
+         ($2, $3, (SELECT provider_id FROM catalog_items WHERE id = $4), 'PARTNER_STAFF')`,
+      [customerMembership, staffMembership, id, ITEM.tequila]
+    );
+    const token = await api.signIn(id, customerMembership);
+    const s = await listen(token);
+    await s.until((f) => f.event === "hello");
+    expect(
+      (await api.call("POST", "/session/switch-context", { token, body: { membershipId: staffMembership } }))
+        .status
+    ).toBe(200);
+    // The next published event finds the profile changed and closes the stream before sending it.
+    await db.tx((c) =>
+      appendEvent(c, {
+        topic: "catalog.listing_updated",
+        aggregateType: "CatalogItem",
+        aggregateId: ITEM.tequila,
+        payload: {},
+        correlationId: `t-${randomUUID()}`,
+      })
+    );
+    await s.until((f) => f.event === "closed");
+    expect(s.frames.map((f) => f.event)).toEqual(["hello", "closed"]);
   });
 });
