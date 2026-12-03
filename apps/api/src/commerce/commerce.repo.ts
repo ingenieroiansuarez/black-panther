@@ -35,6 +35,7 @@ import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
 import { releasableLines, retirePendingSubstitution } from "../fulfillment/pending-substitution";
+import { eventStarts, loadDraftLines, openEventsFor, saveDraftLines } from "../events/open-events";
 import { cardAccount, ORDERS_ACCOUNT, post, refundOrder, walletAccount, walletBalance } from "./ledger";
 import type { PaymentAdapter } from "./payment-adapter";
 
@@ -55,7 +56,7 @@ async function ensureCart(c: Queryable, userId: string) {
   ]);
 }
 
-async function loadCart(c: Queryable, userId: string, lock = false): Promise<Cart> {
+export async function loadCart(c: Queryable, userId: string, lock = false): Promise<Cart> {
   await ensureCart(c, userId);
   const { rows } = await c.query<{ id: string; version: number; lines: CartLine[] }>(
     `SELECT id, version, lines FROM carts WHERE user_id = $1${lock ? " FOR UPDATE" : ""}`,
@@ -64,7 +65,7 @@ async function loadCart(c: Queryable, userId: string, lock = false): Promise<Car
   return rows[0]!;
 }
 
-async function saveCart(c: Queryable, userId: string, cart: Cart) {
+export async function saveCart(c: Queryable, userId: string, cart: Cart) {
   await c.query("UPDATE carts SET version = $2, lines = $3 WHERE user_id = $1", [
     userId,
     cart.version,
@@ -367,7 +368,15 @@ export async function confirmCheckout(
     await c.query("SELECT 1 FROM organizations WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE", [
       booked,
     ]);
+  // A service bought for an event is booked for the event's start (ADR-027 rule 2).
+  const draftLines = await loadDraftLines(c, userId);
+  const starts = await eventStarts(
+    c,
+    userId,
+    cs.selectedLineIds.flatMap((l) => (draftLines[l] ? [draftLines[l]] : []))
+  );
   const orderIds: string[] = [];
+  const orderByLine = new Map<string, string>();
   for (const g of cs.groups) {
     const lines = cart.lines.filter((l) => g.lineIds.includes(l.id));
     for (const l of lines) {
@@ -402,9 +411,16 @@ export async function confirmCheckout(
       history: [{ state: "CREATED", at, actor: "SYSTEM" }],
     });
     await insertOrder(c, userId, order, req.paymentMethod === "SIM_WALLET");
-    const booked = await createBookings(c, order);
+    const eventStart = new Map(
+      lines.flatMap((l) => {
+        const at = starts.get(draftLines[l.id] ?? "");
+        return at ? [[l.itemId, at] as const] : [];
+      })
+    );
+    const booked = await createBookings(c, order, (itemId) => eventStart.get(itemId));
     if (booked !== order) await saveOrder(c, (order = booked));
     orderIds.push(order.id);
+    for (const l of lines) orderByLine.set(l.id, order.id);
     await appendEvent(c, {
       topic: "order.created",
       aggregateType: "Order",
@@ -415,6 +431,14 @@ export async function confirmCheckout(
   }
   const remaining = removeCommitted(cart, cs.selectedLineIds);
   await saveCart(c, userId, remaining);
+  await saveDraftLines(
+    c,
+    userId,
+    draftLines,
+    remaining.lines.map((l) => l.id)
+  );
+  // Opens (or links to) the event workspace of each event draft just bought; the event row is the last lock.
+  await openEventsFor(c, userId, cs.selectedLineIds, orderByLine, draftLines, correlationId);
   const done: CheckoutSession = {
     ...cs,
     state: cs.mode === "PARTIAL" && remaining.lines.length > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED",
@@ -537,10 +561,14 @@ export const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, ho
  * confirmed at once unless it clashes with confirmed work (invariant 3), and then the order is accepted.
  * confirmCheckout has already locked the provider's calendar, so two checkouts can't both take the same slot.
  */
-async function createBookings(c: Queryable, o: Order): Promise<Order> {
+async function createBookings(
+  c: Queryable,
+  o: Order,
+  eventStartFor: (itemId: string) => string | undefined = () => undefined
+): Promise<Order> {
   const services = o.lines.filter((l) => l.kind === "SERVICE");
   if (!services.length) return o;
-  const start =
+  const windowStart =
     o.window.kind === "SCHEDULED" && o.window.start
       ? o.window.start
       : new Date(Date.now() + 2 * HOUR).toISOString();
@@ -554,6 +582,7 @@ async function createBookings(c: Queryable, o: Order): Promise<Order> {
   let order = o;
   for (const l of services) {
     const at = iso();
+    const start = eventStartFor(l.itemId) ?? windowStart;
     const b: Booking = {
       id: randomUUID(),
       orderId: o.id,

@@ -9,13 +9,16 @@
  * Each slice adds the methods of the domain it moves to the API.
  */
 import type { AddressInfo } from "node:net";
-import { createMockApi, type MockApi, type OpsApi } from "@bp/api-client";
+import { createMockApi, type EventQuote, type MockApi, type OpsApi } from "@bp/api-client";
 import { ACTOR } from "@bp/api-client";
 import type {
   Actor,
   Booking,
   Cart,
   CatalogItem,
+  EventDraft,
+  EventMessage,
+  EventRecord,
   CatalogListing,
   CheckoutSession,
   ConfirmCheckout,
@@ -63,7 +66,13 @@ export type FulfillmentOp =
   | "startReturn"
   | "confirmReturned"
   | "listSubstitutions"
-  | "reportShortage";
+  | "reportShortage"
+  // M6.5a: the events team and providers.
+  | "listEvents"
+  | "listEventMessages"
+  | "postEventMessage"
+  | "advanceEvent"
+  | "cancelEvent";
 
 type Route = [method: string, path: string, body?: unknown, version?: number];
 /** How each OpsApi method is called over HTTP (contracts/openapi.yaml). */
@@ -108,6 +117,11 @@ const FULFILLMENT_ROUTES: { [K in FulfillmentOp]: (...args: Parameters<OpsApi[K]
     { itemId, reason },
     v,
   ],
+  listEvents: () => ["GET", "/partner/events"],
+  listEventMessages: (id) => ["GET", `/partner/events/${id}/messages`],
+  postEventMessage: (id, body) => ["POST", `/partner/events/${id}/messages`, { body }],
+  advanceEvent: (id, to) => ["POST", `/partner/events/${id}/advance`, { to }],
+  cancelEvent: (id, reason) => ["POST", `/partner/events/${id}/cancel`, { reason }],
 };
 
 /** A call's outcome: its data, or the stable error code. Messages and correlation ids are not compared. */
@@ -164,6 +178,19 @@ export interface Backend {
   substitutions(): Promise<Outcome<Substitution[]>>;
   decideSubstitution(id: string, approve: boolean, version?: number): Promise<Outcome<Substitution>>;
   tracking(orderId: string): Promise<Outcome<OrderTracking>>;
+
+  /* M6.5a: Customer A's event drafts and events. */
+  newDraft(packageId?: string): Promise<Outcome<EventDraft>>;
+  draftFromPrompt(prompt: string): Promise<Outcome<EventDraft>>;
+  saveDraft(draft: EventDraft): Promise<Outcome<EventDraft>>;
+  draft(id: string): Promise<Outcome<EventDraft>>;
+  quote(id: string): Promise<Outcome<EventQuote>>;
+  draftToCart(id: string): Promise<Outcome<Cart>>;
+  events(): Promise<Outcome<EventRecord[]>>;
+  event(id: string): Promise<Outcome<EventRecord>>;
+  setTask(eventId: string, taskId: string, done: boolean): Promise<Outcome<EventRecord>>;
+  messages(eventId: string): Promise<Outcome<EventMessage[]>>;
+  postMessage(eventId: string, body: string): Promise<Outcome<EventMessage>>;
 }
 
 const settle = async <T>(p: Promise<T>): Promise<Outcome<T>> => {
@@ -208,6 +235,17 @@ function overMockApi(name: string, api: MockApi): Backend {
     substitutions: () => settle(api.listSubstitutions()),
     decideSubstitution: (id, approve, version) => settle(api.decideSubstitution(id, approve, version)),
     tracking: (orderId) => settle(api.getOrderTracking(orderId)),
+    newDraft: (packageId) => settle(api.newEventDraft(packageId ? { packageId } : {})),
+    draftFromPrompt: (prompt) => settle(api.draftEventFromPrompt(prompt, "en")),
+    saveDraft: (draft) => settle(api.saveEventDraft(draft)),
+    draft: (id) => settle(api.getEventDraft(id)),
+    quote: (id) => settle(api.quoteEventDraft(id)),
+    draftToCart: (id) => settle(api.addEventDraftToCart(id)),
+    events: () => settle(api.listEvents()),
+    event: (id) => settle(api.getEvent(id)),
+    setTask: (eventId, taskId, done) => settle(api.setEventTask(eventId, taskId, done)),
+    messages: (eventId) => settle(api.listEventMessages(eventId)),
+    postMessage: (eventId, body) => settle(api.postEventMessage(eventId, body)),
   };
 }
 
@@ -327,5 +365,30 @@ export async function apiBackend(): Promise<Backend> {
         })
       ),
     tracking: async (orderId) => outcome(http.call("GET", `/orders/${orderId}/tracking`, await asCustomer())),
+    newDraft: async (packageId) =>
+      outcome(
+        http.call("POST", "/event-drafts", { ...(await asCustomer()), body: packageId ? { packageId } : {} })
+      ),
+    draftFromPrompt: async (prompt) =>
+      outcome(
+        http.call("POST", "/event-drafts/from-prompt", {
+          ...(await asCustomer()),
+          body: { prompt, locale: "en" },
+        })
+      ),
+    saveDraft: async (draft) =>
+      outcome(http.call("PUT", `/event-drafts/${draft.id}`, { ...(await asCustomer()), body: draft })),
+    draft: async (id) => outcome(http.call("GET", `/event-drafts/${id}`, await asCustomer())),
+    quote: async (id) => outcome(http.call("GET", `/event-drafts/${id}/quote`, await asCustomer())),
+    draftToCart: async (id) => outcome(http.call("POST", `/event-drafts/${id}/cart`, await asCustomer())),
+    events: async () => outcome(http.call("GET", "/events", await asCustomer())),
+    event: async (id) => outcome(http.call("GET", `/events/${id}`, await asCustomer())),
+    setTask: async (eventId, taskId, done) =>
+      outcome(
+        http.call("PUT", `/events/${eventId}/tasks/${taskId}`, { ...(await asCustomer()), body: { done } })
+      ),
+    messages: async (eventId) => outcome(http.call("GET", `/events/${eventId}/messages`, await asCustomer())),
+    postMessage: async (eventId, body) =>
+      outcome(http.call("POST", `/events/${eventId}/messages`, { ...(await asCustomer()), body: { body } })),
   };
 }

@@ -1,41 +1,37 @@
 # Implementation status
 
-**Milestone:** M6.4b, substitutions and order tracking on the API (`docs/19_M6_PLAN.md`, ADR-026). With M6.4a (PRs #20, #21) this completes M6.4.
-**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21).
-**Date:** 2026-12-03. Earlier reports are in git history: M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
+**Milestone:** M6.5a, private events on the API: drafts, the event workspace and the events team (`docs/19_M6_PLAN.md`, ADR-026). M6.5 ships in three PRs (a: events, b: revisions, c: support, notifications and the event stream).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23).
+**Date:** 2026-12-03. Earlier reports are in git history: M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
 | Area | Status | Evidence |
 |---|---|---|
-| Shortage report | Built. A store reports a stocked item it can't supply on a new, accepted or preparing order, with a reason and the order version it loaded. The item's stock drops to zero, and Panther AI's deterministic stand-in proposes the first curated alternative from the same store that is listed and has enough stock, or none (with the reason as i18n keys). One proposal waits per order at a time | `substitutions.test.ts` "a store reports a short item" (3 tests) |
-| Customer answer | Built. Approving revalidates the alternative's listing, price and stock, swaps the line (or joins an existing line of that item), takes the stock and settles the difference where the order was paid from: a cheaper item is refunded, a pricier one is paid from the wallet (refused if the wallet can't cover it) or charged to the simulated card. Removing takes the item off and refunds it; removing the last item cancels and refunds the order. Two answers at once: one wins | `substitutions.test.ts` "approval revalidates the alternative" (3 tests) |
-| Order held | Built. Preparing and marking ready are refused with SUBSTITUTION_APPROVAL_REQUIRED while a proposal waits | same files, and the parity script |
-| Time limit | Built. A proposal not answered in 30 minutes expires: the item comes off the order and is refunded, and the order moves on. Expiry runs on a one-minute timer in the API, and before the lists, an answer and the store's next step, so nobody acts on a proposal that has run out. An order that ends (rejected, cancelled, failed) retires its proposal, and the short item's stock stays at zero | `substitutions.test.ts` "the time limit" (3 tests) |
-| Order tracking | Built. The customer sees the delivery state, the driver's display name and the simulated progress, for their own orders only; nothing else about the driver | `substitutions.test.ts` "order tracking" |
-| Shared rules | `SHORTAGE_ORDER_STATES`, `CLOSED_ORDER_STATES` and `trackingProgress` moved into `@bp/domain`; the engine uses them too | `domain/m5.test.ts` |
-| Contract | 5 routes (`GET /substitutions`, `POST /substitutions/{id}/decision`, `GET /orders/{id}/tracking`, `GET /partner/substitutions`, `POST /partner/orders/{id}/shortages`) and 2 request schemas in `contracts/openapi.yaml`, checked against the Zod schemas | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
-| Permissions | The threat-model matrix now checks both substitution lists for all 11 demo actors | `api/security.test.ts` |
-| Parity | One script through refusals, an approved cheaper alternative, a removal with no alternative, a removal that cancels an order, the held store and tracking to the driver gives the same answers on the engine, the simulator and the API | `api/parity/substitution-parity.test.ts` |
-| CI dependency audit | Fixed. New high and critical advisories in the Expo CLI and Metro toolchain (cross-spawn, ws, tar; build-time only) failed `pnpm audit:deps` once Actions ran again. Overridden to patched releases (ADR-024 (5)) | `pnpm audit:deps`, Expo web export and the Expo e2e smoke |
+| Event drafts | Built. A customer starts a draft empty, from a package (Rooftop Night, Intimate Dinner) or from a free-text prompt (Panther AI's rule-based stand-in, first 500 characters). Drafted drinks follow the shelf: a sold-out or hidden bottle is swapped for a curated similar one in stock, and the draft says so. Saving recomputes the missing fields; the body's id must match the address. Drafts are private: anyone else's is not found | `events/events.test.ts` "event drafts" (5 tests) |
+| Quote and cart | Built. The quote is recomputed from live catalog prices, never from the draft, and names the items whose quantity with the cart's would pass the 99-per-line limit. Only a complete draft goes in the cart, never silently capped; the cart remembers which lines came from which draft | same file |
+| Event workspace | Built. Checking out a draft's lines opens the event (CONFIRMED, version 1, four checklist tasks, the quote total). Its services are booked for the event's start, not the delivery window (ADR-027 rule 2). A later partial checkout of the same draft links its orders to the event already open | `events.test.ts` "the event workspace" (4 tests) |
+| Checklist and chat | Built. The organizer ticks tasks without changing the event version. The organizer and the events team chat; providers can't read it; the chat closes when the event is completed or cancelled. The outbox records who wrote, never the text | same file |
+| Events team | Built. The team sees every event, a provider only those it has an order on, drivers and dispatch none. The team moves the event forward or puts it on hold; cancelling has its own command | `events.test.ts` "the events team" (4 tests), `security.test.ts` |
+| Cancellation cascade | Built (ADR-027 rule 1). Cancelling cancels and refunds every open order, cancels their open bookings and puts their stock back (a line reported short stays off the shelf). All or nothing: if an order is already ready or on its way, or a professional has started, nothing changes and the blocking orders are named | same file, and the parity script |
+| Contract | 16 operations (15 new) under `/event-drafts`, `/events` and `/partner/events`, and 7 request and response schemas in `contracts/openapi.yaml`; the stale `EventDraft` seed schema now matches the Zod one | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
+| Parity | One script through drafts (package, prompt, refusals), a partial checkout that opens the event and a later one that joins it, the bookings at the event's start, checklist, chat, who sees the event, the team's moves and the cancellation with every refund gives the same answers on the engine, the simulator and the API | `api/parity/event-parity.test.ts` |
 
 ## 2. Decisions
 
-- **Version in `If-Match`.** The seed contract had the substitution decision carry `expectedVersion` in the body. It now uses the `If-Match` header like every other M6 command (reversible; the simulator keeps its own RPC shape until M6.6).
-- **Curated alternatives in the database.** The similar-items list moved from the engine's seed into a `catalog_similar_items` table, so stores can curate it later.
-- **Wallet lock.** A pricier alternative on a wallet-paid order locks the customer's cart row before reading the balance, the same row checkout takes, so two spends can't both pass.
-- **Card difference.** A pricier alternative on a card-paid order is recorded as a simulated card payment in the ledger (not shown in the wallet), so the ledger stays balanced and a later full refund returns exactly what was paid.
-- **Expired answers.** Answering a proposal whose time ran out returns the expired proposal instead of an error, as the simulator does.
+- **Three PRs for M6.5.** Events are bigger than planned, so M6.5 is split in three (recorded in `docs/19_M6_PLAN.md`); each keeps its own parity script.
+- **Routes.** Drafts live at `/event-drafts`; the events team and providers use `/partner/events`, like the other staff queues. The unbuilt seed `POST /events` was replaced.
+- **Another customer's event is not found**, for reads and writes alike, as with orders. The engine says FORBIDDEN_SCOPE on writes; it has only one customer, so this can't differ in the demo.
+- **Lock order.** The event row is the last lock a command takes: checkout takes the cart and stock first and opens or links the event at its end; cancelling takes the orders, their bookings and the stock first, then the event. If checkout linked a new order to the event in between, the cancel is refused with VERSION_CONFLICT and nothing changes.
+- **Cancel reason** is stored on the event, but not put in the outbox (free text stays out of the event stream, docs/12).
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16)
 
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 394 tests across the workspace (api 114 against PostgreSQL, api-client 79, domain 52, simulator-api 30, ops-web 26, design-tokens 23 and the rest) |
+| `pnpm test` | Pass, 410 tests across the workspace (api 129 against PostgreSQL, api-client 79, domain 52, simulator-api 30, ops-web 26, design-tokens 23, contracts 12 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
-| `pnpm --filter @bp/customer-mobile --filter @bp/driver-mobile build`, customer-mobile Playwright smoke | Pass on the overridden toolchain |
-| GitHub Actions | Runs again on GitHub-hosted runners (2026-12-03). The re-run on main passed Playwright and failed only the audit step, which this PR fixes |
 
 ## 4. Demo
 
@@ -43,12 +39,12 @@ Nothing changes in the running prototype: the apps still use the simulator until
 
 ## 5. Known gaps
 
-- Bookings waiting for a professional don't expire on the API yet (the simulator's clock does that); M6.5 adds scheduled jobs with the outbox publisher. The substitution timer here is the simplest form of that and moves there.
-- Substitutions inside event revisions, event drafts in the cart and support credits are M6.5. Development sign-in only.
-- Still open from M5: screen reader checks A1 and A2 (accepted as pending).
+- Event revisions (propose, approve, conflict, rebase) are M6.5b. The journal timeline, notifications, support tickets and credits, the SSE stream and booking expiry are M6.5c.
+- A draft item whose listing was hidden is refused when it goes in the cart (out of stock); the engine lets it in and refuses it at checkout. Drafts swap hidden bottles first, so this only matters for a draft saved by hand.
+- Development sign-in only. Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.4b). That completes M6.4.
-2. Next: M6.5, events, support and notifications.
+1. Review and merge this PR (M6.5a).
+2. Next: M6.5b, event revisions and conflicts.
 3. Decisions still ahead: sign-in provider (before M6.6) and hosting (before M6.7).

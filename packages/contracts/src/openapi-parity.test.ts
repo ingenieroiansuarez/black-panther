@@ -12,6 +12,13 @@ import {
   OfferDelivery,
   ReasonBody,
   ReportShortage,
+  AdvanceEvent,
+  DraftFromPrompt,
+  EventDraft,
+  EventDraftItem,
+  NewEventDraft,
+  PostEventMessage,
+  SetEventTask,
   AddCartLine,
   Address,
   Booking,
@@ -160,6 +167,31 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       CompleteDelivery.shape.verification.options
     );
     expect(schemas.DriverStatus.required.sort()).toEqual(["activeDeliveryId", "actor", "online"]);
+  });
+
+  it("M6.5a event schemas match", () => {
+    const required = (shape: Record<string, { isOptional(): boolean }>) =>
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort();
+    const objects = {
+      AdvanceEvent,
+      DraftFromPrompt,
+      EventDraft,
+      EventDraftItem,
+      NewEventDraft,
+      PostEventMessage,
+      SetEventTask,
+    };
+    for (const [name, z] of Object.entries(objects)) {
+      expect(required(z.shape), name).toEqual([...(schemas[name].required ?? [])].sort());
+      expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
+    }
+    expect(schemas.EventDraft.properties.source.enum).toEqual(EventDraft.shape.source.options);
+    expect(schemas.EventDraft.properties.missingFields.items.enum).toEqual(
+      EventDraft.shape.missingFields.element.options
+    );
   });
 
   it("HealthStatus matches", () => {
