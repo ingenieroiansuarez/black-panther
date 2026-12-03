@@ -14,6 +14,7 @@
 | Checklist and chat | Built. The organizer ticks tasks without changing the event version. The organizer and the events team chat; providers can't read it; the chat closes when the event is completed or cancelled. The outbox records who wrote, never the text | same file |
 | Events team | Built. The team sees every event, a provider only those it has an order on, drivers and dispatch none. The team moves the event forward or puts it on hold; cancelling has its own command | `events.test.ts` "the events team" (4 tests), `security.test.ts` |
 | Cancellation cascade | Built (ADR-027 rule 1). Cancelling cancels and refunds every open order, cancels their open bookings and puts their stock back (a line reported short stays off the shelf). All or nothing: if an order is already ready or on its way, or a professional has started, nothing changes and the blocking orders are named | same file, and the parity script |
+| Event purchases stay the event's | Built (review fixes, engine and API alike). Checkout makes one order per provider and per event, so a plain purchase or another event's items never share an order with the event and survive its cancellation. An event's cart lines never merge with a plain purchase or another event (refused with the items named). A completed or cancelled event's remaining lines can't be bought: refused before payment, and checked again under the event's lock | `events.test.ts` "an event's purchases stay its own" (3 tests), `domain/event-cart.test.ts`, the parity script |
 | Contract | 16 operations (15 new) under `/event-drafts`, `/events` and `/partner/events`, and 7 request and response schemas in `contracts/openapi.yaml`; the stale `EventDraft` seed schema now matches the Zod one | `contracts/openapi-parity.test.ts`, `api/contract.test.ts` |
 | Parity | One script through drafts (package, prompt, refusals), a partial checkout that opens the event and a later one that joins it, the bookings at the event's start, checklist, chat, who sees the event, the team's moves and the cancellation with every refund gives the same answers on the engine, the simulator and the API | `api/parity/event-parity.test.ts` |
 
@@ -30,7 +31,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 410 tests across the workspace (api 129 against PostgreSQL, api-client 79, domain 52, simulator-api 30, ops-web 26, design-tokens 23, contracts 12 and the rest) |
+| `pnpm test` | Pass, 416 tests across the workspace (api 132 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 12 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 
 ## 4. Demo

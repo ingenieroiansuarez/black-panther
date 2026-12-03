@@ -35,7 +35,9 @@ import {
   assertCheckoutTransition,
   estimateEventNeeds,
   findIssues,
-  groupByProvider,
+  orderGroups,
+  draftCartConflicts,
+  isEventClosed,
   cartTotal,
   isConfirmable,
   isDomainError,
@@ -331,6 +333,9 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       .map(([ref]) => ref);
   };
 
+  /** The event draft a cart line came from. */
+  const draftOf = (lineId: string) => s.draftLines[lineId];
+
   const getCheckoutOrFail = (id: string) =>
     s.checkouts[id] ?? fail("RESOURCE_NOT_FOUND", "Checkout not found");
 
@@ -340,11 +345,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
       return { ...cs, state: "CANCELLED", issues: [] };
     }
     const issues = findIssues(lines, availableFor);
-    const groups = [...groupByProvider(lines).entries()].map(([providerId, ls]) => ({
-      providerId,
-      lineIds: ls.map((l) => l.id),
-      subtotal: cartTotal(ls),
-    }));
+    const groups = orderGroups(lines, draftOf);
     return {
       ...cs,
       state: issues.length ? "REQUIRES_ACTION" : "AWAITING_PAYMENT",
@@ -1081,6 +1082,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     }
   }
 
+  /** The completed or cancelled event that one of these cart lines was drafted for, if any. */
+  const closedEventOf = (lineIds: readonly string[]) => {
+    const drafts = new Set(lineIds.flatMap((l) => (s.draftLines[l] ? [s.draftLines[l]] : [])));
+    return Object.values(s.events).find((e) => drafts.has(e.draftId) && isEventClosed(e.state));
+  };
+
   const ownEvent = (id: string) => {
     const e = s.events[id] ?? fail("RESOURCE_NOT_FOUND", "Event not found");
     if (e.ownerId !== CUSTOMER.id) fail("FORBIDDEN_SCOPE", "Only the organizer can change this event");
@@ -1205,6 +1212,10 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         if (it.kind === "PACKAGE") fail("VALIDATION_FAILED", "Packages are booked through the event planner");
         if (!isActive(itemId))
           fail("AVAILABILITY_CHANGED", "This item is not available right now", { itemId });
+        // An event's line belongs to that event: more of it is changed through the event, not added here.
+        const line = s.cart.lines.find((l) => l.itemId === itemId);
+        if (line && draftOf(line.id))
+          fail("VALIDATION_FAILED", "This item is in your cart for an event", { itemId });
         s.cart = addLine(s.cart, it, quantity, newId);
         return s.cart;
       }),
@@ -1250,7 +1261,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
           );
           if (victim) setStock(victim.itemId, Math.max(0, victim.quantity - 1));
         }
-        const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, availableFor, newId);
+        const cs = startCheckout(s.cart, req.selectedLineIds, req.mode, availableFor, newId, draftOf);
         s.checkouts[cs.id] = cs;
         s.idem[key] = { fp, id: cs.id };
         return cs;
@@ -1299,6 +1310,12 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         if (req.window.kind === "SCHEDULED" && (!req.window.start || new Date(req.window.start) <= now())) {
           fail("VALIDATION_FAILED", "Scheduled time must be in the future");
         }
+        const closed = closedEventOf(cs.selectedLineIds);
+        if (closed)
+          fail("INVALID_TRANSITION", `This event is ${closed.state}; remove its items from the cart`, {
+            eventId: closed.id,
+            allowedActions: [],
+          });
         cs = revalidate(cs);
         if (cs.state !== "AWAITING_PAYMENT") {
           // Availability changed since validation: hand the issues back for explicit customer action.
@@ -1492,6 +1509,15 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         // Never silently cap: the cart must hold exactly what the customer saw in the quote.
         if (overLimit.length)
           fail("VALIDATION_FAILED", `Quantity above ${MAX_QTY} per cart line`, { overLimit });
+        const inCart = draftCartConflicts(
+          s.cart,
+          d.items.map((i) => i.referenceId),
+          draftOf,
+          d.id
+        );
+        // Merging would blur which event (if any) the line belongs to; check those out or remove them first.
+        if (inCart.length)
+          fail("VALIDATION_FAILED", "Some of these items are already in your cart", { inCart });
         for (const it of d.items) {
           const c = item(it.referenceId) ?? fail("VALIDATION_FAILED", "Unknown item in draft");
           s.cart = addLine(s.cart, c, it.quantity, newId);
@@ -1906,7 +1932,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
         ids,
         ids.length === s.cart.lines.length ? "COMBINED" : "PARTIAL",
         availableFor,
-        newId
+        newId,
+        draftOf
       );
       if (cs.state !== "AWAITING_PAYMENT") fail("AVAILABILITY_CHANGED", "Demo order items are not available");
       s.checkouts[cs.id] = cs;

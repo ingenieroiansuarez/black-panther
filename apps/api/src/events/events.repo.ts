@@ -14,6 +14,7 @@ import {
   addLine,
   assertEventTransition,
   authorize,
+  draftCartConflicts,
   estimateEventNeeds,
   isConfirmable,
   LA,
@@ -237,6 +238,15 @@ export const addEventDraftToCart = (db: Database, userId: string, id: string) =>
     if (overLimit.length)
       throw new ApiError("VALIDATION_FAILED", `Quantity above ${MAX_QTY} per cart line`, { overLimit });
     const links = await loadDraftLines(c, userId);
+    const inCart = draftCartConflicts(
+      cart,
+      d.items.map((i) => i.referenceId),
+      (l) => links[l],
+      d.id
+    );
+    // Merging would blur which event (if any) the line belongs to; check those out or remove them first.
+    if (inCart.length)
+      throw new ApiError("VALIDATION_FAILED", "Some of these items are already in your cart", { inCart });
     for (const it of d.items) {
       const found = await findItem(c, it.referenceId);
       if (!found) throw new ApiError("VALIDATION_FAILED", "Unknown item in draft");

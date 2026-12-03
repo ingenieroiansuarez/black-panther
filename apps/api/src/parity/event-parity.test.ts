@@ -45,11 +45,19 @@ async function script(b: Backend) {
   const d = ok((t.saved = await b.saveDraft({ ...pkg, dateTime: START }))) as EventDraft;
   t.reread = await b.draft(d.id);
   t.quote = await b.quote(d.id);
-  t.prompt = await b.draftFromPrompt("Rooftop birthday for 30 guests on Saturday, with a DJ");
+  const prompted = ok(
+    (t.prompt = await b.draftFromPrompt("Rooftop birthday for 30 guests on Saturday, with a DJ"))
+  ) as EventDraft;
   t.emptyPrompt = await b.draftFromPrompt("   ");
 
+  // A plain purchase from the same store sits in the cart beside the event's lines.
+  t.plain = await b.addToCart(ITEM.tequila, 1);
   // Drinks first (partial checkout): the event opens with the drinks' orders.
   const cart = ok((t.toCart = await b.draftToCart(d.id))) as Cart;
+  // An event's lines are its own: no merging a plain purchase or another event into them.
+  t.addToEventLine = await b.addToCart(ITEM.sparkling, 1);
+  t.secondEventOverlaps = await b.draftToCart(prompted.id);
+  // The tequila is bought with the drinks but gets its own order, outside the event.
   const drinks = cart.lines.filter((l) => l.kind === "PRODUCT").map((l) => l.id);
   const s1 = ok(
     await b.createCheckout({ cartId: cart.id, selectedLineIds: drinks, mode: "PARTIAL" }, "ev-create-1")
@@ -64,7 +72,9 @@ async function script(b: Backend) {
   t.secondCheckout = await b.confirmCheckout(s2.id, pay, "ev-confirm-2");
   const event = ok(await b.events())[0]!;
   t.event = await named(await b.event(event.id));
-  const orders = ok(await b.orders()).sort((p: Order, q: Order) => p.providerId.localeCompare(q.providerId));
+  const byProvider = (p: Order, q: Order) =>
+    p.providerId.localeCompare(q.providerId) || p.total.minorUnits - q.total.minorUnits;
+  const orders = ok(await b.orders()).sort(byProvider);
   t.bookings = await Promise.all(orders.map((o) => b.orderBookings(o.id)));
 
   // Checklist and chat.
@@ -103,7 +113,28 @@ async function script(b: Backend) {
   );
   t.cancelAgain = await b.ops(ACTOR.orgAdmin, "cancelEvent", event.id, "Again");
   t.chatClosed = await b.postMessage(event.id, "Why?");
-  t.ordersAtEnd = ok(await b.orders()).sort((p: Order, q: Order) => p.providerId.localeCompare(q.providerId));
+  t.ordersAtEnd = ok(await b.orders()).sort(byProvider);
+
+  // A second event: its drinks are bought, then the team cancels it; its remaining lines can't be bought.
+  const dinner = ok(await b.newDraft(ITEM.dinner)) as EventDraft;
+  const d2 = ok(await b.saveDraft({ ...dinner, venue: "Patio", dateTime: START })) as EventDraft;
+  const cart2 = ok((t.secondToCart = await b.draftToCart(d2.id))) as Cart;
+  const drinks2 = cart2.lines.filter((l) => l.kind === "PRODUCT").map((l) => l.id);
+  const s3 = ok(
+    await b.createCheckout({ cartId: cart2.id, selectedLineIds: drinks2, mode: "PARTIAL" }, "ev-create-3")
+  ) as CheckoutSession;
+  t.thirdCheckout = await b.confirmCheckout(s3.id, pay, "ev-confirm-3");
+  const event2 = ok(await b.events()).find((e) => e.draftId === d2.id)!;
+  t.secondCancelled = await named(
+    (await b.ops(ACTOR.orgAdmin, "cancelEvent", event2.id, "Organizer called it off")) as Outcome<EventRecord>
+  );
+  const left = ok(await b.cart()).lines.map((l) => l.id);
+  const s4 = ok(
+    await b.createCheckout({ cartId: cart2.id, selectedLineIds: left, mode: "COMBINED" }, "ev-create-4")
+  ) as CheckoutSession;
+  t.buyForClosedEvent = await b.confirmCheckout(s4.id, pay, "ev-confirm-4");
+  t.cartAtEnd = await b.cart();
+  t.eventsAtEnd = await named(await b.events());
   t.bookingsAtEnd = await Promise.all(orders.map((o) => b.orderBookings(o.id)));
   t.inventory = await b.ops(ACTOR.partnerHarbor, "listInventory");
   // The refunds are taken in order id order, which is random per backend: compare them by kind and amount.
@@ -133,6 +164,12 @@ describe("parity: private events behave the same on the engine, the simulator an
     expect(memory.advanceToCancel).toEqual({ error: "VALIDATION_FAILED" });
     expect(memory.cancelled).toMatchObject({ ok: { state: "CANCELLED" } });
     expect(memory.chatClosed).toEqual({ error: "INVALID_TRANSITION" });
+    expect(memory.addToEventLine).toEqual({ error: "VALIDATION_FAILED" });
+    expect(memory.secondEventOverlaps).toEqual({ error: "VALIDATION_FAILED" });
+    expect(memory.buyForClosedEvent).toEqual({ error: "INVALID_TRANSITION" });
+    // The tequila order is outside the event and survives its cancellation.
+    const end = (memory.ordersAtEnd as Order[]).filter((o) => o.lines.some((l) => l.itemId === ITEM.tequila));
+    expect(end).toMatchObject([{ state: "CREATED", lines: [{ itemId: ITEM.tequila }] }]);
     const expected = normalize(memory) as Record<string, unknown>;
     for (const [i, run] of runs.slice(1).entries()) {
       const actual = normalize(run) as Record<string, unknown>;

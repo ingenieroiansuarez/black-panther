@@ -319,6 +319,82 @@ describe("the event workspace", () => {
   });
 });
 
+describe("an event's purchases stay its own", () => {
+  it("a plain purchase from the same store gets its own order and survives the event's cancellation", async () => {
+    const who = await customer();
+    await who.call("POST", "/cart/lines", { itemId: ITEM.tequila, quantity: 1 });
+    const d = await rooftopDraft(who);
+    const cart = Cart.parse((await who.call("POST", `/event-drafts/${d.id}/cart`)).body.data);
+    const orderIds = await checkout(
+      who,
+      cart.lines.map((l) => l.id)
+    );
+    const [event] = EventRecord.array().parse((await who.call("GET", "/events")).body.data);
+    const orders = await Promise.all(
+      orderIds.map(async (o) => Order.parse((await who.call("GET", `/orders/${o}`)).body.data))
+    );
+    const tequila = orders.find((o) => o.lines.some((l) => l.itemId === ITEM.tequila))!;
+    expect(tequila.lines).toHaveLength(1);
+    expect(event!.orderIds).not.toContain(tequila.id);
+    expect(event!.orderIds).toHaveLength(orderIds.length - 1);
+    await ops(ACTOR.orgAdmin, "POST", `/partner/events/${event!.id}/cancel`, { reason: "Storm" });
+    expect((await who.call("GET", `/orders/${tequila.id}`)).body.data.state).toBe("CREATED");
+  });
+
+  it("an event's lines never merge with a plain purchase or another event", async () => {
+    const who = await customer();
+    const d = await rooftopDraft(who);
+    await who.call("POST", `/event-drafts/${d.id}/cart`);
+    const more = await who.call("POST", "/cart/lines", { itemId: ITEM.ice, quantity: 1 });
+    expect(more.body.error).toMatchObject({ code: "VALIDATION_FAILED", details: { itemId: ITEM.ice } });
+    const other = await rooftopDraft(who);
+    const overlap = await who.call("POST", `/event-drafts/${other.id}/cart`);
+    expect(overlap.body.error?.code).toBe("VALIDATION_FAILED");
+    expect(overlap.body.error?.details.inCart).toEqual(
+      expect.arrayContaining([ITEM.bartender, ITEM.sparkling, ITEM.ice, ITEM.tonic, ITEM.dj])
+    );
+    // A plain line already in the cart blocks a draft that holds the same item, too.
+    const shopper = await customer();
+    await shopper.call("POST", "/cart/lines", { itemId: ITEM.ice, quantity: 2 });
+    const d2 = await rooftopDraft(shopper);
+    expect((await shopper.call("POST", `/event-drafts/${d2.id}/cart`)).body.error?.details).toEqual({
+      inCart: [ITEM.ice],
+    });
+  });
+
+  it("a cancelled event's remaining lines can't be bought, and nothing is charged", async () => {
+    const who = await customer();
+    const d = await rooftopDraft(who);
+    const cart = Cart.parse((await who.call("POST", `/event-drafts/${d.id}/cart`)).body.data);
+    await checkout(
+      who,
+      cart.lines.filter((l) => l.kind === "PRODUCT").map((l) => l.id),
+      "PARTIAL"
+    );
+    const [event] = EventRecord.array().parse((await who.call("GET", "/events")).body.data);
+    await ops(ACTOR.orgAdmin, "POST", `/partner/events/${event!.id}/cancel`, { reason: "Storm" });
+    const rest = Cart.parse((await who.call("GET", "/cart")).body.data);
+    const cs = await who.call(
+      "POST",
+      "/checkout/sessions",
+      { cartId: rest.id, selectedLineIds: rest.lines.map((l) => l.id), mode: "COMBINED" },
+      { "idempotency-key": `k-${randomUUID()}` }
+    );
+    const ledgerBefore = await db.query("SELECT count(*)::int AS n FROM ledger_transactions");
+    const res = await who.call(
+      "POST",
+      `/checkout/sessions/${cs.body.data.id}/confirm`,
+      { addressId: who.address, window: ASAP, paymentMethod: "SIM_CARD_OK" },
+      { "idempotency-key": `k-${randomUUID()}` }
+    );
+    expect(res.body.error).toMatchObject({ code: "INVALID_TRANSITION", details: { eventId: event!.id } });
+    expect(Cart.parse((await who.call("GET", "/cart")).body.data).lines).toHaveLength(rest.lines.length);
+    expect((await db.query("SELECT count(*)::int AS n FROM ledger_transactions")).rows[0]!.n).toBe(
+      ledgerBefore.rows[0]!.n
+    );
+  });
+});
+
 describe("the events team", () => {
   it("the team sees every event; a provider only those it has an order on; a driver none", async () => {
     const { event } = await rooftopEvent();

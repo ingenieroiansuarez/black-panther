@@ -1,5 +1,5 @@
 import type { Cart, CartLine, CheckoutIssue, CheckoutSession, CheckoutState } from "@bp/contracts";
-import { cartTotal, groupByProvider } from "./cart";
+import { cartTotal, orderGroups, type DraftOf } from "./cart";
 import { DomainError } from "./errors";
 
 /** Allowed checkout transitions from docs/05_STATE_MACHINES.md. */
@@ -48,7 +48,8 @@ export function startCheckout(
   selectedLineIds: readonly string[],
   mode: "COMBINED" | "PARTIAL",
   available: AvailabilityLookup,
-  newId: () => string
+  newId: () => string,
+  draftOf?: DraftOf
 ): CheckoutSession {
   const unique = [...new Set(selectedLineIds)];
   if (unique.length === 0) throw new DomainError("VALIDATION_FAILED", "Select at least one line");
@@ -65,11 +66,7 @@ export function startCheckout(
     );
   }
   const issues = findIssues(selected, available);
-  const groups = [...groupByProvider(selected).entries()].map(([providerId, lines]) => ({
-    providerId,
-    lineIds: lines.map((l) => l.id),
-    subtotal: cartTotal(lines),
-  }));
+  const groups = orderGroups(selected, draftOf);
   return {
     id: newId(),
     cartId: cart.id,

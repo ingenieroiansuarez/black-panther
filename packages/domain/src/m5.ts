@@ -139,6 +139,9 @@ export function assertEventTransition(from: EventState, to: EventState): void {
 /** Events accept revisions while they are still running, including LIVE (docs/05). */
 export const acceptsRevisions = (s: EventState) => ["CONFIRMED", "PREPARING", "LIVE", "ON_HOLD"].includes(s);
 
+/** A completed or cancelled event takes no more purchases: its remaining draft lines can't be checked out. */
+export const isEventClosed = (s: EventState) => s === "COMPLETED" || s === "CANCELLED";
+
 export const REVISION_TRANSITIONS: Record<RevisionState, readonly RevisionState[]> = {
   PROPOSED: ["REVIEWING"],
   REVIEWING: ["APPROVED", "REJECTED", "WITHDRAWN", "CONFLICT"],

@@ -80,3 +80,47 @@ export function groupByProvider(lines: readonly CartLine[]): Map<string, CartLin
   for (const l of lines) groups.set(l.providerId, [...(groups.get(l.providerId) ?? []), l]);
   return groups;
 }
+
+/** Cart line id -> the event draft it came from, if any. */
+export type DraftOf = (lineId: string) => string | undefined;
+
+/**
+ * How checkout splits lines into orders: one order per provider and per event. Lines bought for an
+ * event never share an order with other purchases, so cancelling the event (ADR-027 rule 1) cancels
+ * only what was bought for it.
+ */
+export function orderGroups(
+  lines: readonly CartLine[],
+  draftOf: DraftOf = () => undefined
+): { providerId: string; lineIds: string[]; subtotal: ReturnType<typeof cartTotal> }[] {
+  const groups = new Map<string, CartLine[]>();
+  for (const l of lines) {
+    const key = `${l.providerId}|${draftOf(l.id) ?? ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), l]);
+  }
+  return [...groups.values()].map((ls) => ({
+    providerId: ls[0]!.providerId,
+    lineIds: ls.map((l) => l.id),
+    subtotal: cartTotal(ls),
+  }));
+}
+
+/**
+ * Items of an event draft that already sit in the cart on a line that is not this draft's (a plain
+ * purchase or another event): adding the draft would merge them and blur which event they belong to.
+ */
+export function draftCartConflicts(
+  cart: Cart,
+  itemIds: readonly string[],
+  draftOf: DraftOf,
+  draftId: string
+): string[] {
+  return [
+    ...new Set(
+      itemIds.filter((id) => {
+        const line = cart.lines.find((l) => l.itemId === id);
+        return line !== undefined && draftOf(line.id) !== draftId;
+      })
+    ),
+  ];
+}

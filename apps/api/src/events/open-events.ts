@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { EventDetails, EventDraft, EventRecord, type CatalogItem } from "@bp/contracts";
-import { EVENT_TASK_KEYS, quoteEvent } from "@bp/domain";
+import { EVENT_TASK_KEYS, isEventClosed, quoteEvent } from "@bp/domain";
 import { findItem } from "../catalog/catalog.repo";
 import type { Queryable } from "../db/database";
+import { ApiError } from "../http/errors";
 import { appendEvent } from "../platform/outbox";
 
 /*
@@ -121,6 +122,17 @@ export async function openEventsFor(
     const { rows } = await c.query<EventRow>(`${EVENT_SQL} WHERE draft_id = $1 FOR UPDATE`, [draftId]);
     const existing = rows[0];
     if (existing) {
+      // Checked before payment too; this is the same check under the event's lock, so a cancel that
+      // committed meanwhile rolls the whole checkout back rather than leaving orders outside the event.
+      if (isEventClosed(existing.state))
+        throw new ApiError(
+          "INVALID_TRANSITION",
+          `This event is ${existing.state}; remove its items from the cart`,
+          {
+            eventId: existing.id,
+            allowedActions: [],
+          }
+        );
       const added = [...orderIds].filter((x) => !existing.order_ids.includes(x));
       if (!added.length) continue;
       await c.query("UPDATE events SET order_ids = $2, updated_at = $3 WHERE id = $1", [
