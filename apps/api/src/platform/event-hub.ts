@@ -4,7 +4,7 @@ import type { Database } from "../db/database";
 import type { Logger } from "./logger";
 import { drainOutbox, eventsAfter, type OutboxEvent } from "./outbox";
 
-/** Who an event concerns: `user:<id>`, `org:<id>`, `role:DRIVER` (an open delivery offer) or `all`. */
+/** Who an event concerns: `user:<id>`, `org:<id>` or `all`. */
 export type Audience = string;
 
 export interface Published extends OutboxEvent {
@@ -15,7 +15,6 @@ export interface Published extends OutboxEvent {
 export function audiencesOf(actor: Actor): Set<Audience> {
   const mine = new Set<Audience>(["all", `user:${actor.id}`]);
   if (actor.organizationId) mine.add(`org:${actor.organizationId}`);
-  if (actor.role === "DRIVER") mine.add("role:DRIVER");
   return mine;
 }
 
@@ -62,8 +61,10 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
   );
   await q(
     "Delivery",
-    `SELECT d.id::text, ARRAY['user:' || o.user_id, 'org:' || d.provider_id,
-            COALESCE('user:' || d.driver_id, 'role:DRIVER')] AS a
+    // The assigned driver and the driver a pending offer went to, as the driver's own queue shows.
+    `SELECT d.id::text, ARRAY['user:' || o.user_id, 'org:' || d.provider_id, 'user:' || d.driver_id] || ARRAY(
+              SELECT 'user:' || (x ->> 'driverId') FROM jsonb_array_elements(d.assignments) x
+               WHERE x ->> 'status' = 'OFFERED') AS a
        FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE d.id = ANY($1::uuid[])`
   );
   await q(

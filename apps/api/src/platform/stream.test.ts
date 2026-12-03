@@ -265,4 +265,33 @@ describe("live events (GET /events/stream)", () => {
     await s.until((f) => f.event === "closed");
     expect(s.frames.map((f) => f.event)).toEqual(["hello", "closed"]);
   });
+
+  it("a delivery offer reaches only the driver it was offered to", async () => {
+    const who = await customer();
+    const orderId = await buyTequila(who);
+    const staff = async (actor: string, method: string, path: string, body?: unknown) =>
+      api.call(method, path, { token: await api.signIn(actor), ...(body !== undefined ? { body } : {}) });
+    for (const step of ["accept", "preparing", "ready"])
+      await staff(ACTOR.partnerHarbor, "POST", `/partner/orders/${orderId}/${step}`, {});
+    const delivery = ((await staff(ACTOR.dispatcher, "GET", "/deliveries")).body.data as any[]).find(
+      (d) => d.orderId === orderId
+    );
+    await staff(ACTOR.driverA, "PUT", "/driver/availability", { online: true });
+    const a = await listen(await api.signIn(ACTOR.driverA));
+    const b = await listen(await api.signIn(ACTOR.driverB));
+    try {
+      await a.until((f) => f.event === "hello");
+      await b.until((f) => f.event === "hello");
+      const offered = await staff(ACTOR.dispatcher, "POST", `/deliveries/${delivery.id}/offers`, {
+        driverId: ACTOR.driverA,
+      });
+      expect(offered.status, JSON.stringify(offered.body)).toBe(200);
+      await a.until((f) => f.data?.aggregateId === delivery.id);
+      await settle();
+      expect(b.frames.filter((f) => f.data?.aggregateId === delivery.id)).toEqual([]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
 });

@@ -10,7 +10,7 @@
 |---|---|---|
 | Booking expiry | Built (docs/05 "Booking"). A booking still waiting for the professional when its start time arrives expires, by the system, and the order follows its bookings (an order whose only booking expired is rejected and refunded). A confirmed booking is never expired by the clock. Runs every minute in `main.ts`, next to substitution expiry, one booking per transaction, order then booking locked | `fulfillment.test.ts` (new test) |
 | Outbox publisher | Built (docs/03). The API publishes committed outbox events every second and gives each a position. Any number of API instances may run it: the outbox lets one publish at a time. The app starts even when the database is down | `platform/outbox.test.ts`, `platform/stream.test.ts` |
-| Live stream | Built (docs/06 "Events and subscriptions"). `GET /v1/events/stream` sends server-sent events. A customer hears about their own orders, bookings, deliveries, substitutions, events, revisions, tickets and checkouts; a store or professional about records of their organization; a driver about deliveries assigned to them and open offers; platform roles that read the audit journal get every event in full. Others hear `change` notices with the topic and the record only, never a payload: they refetch. Message and note text is never in it | `stream.test.ts` (5 tests) |
+| Live stream | Built (docs/06 "Events and subscriptions"). `GET /v1/events/stream` sends server-sent events. A customer hears about their own orders, bookings, deliveries, substitutions, events, revisions, tickets and checkouts; a store or professional about records of their organization; a driver about deliveries assigned or offered to them; platform roles that read the audit journal get every event in full. Others hear `change` notices with the topic and the record only, never a payload: they refetch. Message and note text is never in it | `stream.test.ts` (6 tests) |
 | Resume | `?cursor=` or `Last-Event-ID` replays what was published after that position, once and in order, then continues live; with neither the stream starts now. Every frame's `id:` is its position. The session is rechecked before each live batch and at the 15-second ping, so signing out or switching profile ends the stream | `stream.test.ts` |
 | Contract | `streamEvents` in `contracts/openapi.yaml` | `api/contract.test.ts` |
 
@@ -26,7 +26,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 441 tests across the workspace (api 155 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 14 and the rest) |
+| `pnpm test` | Pass, 442 tests across the workspace (api 156 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 14 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 
 ## 4. Demo
