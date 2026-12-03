@@ -736,6 +736,20 @@ export const EventMessage = z.object({
 });
 export type EventMessage = z.infer<typeof EventMessage>;
 
+/* M6.5a request bodies: event drafts, the event checklist and chat, and the events team's moves. */
+export const NewEventDraft = z.object({ packageId: Uuid.optional(), locale: z.string().min(2).max(20).optional() });
+export type NewEventDraft = z.infer<typeof NewEventDraft>;
+/** Only the first 500 characters are read (the rule-based stand-in for Panther AI). */
+export const DraftFromPrompt = z.object({ prompt: z.string().max(4000), locale: z.string().min(2).max(20) });
+export type DraftFromPrompt = z.infer<typeof DraftFromPrompt>;
+export const SetEventTask = z.object({ done: z.boolean() });
+export type SetEventTask = z.infer<typeof SetEventTask>;
+/** Trimmed; must not be blank and is limited to 1000 characters after trimming. */
+export const PostEventMessage = z.object({ body: z.string().max(4000) });
+export type PostEventMessage = z.infer<typeof PostEventMessage>;
+export const AdvanceEvent = z.object({ to: EventState });
+export type AdvanceEvent = z.infer<typeof AdvanceEvent>;
+
 /** What the customer may see of a delivery: no driver location history, no contact details. */
 export const OrderTracking = z.object({
   orderId: Uuid,

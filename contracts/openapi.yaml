@@ -95,17 +95,21 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/CheckoutSession' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /events:
+  /event-drafts:
     post:
-      operationId: createEventDraft
+      operationId: newEventDraft
+      description: >-
+        Starts an event draft, empty (wizard) or from a package; a package's drinks follow the shelf
+        (a sold-out bottle is swapped for a similar one in stock). Customers only.
+      security: [{ bearer: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/EventDraft' }
+            schema: { $ref: '#/components/schemas/NewEventDraft' }
       responses:
         '201':
-          description: Event draft created
+          description: Event draft
           content:
             application/json:
               schema:
@@ -113,6 +117,190 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/EventDraft' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /event-drafts/from-prompt:
+    post:
+      operationId: draftEventFromPrompt
+      description: >-
+        Panther AI's rule-based stand-in drafts an event from free text (first 500 characters). What it
+        cannot find stays in missingFields; its guesses are listed as assumptions.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftFromPrompt' }
+      responses:
+        '201':
+          description: Event draft
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventDraft' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /event-drafts/{id}:
+    get:
+      operationId: getEventDraft
+      description: >-
+        The customer's own draft; anyone else's is not found.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Event draft
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventDraft' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: saveEventDraft
+      description: >-
+        Saves the whole draft (the body's id must be the address's id). Missing fields are recomputed,
+        never taken from the body.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventDraft' }
+      responses:
+        '200':
+          description: Event draft
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventDraft' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /event-drafts/{id}/quote:
+    get:
+      operationId: quoteEventDraft
+      description: >-
+        Quote recomputed from live catalog prices (never from the draft), with the fields still missing and
+        the items whose quantity, with the cart's, would pass the per-line limit.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Quote
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventQuote' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /event-drafts/{id}/cart:
+    post:
+      operationId: addEventDraftToCart
+      description: >-
+        Puts a complete draft's items in the cart. Checking those lines out opens the event workspace, and
+        services are booked for the event's start.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Cart
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /events:
+    get:
+      operationId: listEvents
+      description: >-
+        The organizer's own events, newest first.
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventRecord' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{id}:
+    get:
+      operationId: getEvent
+      description: >-
+        The organizer's own event; anyone else's is not found.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRecord' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /events/{id}/tasks/{taskId}:
+    put:
+      operationId: setEventTask
+      description: >-
+        Ticks or unticks a checklist task. The event version does not change.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: taskId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetEventTask' }
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRecord' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /substitutions:
     get:
       operationId: listSubstitutions
@@ -1339,19 +1527,39 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/NotificationFeed' }
   /events/{id}/messages:
+    get:
+      operationId: listEventMessages
+      description: >-
+        The organizer's chat with the events team, oldest first.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventMessage' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: postEventMessage
+      description: >-
+        The organizer writes to the events team. The chat closes when the event is completed or cancelled.
+        The journal records who wrote and when, never the text.
+      security: [{ bearer: [] }]
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [body]
-              properties:
-                body: { type: string, minLength: 1, maxLength: 1000 }
+            schema: { $ref: '#/components/schemas/PostEventMessage' }
       responses:
         '200':
           description: Message added to the event team chat
@@ -1362,6 +1570,133 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/EventMessage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/events:
+    get:
+      operationId: listOpsEvents
+      description: >-
+        Events for the events team (every event) and for providers (the events they have an order on),
+        newest first (event.read).
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventRecord' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /partner/events/{id}/messages:
+    get:
+      operationId: listOpsEventMessages
+      description: >-
+        The organizer's chat, for the events team; providers cannot read it (event.read).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/EventMessage' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: postOpsEventMessage
+      description: >-
+        The events team replies in the event chat (event.operate).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostEventMessage' }
+      responses:
+        '200':
+          description: Message
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventMessage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/events/{id}/advance:
+    post:
+      operationId: advanceEvent
+      description: >-
+        Moves the event forward or puts it on hold (event.operate). Cancelling goes through
+        /partner/events/{id}/cancel.
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdvanceEvent' }
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRecord' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /partner/events/{id}/cancel:
+    post:
+      operationId: cancelEvent
+      description: >-
+        Cancels the event (ADR-027 rule 1): every order still open is cancelled and refunded, with its open
+        bookings and its stock. All or nothing: if an order is on its way or a professional has started, nothing
+        changes and the blocking orders are named (409).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/EventRecord' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /sim/reset:
     post:
       operationId: resetSimulation
@@ -1740,18 +2075,78 @@ components:
       required: [approve]
       properties:
         approve: { type: boolean }
+    EventDraftItem:
+      type: object
+      required: [kind, referenceId, quantity]
+      properties:
+        kind: { $ref: '#/components/schemas/ItemKind' }
+        referenceId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1 }
+        note: { type: string }
     EventDraft:
       type: object
-      required: [title, timeZone, guestCount]
+      required: [id, schemaVersion, title, locale, timeZone, durationHours, items, assumptions, missingFields, source]
       properties:
         id: { type: string, format: uuid }
-        title: { type: string }
-        timeZone: { type: string, example: America/Los_Angeles }
-        guestCount: { type: integer, minimum: 1 }
-        startAt: { type: string, format: date-time }
-        assumptions:
+        schemaVersion: { type: integer, enum: [1] }
+        title: { type: string, maxLength: 80 }
+        locale: { type: string }
+        dateTime: { type: string, format: date-time }
+        timeZone: { type: string, enum: [America/Los_Angeles] }
+        durationHours: { type: integer, minimum: 1, maximum: 12 }
+        guestCount: { type: integer, minimum: 1, maximum: 500 }
+        venue: { type: string, maxLength: 120 }
+        theme: { type: string, maxLength: 80 }
+        items: { type: array, items: { $ref: '#/components/schemas/EventDraftItem' } }
+        assumptions: { type: array, items: { type: string }, description: i18n keys }
+        missingFields: { type: array, items: { type: string, enum: [title, dateTime, guestCount, venue] } }
+        source: { type: string, enum: [WIZARD, AI] }
+    NewEventDraft:
+      type: object
+      properties:
+        packageId: { type: string, format: uuid }
+        locale: { type: string, minLength: 2, maxLength: 20 }
+    DraftFromPrompt:
+      type: object
+      required: [prompt, locale]
+      properties:
+        prompt: { type: string, maxLength: 4000, description: 'Must not be blank; only the first 500 characters are read' }
+        locale: { type: string, minLength: 2, maxLength: 20 }
+    EventQuote:
+      type: object
+      required: [draftId, lines, total, missingFields, overLimit, confirmable]
+      properties:
+        draftId: { type: string, format: uuid }
+        lines:
           type: array
-          items: { type: string }
+          items:
+            type: object
+            required: [referenceId, title, quantity, unitPrice, total]
+            properties:
+              referenceId: { type: string, format: uuid }
+              title: { type: string }
+              quantity: { type: integer, minimum: 1 }
+              unitPrice: { $ref: '#/components/schemas/Money' }
+              total: { $ref: '#/components/schemas/Money' }
+        total: { $ref: '#/components/schemas/Money' }
+        missingFields: { type: array, items: { type: string } }
+        overLimit: { type: array, items: { type: string, format: uuid } }
+        confirmable: { type: boolean }
+    SetEventTask:
+      type: object
+      required: [done]
+      properties:
+        done: { type: boolean }
+    PostEventMessage:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, maxLength: 4000, description: 'Trimmed; must not be blank and is limited to 1000 characters' }
+    AdvanceEvent:
+      type: object
+      required: [to]
+      properties:
+        to: { $ref: '#/components/schemas/EventState' }
     DeliveryState:
       type: string
       enum: [CREATED, UNASSIGNED, ASSIGNED, AT_PICKUP, PICKED_UP, IN_TRANSIT, AT_DROPOFF, DELIVERED, DELIVERY_FAILED, RETURNING, RETURNED]

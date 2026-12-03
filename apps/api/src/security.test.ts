@@ -121,6 +121,36 @@ describe("threat model on the API: role escalation and tenant isolation", () => 
     }
   });
 
+  it("events: only customers plan events; every role but drivers and dispatch reads the events queue", async () => {
+    // [plan (own events), events queue (event.read)]
+    const EVENTS: Record<string, [boolean, boolean]> = {
+      [ACTOR.customerA]: [true, false],
+      [ACTOR.partnerHarbor]: [false, true],
+      [ACTOR.partnerGaslamp]: [false, true],
+      [ACTOR.bartender1]: [false, true],
+      [ACTOR.driverA]: [false, false],
+      [ACTOR.driverB]: [false, false],
+      [ACTOR.dispatcher]: [false, false],
+      [ACTOR.support]: [false, true],
+      [ACTOR.orgAdmin]: [false, true],
+      [ACTOR.partnerEventCo]: [false, true],
+      [ACTOR.djCoastal]: [false, true],
+    };
+    expect(Object.keys(EVENTS).sort()).toEqual(ACTORS.map((a) => a.id).sort());
+    for (const a of ACTORS) {
+      const [plan, queue] = EVENTS[a.id]!;
+      const token = await api.signIn(a.id);
+      expect((await api.call("GET", "/events", { token })).status, `${a.name} /events`).toBe(
+        plan ? 200 : 403
+      );
+      const draft = await api.call("POST", "/event-drafts", { token, body: {} });
+      expect(draft.status, `${a.name} POST /event-drafts`).toBe(plan ? 201 : 403);
+      expect((await api.call("GET", "/partner/events", { token })).status, `${a.name} /partner/events`).toBe(
+        queue ? 200 : 403
+      );
+    }
+  });
+
   it("the platform can hide a provider's listing but never set its price", async () => {
     const token = await api.signIn(ACTOR.orgAdmin);
     const r = await api.call("PATCH", `/partner/catalog/${ITEM.tonic}`, {

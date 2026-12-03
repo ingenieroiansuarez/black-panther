@@ -7,6 +7,7 @@ import { CatalogController } from "./catalog/catalog.controller";
 import { CommerceController } from "./commerce/commerce.controller";
 import { FulfillmentController } from "./fulfillment/fulfillment.controller";
 import { SubstitutionsController } from "./fulfillment/substitutions.controller";
+import { EventsController } from "./events/events.controller";
 import { PAYMENT_ADAPTER, SimulatedPaymentAdapter } from "./commerce/payment-adapter";
 import { HealthController } from "./health/health.controller";
 import { DevAuthAdapter, NoAuthAdapter, type AuthAdapter } from "./identity/auth-adapter";
@@ -28,6 +29,7 @@ class AppModule {
         CommerceController,
         FulfillmentController,
         SubstitutionsController,
+        EventsController,
       ],
       providers: [
         { provide: Database, useValue: db },
