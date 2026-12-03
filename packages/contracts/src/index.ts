@@ -723,6 +723,10 @@ export const NotificationFeed = z.object({
 });
 export type NotificationFeed = z.infer<typeof NotificationFeed>;
 
+/** Marks every notification up to and including this sequence as read; read state only moves forward. */
+export const MarkNotificationsRead = z.object({ upToSequence: z.number().int().min(0) });
+export type MarkNotificationsRead = z.infer<typeof MarkNotificationsRead>;
+
 export const TimelineEntry = z.object({
   sequence: z.number().int().min(1),
   /** i18n key suffix under `timeline.` */

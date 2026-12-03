@@ -1,6 +1,6 @@
 import type { Order } from "@bp/contracts";
 import { REFUNDED_ENDINGS, remainingPath, transitionOrder } from "@bp/domain";
-import { saveOrder, toOrder, type OrderRow } from "../commerce/commerce.repo";
+import { appendOrderSteps, saveOrder, toOrder, type OrderRow } from "../commerce/commerce.repo";
 import { refundOrder } from "../commerce/ledger";
 import type { Queryable } from "../db/database";
 import { appendEvent } from "../platform/outbox";
@@ -23,7 +23,8 @@ export async function moveOrder(
   row: OrderRow,
   path: Order["state"][],
   who: Who,
-  correlationId: string
+  correlationId: string,
+  actor?: string
 ): Promise<OrderRow> {
   let o = toOrder(row);
   const steps = remainingPath(o.state, path);
@@ -40,13 +41,7 @@ export async function moveOrder(
   }
   if (steps.length) {
     await saveOrder(c, o);
-    await appendEvent(c, {
-      topic: "order.updated",
-      aggregateType: "Order",
-      aggregateId: o.id,
-      payload: { state: o.state },
-      correlationId,
-    });
+    await appendOrderSteps(c, row.history.length, o, correlationId, actor);
   }
   return { ...row, state: o.state, version: o.version, history: o.history };
 }
@@ -66,7 +61,8 @@ export async function saveOrderLines(
   c: Queryable,
   row: OrderRow,
   lines: Order["lines"],
-  correlationId: string
+  correlationId: string,
+  type: "order.lines_changed" | "order.line_substituted" | "order.line_removed"
 ): Promise<OrderRow> {
   const total = lines.reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0);
   const version = row.version + 1;
@@ -80,7 +76,7 @@ export async function saveOrderLines(
     topic: "order.updated",
     aggregateType: "Order",
     aggregateId: row.id,
-    payload: { state: row.state, lines: lines.length },
+    payload: { type, state: row.state, lines: lines.length },
     correlationId,
   });
   return { ...row, lines, total_minor: total, version };

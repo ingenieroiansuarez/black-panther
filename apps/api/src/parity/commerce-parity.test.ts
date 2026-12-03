@@ -1,11 +1,23 @@
 import { ACTOR, ITEM, PROVIDERS, SEED_ADDRESSES } from "@bp/api-client";
 import type { Order } from "@bp/contracts";
-import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome } from "./backends";
+import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome, feeds } from "./backends";
 import { normalize } from "./normalize";
 
 const ASAP = { kind: "ASAP", timeZone: "America/Los_Angeles" } as const;
 const ADDRESS = SEED_ADDRESSES[0]!.id;
 const HARBOR = PROVIDERS[0]!.id;
+
+const STAFF = [
+  ACTOR.partnerHarbor,
+  ACTOR.partnerGaslamp,
+  ACTOR.bartender1,
+  ACTOR.djCoastal,
+  ACTOR.partnerEventCo,
+  ACTOR.driverA,
+  ACTOR.dispatcher,
+  ACTOR.support,
+  ACTOR.orgAdmin,
+];
 
 const ok = <T>(o: Outcome<T>): T => {
   if ("error" in o) throw new Error(`expected success, got ${o.error}`);
@@ -93,6 +105,8 @@ async function script(b: Backend) {
   t.bartenderDone = await b.confirmCheckout(s4.id, pay, "parity-confirm-5");
   t.cancelClosed = await b.cancelCheckout(s4.id);
   t.ordersAtEnd = byProvider(await b.orders());
+  // M6.5c3: what each profile was told.
+  t.feeds = await feeds(b, STAFF);
   return t;
 }
 

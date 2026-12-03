@@ -363,7 +363,7 @@ async function changeBooking(
     topic: "booking.updated",
     aggregateType: "Booking",
     aggregateId: b.id,
-    payload: { orderId: b.orderId, state: plan.state, rescheduled: true },
+    payload: { type: "booking.rescheduled", orderId: b.orderId, state: plan.state },
     correlationId: cid,
   });
   const order = (await c.query<OrderRow>(`${ORDER_SQL} WHERE id = $1`, [b.orderId])).rows[0]!;
@@ -472,7 +472,7 @@ async function applyItemChanges(
       if (!lines.length) {
         orders.set(row.id, await moveOrder(c, row, ["CANCEL_REQUESTED", "CANCELLED"], "SYSTEM", cid));
       } else {
-        orders.set(row.id, await saveOrderLines(c, row, lines, cid));
+        orders.set(row.id, await saveOrderLines(c, row, lines, cid, "order.lines_changed"));
         await refundTo(c, row, line.unitPrice.minorUnits * take);
       }
     }
@@ -518,7 +518,7 @@ async function applyItemChanges(
   for (const { booking: b, delta } of extended) {
     const row = orders.get(b.orderId)!;
     const lines = row.lines.map((l) => (l.itemId === b.itemId ? { ...l, quantity: l.quantity + delta } : l));
-    orders.set(row.id, await saveOrderLines(c, row, lines, cid));
+    orders.set(row.id, await saveOrderLines(c, row, lines, cid, "order.lines_changed"));
     await charge(c, row, linePrice(b).minorUnits * delta);
     const fresh = (await c.query<BookingRow>(`${BOOKING_SQL} WHERE id = $1`, [b.id])).rows.map(toBooking)[0]!;
     await changeBooking(c, fresh, { hours: b.hours + delta }, cid);
@@ -551,16 +551,24 @@ async function applyItemChanges(
       history: [{ state: "CREATED", at, actor: "SYSTEM" }],
     };
     await insertOrder(c, template!.user_id, o, template!.paid_by_wallet);
-    const booked = await createBookings(c, o, () => next.dateTime);
+    // Journaled as the engine does: the organizer's new order, its bookings, then the change it carries.
+    await appendEvent(c, {
+      topic: "order.created",
+      aggregateType: "Order",
+      aggregateId: o.id,
+      payload: { providerId, state: o.state, actor: template!.user_id },
+      correlationId: cid,
+    });
+    const booked = await createBookings(c, o, template!.user_id, cid, () => next.dateTime);
     if (booked !== o) await saveOrder(c, (o = booked));
     const row = (await c.query<OrderRow>(`${ORDER_SQL} WHERE id = $1`, [o.id])).rows[0]!;
     await charge(c, row, o.total.minorUnits);
     orderIds.push(o.id);
     await appendEvent(c, {
-      topic: "order.created",
+      topic: "order.updated",
       aggregateType: "Order",
       aggregateId: o.id,
-      payload: { providerId, state: o.state, eventId: e.id, supplementary: true },
+      payload: { type: "order.lines_changed", state: o.state, eventId: e.id, supplementary: true },
       correlationId: cid,
     });
   }

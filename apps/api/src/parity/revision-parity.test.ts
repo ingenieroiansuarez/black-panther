@@ -8,8 +8,28 @@ import type {
   EventRevision,
   Order,
 } from "@bp/contracts";
-import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome } from "./backends";
+import {
+  apiBackend,
+  memoryBackend,
+  simulatorBackend,
+  type Backend,
+  type Outcome,
+  feeds,
+  timelineOf,
+} from "./backends";
 import { normalize } from "./normalize";
+
+const STAFF = [
+  ACTOR.partnerHarbor,
+  ACTOR.partnerGaslamp,
+  ACTOR.bartender1,
+  ACTOR.djCoastal,
+  ACTOR.partnerEventCo,
+  ACTOR.driverA,
+  ACTOR.dispatcher,
+  ACTOR.support,
+  ACTOR.orgAdmin,
+];
 
 const ok = <T>(o: Outcome<T>): T => {
   if ("error" in o) throw new Error(`expected success, got ${o.error}`);
@@ -168,6 +188,9 @@ async function script(b: Backend) {
       (p, q) => p.kind.localeCompare(q.kind) || p.amount.minorUnits - q.amount.minorUnits
     ),
   };
+  // M6.5c3: what each profile was told, and the event's history.
+  t.timeline = await timelineOf(b, event.id);
+  t.feeds = await feeds(b, STAFF);
   return t;
 }
 

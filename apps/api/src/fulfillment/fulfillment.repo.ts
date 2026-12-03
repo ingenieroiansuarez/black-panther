@@ -499,7 +499,7 @@ async function deliveryFor(c: Queryable, actor: Actor, id: string, action: OpsAc
   return { d, order };
 }
 
-async function saveDelivery(c: Queryable, next: Delivery, cid: string) {
+async function saveDelivery(c: Queryable, next: Delivery, cid: string, type?: string) {
   await c.query(
     `UPDATE deliveries SET state = $2, version = $3, driver_id = $4, assignments = $5, evidence = $6,
                            failure_reason = $7, updated_at = $8 WHERE id = $1`,
@@ -518,7 +518,7 @@ async function saveDelivery(c: Queryable, next: Delivery, cid: string) {
     topic: "delivery.updated",
     aggregateType: "Delivery",
     aggregateId: next.id,
-    payload: { orderId: next.orderId, state: next.state },
+    payload: { ...(type ? { type } : {}), orderId: next.orderId, state: next.state },
     correlationId: cid,
   });
   return next;
@@ -530,13 +530,16 @@ const changeDelivery = (
   d: Delivery,
   to: Delivery["state"] | null,
   extra: Partial<Delivery>,
-  cid: string
+  cid: string,
+  /** The journal's name for a change that keeps the state (an offer, a declined offer). */
+  type?: string
 ) => {
   if (to) assertDeliveryTransition(d.state, to);
   return saveDelivery(
     c,
     { ...d, ...extra, state: to ?? d.state, version: d.version + 1, updatedAt: iso() },
-    cid
+    cid,
+    type
   );
 };
 
@@ -580,7 +583,7 @@ export const offerDelivery = (
     });
     return d.state === "ASSIGNED"
       ? changeDelivery(c, d, "UNASSIGNED", { driverId: null, assignments }, cid)
-      : changeDelivery(c, d, null, { assignments }, cid);
+      : changeDelivery(c, d, null, { assignments }, cid, "delivery.offered");
   });
 
 /** The driver answers the offer made to them. */
@@ -604,7 +607,7 @@ export const answerOffer = (
     );
     return accept
       ? changeDelivery(c, d, "ASSIGNED", { driverId: actor.id, assignments }, cid)
-      : changeDelivery(c, d, null, { assignments }, cid);
+      : changeDelivery(c, d, null, { assignments }, cid, "delivery.offer_declined");
   });
 
 const SIMPLE = {

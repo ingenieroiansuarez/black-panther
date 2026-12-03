@@ -1830,6 +1830,15 @@ paths:
   /notifications:
     get:
       operationId: listNotifications
+      description: >-
+        The feed of whoever asks, newest first, at most 50 (docs/05 "Notifications"). A customer hears
+        what others or the system did to their own orders, substitutions, events, revisions and
+        requests for help; a store or professional hears about new work and customer or team decisions
+        on its organization's records; platform roles hear what they must act on (deliveries without a
+        driver or that failed, new and reopened requests, revisions to approve), each by the right its
+        role holds. Nobody hears about their own actions. `sequence` is the event's journal position.
+        Never carries what anyone wrote.
+      security: [{ bearer: [] }]
       responses:
         '200':
           description: Notification feed, newest first
@@ -1840,6 +1849,55 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/NotificationFeed' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      description: >-
+        Marks everything up to and including `upToSequence` as read for the current profile. Read
+        state only moves forward and never past the journal. Returns the feed.
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkNotificationsRead' }
+      responses:
+        '200':
+          description: The feed after marking
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/NotificationFeed' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{id}/timeline:
+    get:
+      operationId: getEventTimeline
+      description: >-
+        The organizer's event history, newest first: the event's moves, its revisions, its orders'
+        steps and their substitutions, each with who did it (the organizer, a provider, or the team,
+        which includes the platform's automatic steps).
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Timeline
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/TimelineEntry' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /events/{id}/messages:
     get:
       operationId: listEventMessages
@@ -2718,6 +2776,11 @@ components:
       properties:
         unread: { type: integer, minimum: 0 }
         items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+    MarkNotificationsRead:
+      type: object
+      required: [upToSequence]
+      properties:
+        upToSequence: { type: integer, minimum: 0 }
     TimelineEntry:
       type: object
       required: [sequence, type, aggregateType, aggregateId, by, at]

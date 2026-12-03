@@ -1,7 +1,19 @@
 import { ACTOR, ITEM, SEED_ADDRESSES } from "@bp/api-client";
 import type { Cart, CheckoutSession, Delivery, Order, Substitution } from "@bp/contracts";
-import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome } from "./backends";
+import { apiBackend, memoryBackend, simulatorBackend, type Backend, type Outcome, feeds } from "./backends";
 import { normalize } from "./normalize";
+
+const STAFF = [
+  ACTOR.partnerHarbor,
+  ACTOR.partnerGaslamp,
+  ACTOR.bartender1,
+  ACTOR.djCoastal,
+  ACTOR.partnerEventCo,
+  ACTOR.driverA,
+  ACTOR.dispatcher,
+  ACTOR.support,
+  ACTOR.orgAdmin,
+];
 
 const ok = <T>(o: Outcome<T>): T => {
   if ("error" in o) throw new Error(`expected success, got ${o.error}`);
@@ -122,6 +134,8 @@ async function script(b: Backend) {
   t.harborAtEnd = byItem(await b.ops(A.partnerHarbor, "listSubstitutions"));
   t.wallet = await b.wallet();
   t.ordersAtEnd = ok(await b.orders()).sort((p: Order, q: Order) => p.total.minorUnits - q.total.minorUnits);
+  // M6.5c3: what each profile was told.
+  t.feeds = await feeds(b, STAFF);
   return t;
 }
 

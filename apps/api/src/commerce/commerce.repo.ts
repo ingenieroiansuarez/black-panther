@@ -454,10 +454,6 @@ export async function confirmCheckout(
         return at ? [[l.itemId, at] as const] : [];
       })
     );
-    const booked = await createBookings(c, order, (itemId) => eventStart.get(itemId));
-    if (booked !== order) await saveOrder(c, (order = booked));
-    orderIds.push(order.id);
-    for (const l of lines) orderByLine.set(l.id, order.id);
     await appendEvent(c, {
       topic: "order.created",
       aggregateType: "Order",
@@ -465,6 +461,10 @@ export async function confirmCheckout(
       payload: { providerId: order.providerId, state: order.state },
       correlationId,
     });
+    const booked = await createBookings(c, order, userId, correlationId, (itemId) => eventStart.get(itemId));
+    if (booked !== order) await saveOrder(c, (order = booked));
+    orderIds.push(order.id);
+    for (const l of lines) orderByLine.set(l.id, order.id);
   }
   const remaining = removeCommitted(cart, cs.selectedLineIds);
   await saveCart(c, userId, remaining);
@@ -598,9 +598,33 @@ export const BOOKING_SQL = `SELECT id, order_id, provider_id, item_id, title, ho
  * confirmed at once unless it clashes with confirmed work (invariant 3), and then the order is accepted.
  * confirmCheckout has already locked the provider's calendar, so two checkouts can't both take the same slot.
  */
+/**
+ * One `order.updated` event per step the order took since it had `before` history entries, so the
+ * journal (notifications, the event timeline) sees every step, as the engine records them. `actor`
+ * names who the journal credits when it is not the command's caller ("system" for an automatic step).
+ */
+export async function appendOrderSteps(
+  c: Queryable,
+  before: number,
+  o: Order,
+  correlationId: string,
+  actor?: string
+) {
+  for (const h of o.history.slice(before))
+    await appendEvent(c, {
+      topic: "order.updated",
+      aggregateType: "Order",
+      aggregateId: o.id,
+      payload: { state: h.state, by: h.actor, ...(actor ? { actor } : {}) },
+      correlationId,
+    });
+}
+
 export async function createBookings(
   c: Queryable,
   o: Order,
+  customerId: string,
+  correlationId: string,
   eventStartFor: (itemId: string) => string | undefined = () => undefined
 ): Promise<Order> {
   const services = o.lines.filter((l) => l.kind === "SERVICE");
@@ -653,8 +677,22 @@ export async function createBookings(
         b.createdAt,
       ]
     );
+    // The customer's request; the engine journals it as theirs whoever approved the change behind it.
+    await appendEvent(c, {
+      topic: "booking.created",
+      aggregateType: "Booking",
+      aggregateId: b.id,
+      payload: {
+        type: auto ? "booking.confirmed" : "booking.pending",
+        orderId: o.id,
+        state: b.state,
+        actor: customerId,
+      },
+      correlationId,
+    });
     if (auto && order.state === "CREATED") order = transitionOrder(order, "ACCEPTED", "SYSTEM", at);
   }
+  if (order !== o) await appendOrderSteps(c, o.history.length, order, correlationId, "system");
   return order;
 }
 
@@ -697,13 +735,7 @@ export const requestOrderCancel = (db: Database, userId: string, id: string, cor
     const next = transitionOrder(o, "CANCEL_REQUESTED", "CUSTOMER", iso());
     await saveOrder(c, next);
     await audit(c, { actorId: userId, command: "order.requestCancel", outcome: "OK", correlationId });
-    await appendEvent(c, {
-      topic: "order.updated",
-      aggregateType: "Order",
-      aggregateId: id,
-      payload: { state: next.state },
-      correlationId,
-    });
+    await appendOrderSteps(c, o.history.length, next, correlationId);
     return next;
   });
 
@@ -739,6 +771,7 @@ export const decideCancellation = (
     authorize(actor, action, row.provider_id);
     assertVersion(row.version, expectedVersion);
     let o = toOrder(row);
+    const before = o.history.length;
     if (o.state !== "CANCEL_REQUESTED")
       throw new ApiError("INVALID_TRANSITION", "No cancellation is pending");
     const at = iso();
@@ -778,12 +811,6 @@ export const decideCancellation = (
     }
     await saveOrder(c, o);
     await audit(c, { actorId: actor.id, command: "order.decideCancellation", outcome: "OK", correlationId });
-    await appendEvent(c, {
-      topic: "order.updated",
-      aggregateType: "Order",
-      aggregateId: id,
-      payload: { state: o.state },
-      correlationId,
-    });
+    await appendOrderSteps(c, before, o, correlationId);
     return o;
   });

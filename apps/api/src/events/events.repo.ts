@@ -439,7 +439,6 @@ export const advanceEvent = (db: Database, actor: Actor, id: string, to: EventSt
     if (to === "COMPLETED") await sameReviewing(c, id, reviewing);
     const at = iso();
     await c.query("UPDATE events SET state = $2, updated_at = $3 WHERE id = $1", [id, to, at]);
-    await withdrawReviewing(c, reviewing, correlationId);
     await audit(c, { actorId: actor.id, command: "event.advance", outcome: "OK", correlationId });
     await appendEvent(c, {
       topic: `event.${to.toLowerCase()}`,
@@ -448,6 +447,8 @@ export const advanceEvent = (db: Database, actor: Actor, id: string, to: EventSt
       payload: { state: to },
       correlationId,
     });
+    // Journaled after the event's own move, as the engine does.
+    await withdrawReviewing(c, reviewing, correlationId);
     return toEvent({ ...row, state: to, updated_at: new Date(at) });
   });
 
@@ -511,7 +512,6 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
       "UPDATE events SET state = 'CANCELLED', cancel_reason = $2, updated_at = $3 WHERE id = $1",
       [id, why, at]
     );
-    await withdrawReviewing(c, reviewing, correlationId);
     await audit(c, { actorId: actor.id, command: "event.cancel", outcome: "OK", correlationId });
     await appendEvent(c, {
       topic: "event.cancelled",
@@ -520,5 +520,7 @@ export const cancelEvent = (db: Database, actor: Actor, id: string, reason: stri
       payload: { orderIds: plan.cancel },
       correlationId,
     });
+    // Journaled after the event's own move, as the engine does.
+    await withdrawReviewing(c, reviewing, correlationId);
     return toEvent({ ...row, state: "CANCELLED", updated_at: new Date(at) });
   });
