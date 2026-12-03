@@ -394,8 +394,10 @@ async function applyItemChanges(
   ).rows.map(toBooking);
   // The oldest order carries the checkout, address and delivery window a supplementary order reuses.
   const template = [...orders.values()].sort(byCreated)[0];
-  if (template?.paid_by_wallet)
-    await c.query("SELECT 1 FROM carts WHERE user_id = $1 FOR UPDATE", [template.user_id]);
+  // Orders linked by later checkouts may have been paid differently; if any used the wallet, a change
+  // may charge it, so the wallet (its cart row) is locked before stock.
+  if ([...orders.values()].some((o) => o.paid_by_wallet))
+    await c.query("SELECT 1 FROM carts WHERE user_id = $1 FOR UPDATE", [e.owner_id]);
   const qty = (items: EventDetails["items"], id: string) =>
     items.filter((i) => i.referenceId === id).reduce((n, i) => n + i.quantity, 0);
   const ids = [...new Set([...e.details.items, ...next.items].map((i) => i.referenceId))].sort();
@@ -484,15 +486,18 @@ async function applyItemChanges(
       );
   }
   if (extra.size && !template) throw new ApiError("VALIDATION_FAILED", "This event has no order to extend");
-  // The event was paid from the wallet, so what it adds is too: the amount charged always equals the
-  // order total (ADR-021 §1), and a later refund returns money that was really taken.
-  if (template?.paid_by_wallet) {
-    const owed =
-      [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0) +
-      extended.reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
-    if ((await walletBalance(c, template.user_id)) < owed)
-      throw new ApiError("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
-  }
+  // Each charge is paid the way its order was: a supplementary order like the template, longer hours
+  // like the order they extend. The amount charged always equals the order total (ADR-021 §1), and a
+  // later refund returns money that was really taken, so the wallet must cover its part.
+  const owed =
+    (template?.paid_by_wallet
+      ? [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0)
+      : 0) +
+    extended
+      .filter((x) => orders.get(x.booking.orderId)!.paid_by_wallet)
+      .reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
+  if (owed > 0 && (await walletBalance(c, e.owner_id)) < owed)
+    throw new ApiError("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
   await releaseStock(c, back);
 
   // Provider calendars next, in id order, before any booking is moved, lengthened or created: as in

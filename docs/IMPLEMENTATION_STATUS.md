@@ -21,6 +21,7 @@
 
 - **Routes.** The organizer's revisions hang off their event (`/events/{id}/revisions`), with withdraw and rebase at `/event-revisions/{id}`; the events team uses `/partner/event-revisions`, like its other queues.
 - **Lock order.** The revision is locked first, then orders, bookings, the wallet's cart row, stock, provider calendars and the event row last, as in M6.5a. Proposing holds the event row shared until it commits, so completing or cancelling the event either sees the new revision and withdraws it, or the proposal waits and is then refused (if a proposal lands between the two steps of a cancel, the cancel is refused with VERSION_CONFLICT and can simply be retried). If the event changed while an approval was being applied (another approval or a checkout), the approval is refused with VERSION_CONFLICT, nothing changes, and deciding again turns it into CONFLICT.
+- **Who pays for a change.** Extra hours are charged the way the order they extend was paid; a supplementary order the way the event's oldest order was. An event bought in several checkouts can mix card and wallet, so the wallet check counts only the charges that really use it.
 - **The supplementary order** reuses the checkout, address and delivery window of the event's oldest order (the engine now picks the oldest too).
 - **Notes stay out of the event stream.** The organizer's note and the team's answer are stored on the revision, never in the outbox or the audit log.
 
@@ -29,7 +30,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 426 tests across the workspace (api 141 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 13 and the rest) |
+| `pnpm test` | Pass, 427 tests across the workspace (api 142 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 13 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 
 ## 4. Demo

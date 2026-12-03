@@ -941,14 +941,18 @@ export function createMockApi(opts: MockApiOptions = {}): MockEngine {
     if (extra.size && !template) fail("VALIDATION_FAILED", "This event has no order to extend");
     // The event was paid from the wallet, so what it adds is too: the amount charged always equals
     // the order total (ADR-021 §1), and a later refund must return money that was really taken.
+    // Each charge is paid the way its order was: a supplementary order like the template, longer
+    // hours like the order they extend (later checkouts may have paid differently).
     const paidByWallet = template ? !!s.walletPaid[template.id] : false;
-    if (paidByWallet) {
-      const owed =
-        [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0) +
-        extended.reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
-      if (walletBalance() < owed)
-        fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
-    }
+    const owed =
+      (paidByWallet
+        ? [...extra.values()].flat().reduce((n, l) => n + l.unitPrice.minorUnits * l.quantity, 0)
+        : 0) +
+      extended
+        .filter((x) => s.walletPaid[x.booking.orderId])
+        .reduce((n, x) => n + linePrice(x.booking).minorUnits * x.delta, 0);
+    if (owed > 0 && walletBalance() < owed)
+      fail("PAYMENT_SIMULATED_DECLINE", "Your demo wallet credit doesn't cover this change");
     for (const { booking: b, delta } of extended) {
       const o = s.orders[b.orderId]!;
       const lines = o.lines.map((l) => (l.itemId === b.itemId ? { ...l, quantity: l.quantity + delta } : l));

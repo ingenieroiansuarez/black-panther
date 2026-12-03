@@ -220,6 +220,62 @@ describe("approving a change", () => {
     expect((await wallet(who)).balance.minorUnits).toBe(6400);
   });
 
+  it("extra hours are paid the way their own order was, when the event's checkouts paid differently", async () => {
+    // Drinks by card first, then the services from the wallet (exact amount): extending the bartender
+    // must draw on the wallet, which is empty.
+    const who = await customer();
+    const start = new Date(Date.now() + 7 * 86_400_000);
+    start.setUTCHours(20, 0, 0, 0);
+    const d0 = EventDraft.parse(
+      (await who.call("POST", "/event-drafts", { packageId: ITEM.rooftop })).body.data
+    );
+    const d = EventDraft.parse(
+      (await who.call("PUT", `/event-drafts/${d0.id}`, { ...d0, dateTime: start.toISOString() })).body.data
+    );
+    const cart = Cart.parse((await who.call("POST", `/event-drafts/${d.id}/cart`)).body.data);
+    const pay = async (lines: Cart["lines"], paymentMethod: string) => {
+      const cs = await who.call(
+        "POST",
+        "/checkout/sessions",
+        { cartId: cart.id, selectedLineIds: lines.map((l) => l.id), mode: "PARTIAL" },
+        { "idempotency-key": `k-${randomUUID()}` }
+      );
+      const done = await who.call(
+        "POST",
+        `/checkout/sessions/${cs.body.data.id}/confirm`,
+        { addressId: who.address, window: ASAP, paymentMethod },
+        { "idempotency-key": `k-${randomUUID()}` }
+      );
+      expect(done.body.data?.state, JSON.stringify(done.body)).toMatch(/COMPLETED/);
+    };
+    const services = cart.lines.filter((l) => l.kind === "SERVICE");
+    await pay(
+      cart.lines.filter((l) => l.kind !== "SERVICE"),
+      "SIM_CARD_OK"
+    );
+    await credit(
+      who.id,
+      services.reduce((n, l) => n + l.priceSnapshot.minorUnits * l.quantity, 0)
+    );
+    await pay(services, "SIM_WALLET");
+    const e = (await event(
+      who,
+      EventRecord.array().parse((await who.call("GET", "/events")).body.data)[0]!.id
+    ))!;
+    expect((await wallet(who)).balance.minorUnits).toBe(0);
+
+    const r = (await propose(who, e, more(e.details, ITEM.bartender, 1))).body.data;
+    const before = await ledgerRows();
+    expect((await decide(r.id, true)).body.error?.code).toBe("PAYMENT_SIMULATED_DECLINE");
+    expect(await ledgerRows()).toBe(before);
+    expect((await wallet(who)).balance.minorUnits).toBe(0);
+
+    // More drinks, though, go on a card-paid supplementary order and need no wallet credit.
+    const drinks = (await propose(who, e, more(e.details, ITEM.sparkling, 1), "drinks")).body.data;
+    expect((await decide(drinks.id, true)).body.data?.state).toBe("APPLIED");
+    expect((await wallet(who)).balance.minorUnits).toBe(0);
+  });
+
   it("two approvals racing on the same version: one applies, the other never does", async () => {
     const { who, event: e } = await rooftopEvent();
     const a = (await propose(who, e, { ...e.details, guestCount: 32 }, "a")).body.data;
