@@ -51,6 +51,10 @@ export default defineConfig({
         AUTH_PROVIDER: "dev",
         SEED_DEMO: "1",
         SIMULATION: "1",
+        // Every browser in the suite signs in from one address, many times a minute. The limits have
+        // their own tests in apps/api (identity.test.ts).
+        RATE_LIMIT_PER_MINUTE: "0",
+        SIGN_IN_LIMIT_PER_MINUTE: "0",
         CORS_ORIGINS: [WEB, MOBILE, PARTNERS, PROFESSIONALS, ADMIN, DRIVER].join(","),
       },
       reuseExistingServer: false,

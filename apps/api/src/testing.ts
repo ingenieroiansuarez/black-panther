@@ -57,6 +57,9 @@ export async function startApi(
     simulation?: boolean;
     authProvider?: "dev" | "none";
     corsOrigins?: string[];
+    demoAccessCode?: string | null;
+    rateLimits?: { perMinute: number; signInPerMinute: number };
+    trustProxy?: number;
   } = {}
 ) {
   const lines: Record<string, unknown>[] = [];

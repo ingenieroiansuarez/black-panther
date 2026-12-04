@@ -24,6 +24,9 @@ const app = await createApp(db, {
   authProvider: config.authProvider,
   simulation: config.simulation,
   corsOrigins: config.corsOrigins,
+  demoAccessCode: config.demoAccessCode,
+  rateLimits: config.rateLimits,
+  trustProxy: config.trustProxy,
 });
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });

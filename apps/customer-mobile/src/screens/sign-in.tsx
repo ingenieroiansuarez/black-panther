@@ -9,7 +9,7 @@ import {
   type Locale,
   type MessageKey,
 } from "@bp/i18n";
-import { Button, EmptyState, LoadingSkeleton, theme } from "@bp/ui-mobile";
+import { Button, EmptyState, LoadingSkeleton, TextField, theme } from "@bp/ui-mobile";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -39,7 +39,7 @@ export function SignInScreen({
 }: {
   baseUrl: string;
   ended: boolean;
-  onSignedIn: (g: SessionGrant) => void;
+  onSignedIn: (g: SessionGrant, accessCode?: string) => void;
 }) {
   const [locale, setLocale] = useState<Locale>(storedLocale);
   const t = useMemo(() => createTranslator(locale), [locale]);
@@ -53,15 +53,30 @@ export function SignInScreen({
     .filter((m) => m.provider === "dev")
     .flatMap((m) => m.accounts)
     .filter((a) => a.role === "CUSTOMER");
+  // A public demo asks for its access code before any account (ADR-030).
+  const needsCode = (methods.data ?? []).some((m) => m.provider === "dev" && m.accessCodeRequired);
+  const [code, setCode] = useState("");
 
   const choose = async (userId: string) => {
+    const accessCode = code.trim();
+    if (needsCode && !accessCode) {
+      setFailed(t("signin.accessCodeMissing"));
+      return;
+    }
     setBusy(userId);
     setFailed(null);
     try {
-      onSignedIn(await signInWithDemoAccount(baseUrl, userId));
+      const g = await signInWithDemoAccount(baseUrl, userId, needsCode ? { accessCode } : {});
+      onSignedIn(g, needsCode ? accessCode : undefined);
     } catch (e) {
       const key = isApiError(e) ? `error.${e.code}` : "";
-      setFailed(key in catalogs.en ? t(key as MessageKey) : t("error.generic"));
+      setFailed(
+        needsCode && isApiError(e) && e.code === "AUTH_REQUIRED"
+          ? t("signin.accessCodeWrong")
+          : key in catalogs.en
+            ? t(key as MessageKey)
+            : t("error.generic")
+      );
       setBusy(null);
     }
   };
@@ -99,6 +114,18 @@ export function SignInScreen({
         ) : (
           <Panel>
             <H2>{t("signin.demoAccounts")}</H2>
+            {needsCode ? (
+              <TextField
+                label={t("signin.accessCode")}
+                hint={t("signin.accessCodeHint")}
+                value={code}
+                onChangeText={setCode}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                testID="sign-in-code"
+              />
+            ) : null}
             {accounts.map((a) => (
               <Button
                 key={a.userId}

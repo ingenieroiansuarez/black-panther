@@ -123,7 +123,11 @@ export interface OpsProviderProps {
   /** Build-time production API URL (NEXT_PUBLIC_API_URL); `?api=` can override it per browser. */
   apiUrl?: string | null;
   /** Shown before an API session exists (the portal's sign-in screen). */
-  signIn?: (p: { baseUrl: string; ended: boolean; onSignedIn: (token: string, me: Me) => void }) => ReactNode;
+  signIn?: (p: {
+    baseUrl: string;
+    ended: boolean;
+    onSignedIn: (token: string, me: Me, accessCode?: string) => void;
+  }) => ReactNode;
 }
 
 /** The chosen language survives reloads and opened links, like the customer app (same key). */
@@ -154,18 +158,21 @@ export function OpsProvider(props: OpsProviderProps) {
 }
 
 const SESSION_KEY = "bp.api.session";
-const loadSession = (baseUrl: string): string | null => {
+/**
+ * The saved session for this API. A public demo's shared access code (ADR-030) is kept beside it, so
+ * the simulation console can sign the demo actors in after a reload; it is the same for everyone and
+ * unlocks only the fictional demo accounts.
+ */
+type Saved = { baseUrl: string; token: string; accessCode?: string };
+const loadSession = (baseUrl: string): Saved | null => {
   try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as {
-      baseUrl: string;
-      token: string;
-    } | null;
-    return s?.baseUrl === baseUrl ? s.token : null;
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as Saved | null;
+    return s?.baseUrl === baseUrl ? s : null;
   } catch {
     return null;
   }
 };
-const saveSession = (s: { baseUrl: string; token: string } | null) => {
+const saveSession = (s: Saved | null) => {
   try {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
     else localStorage.removeItem(SESSION_KEY);
@@ -189,10 +196,12 @@ function OpsApiSession({
 }) {
   const [state, setState] = useState<SessionState>({ kind: "checking" });
   const [devSignIn, setDevSignIn] = useState(false);
+  const [accessCode, setAccessCode] = useState<string | undefined>();
   const leaving = useRef(false);
   const open = useCallback(
-    (token: string, me: Me) => {
-      saveSession({ baseUrl, token });
+    (token: string, me: Me, code?: string) => {
+      saveSession({ baseUrl, token, ...(code ? { accessCode: code } : {}) });
+      setAccessCode(code);
       leaving.current = false;
       const api = createSignedInApi({
         baseUrl,
@@ -214,11 +223,11 @@ function OpsApiSession({
       (m) => active && setDevSignIn(m.some((x) => x.provider === "dev")),
       () => undefined
     );
-    const token = loadSession(baseUrl);
-    if (!token) setState({ kind: "signedOut", ended: false });
+    const saved = loadSession(baseUrl);
+    if (!saved) setState({ kind: "signedOut", ended: false });
     else
-      whoAmI(baseUrl, token).then(
-        (me) => active && open(token, me),
+      whoAmI(baseUrl, saved.token).then(
+        (me) => active && open(saved.token, me, saved.accessCode),
         (e: unknown) => {
           if (!active) return;
           const refused = isApiError(e) && e.code === "AUTH_REQUIRED";
@@ -232,8 +241,15 @@ function OpsApiSession({
   }, [baseUrl, open]);
   // The console's world: the development provider signs each demo actor in, as the switcher did.
   const devWorld = useMemo(
-    () => (devSignIn ? createRestApi({ baseUrl, customerActorId: ACTOR.customerA }) : null),
-    [baseUrl, devSignIn]
+    () =>
+      devSignIn
+        ? createRestApi({
+            baseUrl,
+            customerActorId: ACTOR.customerA,
+            ...(accessCode ? { accessCode } : {}),
+          })
+        : null,
+    [baseUrl, devSignIn, accessCode]
   );
   const signOut = useCallback(async () => {
     if (state.kind !== "signedIn") return;

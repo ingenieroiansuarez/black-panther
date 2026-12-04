@@ -28,7 +28,7 @@ export function OpsSignIn({
 }: {
   baseUrl: string;
   ended: boolean;
-  onSignedIn: (token: string, me: Me) => void;
+  onSignedIn: (token: string, me: Me, accessCode?: string) => void;
   titleKey: MessageKey;
   actorIds: readonly string[];
 }) {
@@ -55,20 +55,34 @@ export function OpsSignIn({
   useEffect(load, [load]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // A public demo asks for its shared access code first (ADR-030).
+  const needsCode = (methods ?? []).some((m) => m.provider === "dev" && m.accessCodeRequired);
+  const [code, setCode] = useState("");
   const accounts = (methods ?? [])
     .filter((m) => m.provider === "dev")
     .flatMap((m) => m.accounts)
     .filter((a) => actorIds.includes(a.userId));
 
   const choose = async (userId: string) => {
+    const accessCode = code.trim();
+    if (needsCode && !accessCode) {
+      setFailed(t("signin.accessCodeMissing"));
+      return;
+    }
     setBusy(userId);
     setFailed(null);
     try {
-      const g = await signInWithDemoAccount(baseUrl, userId);
-      onSignedIn(g.token, g.me);
+      const g = await signInWithDemoAccount(baseUrl, userId, needsCode ? { accessCode } : {});
+      onSignedIn(g.token, g.me, needsCode ? accessCode : undefined);
     } catch (e) {
       const key = isApiError(e) ? `error.${e.code}` : "";
-      setFailed(key in catalogs.en ? t(key as MessageKey) : t("error.generic"));
+      setFailed(
+        needsCode && isApiError(e) && e.code === "AUTH_REQUIRED"
+          ? t("signin.accessCodeWrong")
+          : key in catalogs.en
+            ? t(key as MessageKey)
+            : t("error.generic")
+      );
       setBusy(null);
     }
   };
@@ -109,6 +123,22 @@ export function OpsSignIn({
           ) : (
             <section aria-labelledby="demo-accounts" className="ops-signin__accounts">
               <h2 id="demo-accounts">{t("signin.demoAccounts")}</h2>
+              {needsCode ? (
+                <label className="ops-field">
+                  <span>{t("signin.accessCode")}</span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    aria-describedby="access-code-hint"
+                    data-testid="sign-in-code"
+                  />
+                  <small id="access-code-hint" className="ops-muted">
+                    {t("signin.accessCodeHint")}
+                  </small>
+                </label>
+              ) : null}
               {accounts.map((a) => (
                 <Button
                   key={a.userId}

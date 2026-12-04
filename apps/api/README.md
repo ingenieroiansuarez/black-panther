@@ -14,14 +14,18 @@ curl -X POST http://localhost:4200/v1/auth/session -H 'content-type: application
 
 It applies pending migrations on start. Settings:
 
-| Variable        | Default  | Meaning                                                                                                                                                             |
-| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`  | required | PostgreSQL connection string                                                                                                                                        |
-| `PORT`          | 4200     | HTTP port                                                                                                                                                           |
-| `AUTH_PROVIDER` | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                                                |
-| `SEED_DEMO`     | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production`                       |
-| `SIMULATION`    | off      | `1` mounts the development simulation under `/v1/sim` (virtual clock, demo orders, faults, reset), for roles with `sim.control`. Refused with `NODE_ENV=production` |
-| `CORS_ORIGINS`  | none     | Comma-separated exact browser origins allowed to call the API, e.g. `http://localhost:3000,http://localhost:8081` for the customer web and mobile apps (ADR-029)    |
+| Variable                   | Default  | Meaning                                                                                                                                                                |
+| -------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`             | required | PostgreSQL connection string                                                                                                                                           |
+| `PORT`                     | 4200     | HTTP port                                                                                                                                                              |
+| `AUTH_PROVIDER`            | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                                                   |
+| `SEED_DEMO`                | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production`                          |
+| `SIMULATION`               | off      | `1` mounts the development simulation under `/v1/sim` (virtual clock, demo orders, faults, reset), for roles with `sim.control`. Refused with `NODE_ENV=production`    |
+| `CORS_ORIGINS`             | none     | Comma-separated exact browser origins allowed to call the API, e.g. `http://localhost:3000,http://localhost:8081` for the customer web and mobile apps (ADR-029)       |
+| `DEMO_ACCESS_CODE`         | none     | A shared code (8 characters or more) the development sign-in asks for, so a public demo is not open to anyone with its link (ADR-030). Set it only as a hosting secret |
+| `RATE_LIMIT_PER_MINUTE`    | 1200     | Requests per client address per minute, health checks excepted; 0 turns it off                                                                                         |
+| `SIGN_IN_LIMIT_PER_MINUTE` | 20       | Sign-in attempts per client address per minute; 0 turns it off                                                                                                         |
+| `TRUST_PROXY`              | 0        | Proxy hops to trust for the client address. Behind Railway's proxy: `1`                                                                                                |
 
 ## The customer apps on it
 

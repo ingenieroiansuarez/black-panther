@@ -64,16 +64,23 @@ export async function listSignInMethods(baseUrl: string, f?: typeof fetch): Prom
   return (await request<SignInMethod[]>(bound(f), `${apiRoot(baseUrl)}/auth/methods`)).data;
 }
 
-/** Signs in with a demo account through the development provider. */
+/**
+ * Signs in with a demo account through the development provider, with the shared demo access code
+ * when the API asks for one (`accessCodeRequired`, ADR-030).
+ */
 export async function signInWithDemoAccount(
   baseUrl: string,
   userId: string,
-  f?: typeof fetch
+  opts: { accessCode?: string; fetch?: typeof fetch } = {}
 ): Promise<SessionGrant> {
-  const { data } = await request<SessionGrant>(bound(f), `${apiRoot(baseUrl)}/auth/session`, {
+  const { data } = await request<SessionGrant>(bound(opts.fetch), `${apiRoot(baseUrl)}/auth/session`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ provider: "dev", userId }),
+    body: JSON.stringify({
+      provider: "dev",
+      userId,
+      ...(opts.accessCode ? { accessCode: opts.accessCode } : {}),
+    }),
   });
   return data;
 }

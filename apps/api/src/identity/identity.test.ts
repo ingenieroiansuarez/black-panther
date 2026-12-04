@@ -185,3 +185,86 @@ describe("identity configuration", () => {
     expect(() => loadConfig({ ...base, CORS_ORIGINS: "http://localhost:3000/" })).toThrow(/CORS_ORIGINS/);
   });
 });
+
+describe("a public demo (ADR-030)", () => {
+  it("asks for the demo access code before any demo account signs in", async () => {
+    const gated = client((await startApi(db, { demoAccessCode: "panther-demo-2026" })).base);
+    const methods = SignInMethod.array().parse((await gated.call("GET", "/auth/methods")).body.data);
+    expect(methods[0]!.accessCodeRequired).toBe(true);
+    const tries = [undefined, "", "panther-demo-2025", "panther-demo-20266"];
+    for (const accessCode of tries) {
+      const r = await gated.call("POST", "/auth/session", {
+        body: {
+          provider: "dev",
+          userId: ACTOR.customerA,
+          ...(accessCode === undefined ? {} : { accessCode }),
+        },
+      });
+      expect(r.status, String(accessCode)).toBe(accessCode === "" ? 422 : 401);
+    }
+    // The same answer for a wrong code as for an unknown user.
+    const unknown = await gated.call("POST", "/auth/session", {
+      body: {
+        provider: "dev",
+        userId: "00000000-0000-4000-8000-000000000000",
+        accessCode: "panther-demo-2026",
+      },
+    });
+    const wrong = await gated.call("POST", "/auth/session", {
+      body: { provider: "dev", userId: ACTOR.customerA, accessCode: "nope-nope-nope" },
+    });
+    const message = (r: { body: { error?: unknown } }) =>
+      (r.body.error as { message?: string } | undefined)?.message;
+    expect(message(wrong)).toBe(message(unknown));
+    const ok = await gated.call("POST", "/auth/session", {
+      body: { provider: "dev", userId: ACTOR.customerA, accessCode: "panther-demo-2026" },
+    });
+    expect(ok.status).toBe(201);
+    // Without a code configured, nothing changes.
+    expect(
+      SignInMethod.array().parse((await api.call("GET", "/auth/methods")).body.data)[0]
+    ).not.toHaveProperty("accessCodeRequired");
+  });
+
+  it("limits requests and sign-in attempts per address, and answers 429 with Retry-After", async () => {
+    const limited = client((await startApi(db, { rateLimits: { perMinute: 8, signInPerMinute: 3 } })).base);
+    const attempt = () =>
+      limited.call("POST", "/auth/session", { body: { provider: "dev", userId: ACTOR.customerA } });
+    expect((await attempt()).status).toBe(201);
+    expect((await attempt()).status).toBe(201);
+    expect((await attempt()).status).toBe(201);
+    const refused = await attempt();
+    expect(refused.status).toBe(429);
+    expect(refused.body.error?.code).toBe("RATE_LIMITED");
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    // Health checks never count, so a busy minute does not take the service out of rotation.
+    for (let i = 0; i < 10; i++) expect((await limited.call("GET", "/health/live")).status).toBe(200);
+    for (let i = 0; i < 4; i++) await limited.call("GET", "/auth/methods");
+    expect((await limited.call("GET", "/auth/methods")).status).toBe(429);
+  });
+});
+
+describe("deployment configuration", () => {
+  const base = { DATABASE_URL: "postgres://x@localhost/y" };
+  it("reads the demo access code, the rate limits and the proxy hops", () => {
+    const c = loadConfig(base);
+    expect(c.demoAccessCode).toBeNull();
+    expect(c.rateLimits).toEqual({ perMinute: 1200, signInPerMinute: 20 });
+    expect(c.trustProxy).toBe(0);
+    const d = loadConfig({
+      ...base,
+      DEMO_ACCESS_CODE: " panther-demo-2026 ",
+      RATE_LIMIT_PER_MINUTE: "0",
+      SIGN_IN_LIMIT_PER_MINUTE: "5",
+      TRUST_PROXY: "1",
+    });
+    expect(d).toMatchObject({
+      demoAccessCode: "panther-demo-2026",
+      rateLimits: { perMinute: 0, signInPerMinute: 5 },
+      trustProxy: 1,
+    });
+    expect(() => loadConfig({ ...base, DEMO_ACCESS_CODE: "short" })).toThrow(/at least 8/);
+    expect(() => loadConfig({ ...base, RATE_LIMIT_PER_MINUTE: "-1" })).toThrow(/whole number/);
+    expect(() => loadConfig({ ...base, TRUST_PROXY: "yes" })).toThrow(/whole number/);
+  });
+});

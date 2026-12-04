@@ -875,6 +875,7 @@ paths:
                   data: { $ref: "#/components/schemas/SessionGrant" }
         "401": { $ref: "#/components/responses/AuthRequired" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
     delete:
       operationId: deleteSession
       description: Sign out; the token stops working at once.
@@ -2492,6 +2493,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    RateLimited:
+      description: Too many requests from this address; try again after Retry-After seconds (RATE_LIMITED)
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     NotFound:
       description: No such resource (RESOURCE_NOT_FOUND)
       content:
@@ -3344,12 +3352,20 @@ components:
         provider: { type: string, enum: [dev] }
         userId: { type: string, format: uuid }
         membershipId: { type: string, format: uuid }
+        accessCode:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The shared demo access code, when the deployment sets one (ADR-030).
     SignInMethod:
       type: object
       description: A way to sign in the API offers now. The development provider lists the seeded demo accounts (ADR-028).
       required: [provider, accounts]
       properties:
         provider: { type: string, enum: [dev] }
+        accessCodeRequired:
+          type: boolean
+          description: The deployment asks for a shared demo access code before a demo account signs in (ADR-030).
         accounts:
           type: array
           items:
