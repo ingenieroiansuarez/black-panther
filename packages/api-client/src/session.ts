@@ -259,22 +259,30 @@ export function resolveApiUrl(buildDefault?: string | null): string | null {
       return undefined;
     }
   })();
+  // Remembering is best effort: a full or blocked storage must not undo the choice in this URL.
+  const remember = (value: string) => {
+    try {
+      storage?.setItem(API_KEY, value);
+    } catch {
+      /* the choice holds for this page load only */
+    }
+  };
   try {
     const q = new URLSearchParams((globalThis as { location?: { search: string } }).location?.search ?? "");
     const api = q.get("api");
     if (api === "off" || (api === null && q.get("sim"))) {
-      storage?.setItem(API_KEY, "off");
+      remember("off");
       return null;
     }
     if (api) {
       const origin = new URL(api).origin;
       if (LOCAL.test(origin)) {
-        storage?.setItem(API_KEY, origin);
+        remember(origin);
         return origin;
       }
     }
   } catch {
-    /* malformed URL or no storage */
+    /* malformed URL */
   }
   try {
     const saved = storage?.getItem(API_KEY);

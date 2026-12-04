@@ -21,7 +21,7 @@ import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
 import { StreamController } from "./platform/stream.controller";
 import { Simulation, timeoutFault } from "./simulation/simulation";
-import { SimulationController } from "./simulation/simulation.controller";
+import { ClockController, SimulationController } from "./simulation/simulation.controller";
 
 @Module({})
 class AppModule {
@@ -46,7 +46,9 @@ class AppModule {
         EventsController,
         SupportController,
         NotificationsController,
-        // Development only (SIMULATION=1): without it, /v1/sim does not exist.
+        // The clock is read by every app; without SIMULATION=1 it is the wall clock.
+        ClockController,
+        // Development only (SIMULATION=1): without it, the rest of /v1/sim does not exist.
         ...(sim.enabled ? [SimulationController] : []),
       ],
       providers: [

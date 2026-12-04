@@ -125,6 +125,21 @@ describe("resolveApiUrl", () => {
     expect(resolveApiUrl(null)).toBeNull();
   });
 
+  it("follows ?api= and ?api=off even when storage refuses to save them", () => {
+    vi.stubGlobal("location", { search: "?api=http://localhost:4200" });
+    vi.stubGlobal("localStorage", {
+      getItem: () => "http://localhost:4300",
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    });
+    expect(resolveApiUrl("https://api.example.com")).toBe("http://localhost:4200");
+    vi.stubGlobal("location", { search: "?api=off" });
+    expect(resolveApiUrl("https://api.example.com")).toBeNull();
+    vi.stubGlobal("location", { search: "?sim=http://localhost:4000" });
+    expect(resolveApiUrl("https://api.example.com")).toBeNull();
+  });
+
   it("refuses a remote ?api=, so a link cannot send a sign-in elsewhere", () => {
     store.clear();
     at("?api=https://evil.example");
