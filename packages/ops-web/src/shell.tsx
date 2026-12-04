@@ -44,7 +44,9 @@ export function OpsShell({
   ownRoles,
   children,
 }: OpsShellProps) {
-  const { t, locale, setLocale, actor, actors, setActorId, toast, ready } = useOps();
+  const { t, locale, setLocale, actor, actors, setActorId, toast, ready, account, signOut, simAvailable } =
+    useOps();
+  const [leaving, setLeaving] = useState(false);
   return (
     <>
       <a className="skip-link" href="#main">
@@ -62,16 +64,40 @@ export function OpsShell({
           </span>
         </div>
         <div className="ops-topbar__end">
-          <label className="ops-field ops-field--inline">
-            <span>{t("ops.actingAs")}</span>
-            <select value={actor.id} onChange={(e) => setActorId(e.target.value)} data-testid="actor-select">
-              {actors.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {t(`role.${a.role}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {account ? (
+            <>
+              <span className="ops-field ops-field--inline" data-testid="signed-in-as">
+                {t("ops.signedInAs", { name: account.name, role: t(`role.${actor.role}`) })}
+              </span>
+              <Button
+                variant="secondary"
+                loading={leaving}
+                loadingLabel={t("profile.signingOut")}
+                onClick={() => {
+                  setLeaving(true);
+                  void signOut();
+                }}
+                data-testid="sign-out"
+              >
+                {t("profile.signOut")}
+              </Button>
+            </>
+          ) : (
+            <label className="ops-field ops-field--inline">
+              <span>{t("ops.actingAs")}</span>
+              <select
+                value={actor.id}
+                onChange={(e) => setActorId(e.target.value)}
+                data-testid="actor-select"
+              >
+                {actors.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {t(`role.${a.role}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="ops-field ops-field--inline">
             <span className="bp-visually-hidden">{t("nav.language")}</span>
             <select
@@ -102,7 +128,7 @@ export function OpsShell({
             {ready ? children : <p role="status">{t("common.loading")}</p>}
           </LinkCtx.Provider>
         </main>
-        <SimConsole ownRoles={ownRoles} />
+        {simAvailable ? <SimConsole ownRoles={ownRoles} /> : null}
       </div>
       <div className="toast-region" role="status" aria-live="polite" data-testid="toast">
         {toast ? <div className="toast">{toast}</div> : null}
@@ -113,7 +139,8 @@ export function OpsShell({
 
 /** Developer console for the simulated backend (docs/10). Acts as Org Admin, clearly labelled. */
 export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
-  const { api, sim, t, dateTime, showToast, refresh, tick, errorText, sharedUrl, ready } = useOps();
+  const { simWorld, sim, t, dateTime, showToast, refresh, tick, errorText, sharedUrl, ready, account } =
+    useOps();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<string | null>(null);
   useEffect(() => {
@@ -149,7 +176,7 @@ export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
         {sharedUrl === undefined
           ? null
           : sharedUrl
-            ? t("ops.sim.shared", { url: sharedUrl })
+            ? t(account ? "ops.sim.api" : "ops.sim.shared", { url: sharedUrl })
             : t("ops.sim.local")}
       </p>
       <p data-testid="sim-clock">{now ? t("ops.sim.clock", { time: dateTime(now) }) : t("common.loading")}</p>
@@ -176,7 +203,7 @@ export function SimConsole({ ownRoles }: { ownRoles: readonly Role[] }) {
           data-testid="sim-step"
           onClick={() =>
             void run(async () => {
-              const step = await stepOtherActors(api, ownRoles);
+              const step = await stepOtherActors(simWorld, ownRoles);
               return step
                 ? t("ops.sim.stepDone", { actor: step.actorName, action: step.action })
                 : t("ops.sim.nothing");

@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { ACTOR } from "@bp/api-client";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { API, MOBILE, WEB } from "../playwright.api.config";
+import { call, resetWorld, shot, signIn } from "./helpers";
 
 /**
  * M6.6b: the customer apps on the production API. Sign-in offers what the API's provider can do (the
@@ -9,54 +10,6 @@ import { API, MOBILE, WEB } from "../playwright.api.config";
  * REST, and changes other people make arrive over the event stream without a reload.
  */
 const ROSE = "Sparkling Rosé, 750 ml";
-const tokens = new Map<string, string>();
-
-async function call<T = unknown>(
-  actor: string,
-  method: string,
-  path: string,
-  opts: { body?: unknown; version?: number } = {}
-): Promise<T> {
-  let token = tokens.get(actor);
-  if (!token) {
-    const r = await fetch(`${API}/v1/auth/session`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ provider: "dev", userId: actor }),
-    });
-    token = ((await r.json()) as { data: { token: string } }).data.token;
-    tokens.set(actor, token);
-  }
-  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
-  if (opts.body !== undefined) headers["content-type"] = "application/json";
-  if (opts.version !== undefined) headers["if-match"] = String(opts.version);
-  const res = await fetch(`${API}/v1${path}`, {
-    method,
-    headers,
-    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-  });
-  const text = await res.text();
-  const json = (text ? JSON.parse(text) : {}) as { data?: T; error?: { code: string } };
-  expect(json.error, `${method} ${path}`).toBeUndefined();
-  return json.data as T;
-}
-
-/** Back to the demo world. It ends every session, so the apps must sign in again. */
-async function resetWorld() {
-  await call(ACTOR.orgAdmin, "POST", "/sim/reset", { body: {} });
-  tokens.clear();
-}
-
-async function signIn(page: Page, origin: string) {
-  await page.goto(`${origin}/?api=${encodeURIComponent(API)}`);
-  await expect(page.getByTestId("sign-in")).toBeVisible();
-  await page.getByTestId(`sign-in-as-${ACTOR.customerA}`).click();
-  await expect(page.getByTestId("sign-in")).toHaveCount(0);
-}
-
-const shot = (page: Page, name: string) =>
-  page.screenshot({ path: `test-results/api/screenshots/${name}.png`, fullPage: true });
-
 test.beforeEach(resetWorld);
 
 test("web: signs in with the demo account, orders through the API, and sees the partner accept live", async ({

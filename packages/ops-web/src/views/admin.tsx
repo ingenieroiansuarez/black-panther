@@ -547,8 +547,9 @@ export function PlatformAnalyticsView() {
 /* ---------- Scenario runner (SCR-AD-026/027) ---------- */
 
 export function ScenarioRunnerView() {
-  const { t, actor, api, errorText, refresh, showToast } = useOps();
-  const shared = isSharedApi(api) ? api : null;
+  const { t, actor, api, errorText, refresh, showToast, account } = useOps();
+  // The storyboard runner lives in the simulator; the API has no scenario runner yet.
+  const shared = isSharedApi(api) && !account ? api : null;
   const [list, setList] = useState<ScenarioInfo[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -586,7 +587,7 @@ export function ScenarioRunnerView() {
       <h1 id="sc-title">{t("ops.scenarios.title")}</h1>
       <p className="ops-muted">{t("ops.scenarios.intro")}</p>
       {!shared ? (
-        <p data-testid="scenarios-local">{t("ops.scenarios.needShared")}</p>
+        <p data-testid="scenarios-local">{t(account ? "ops.scenarios.onApi" : "ops.scenarios.needShared")}</p>
       ) : error ? (
         <div className="ops-error" role="alert" data-testid="view-error">
           {errorText(error)}
@@ -678,20 +679,24 @@ const INTEGRATIONS: { key: string; state: "SIMULATED" | "NOT_CONNECTED" | "LOCAL
 ];
 
 export function SystemView() {
-  const { t, actor, api } = useOps();
+  const { t, actor, api, account } = useOps();
   const shared = isSharedApi(api) ? api : null;
   const [health, setHealth] = useState<"CHECKING" | "OK" | "DOWN" | "LOCAL">(shared ? "CHECKING" : "LOCAL");
   useEffect(() => {
     if (!shared) return;
     let live = true;
-    fetch(`${shared.baseUrl}/v1/health`)
+    // The API answers readiness with a status; the simulator with ok.
+    fetch(`${shared.baseUrl}/v1/health${account ? "/ready" : ""}`)
       .then((r) => r.json())
-      .then((j: { data?: { ok?: boolean } }) => live && setHealth(j.data?.ok ? "OK" : "DOWN"))
+      .then(
+        (j: { data?: { ok?: boolean; status?: string } }) =>
+          live && setHealth(j.data?.ok || j.data?.status === "UP" ? "OK" : "DOWN")
+      )
       .catch(() => live && setHealth("DOWN"));
     return () => {
       live = false;
     };
-  }, [shared]);
+  }, [shared, account]);
   if (!can(actor, "sim.control")) return <Forbidden title={t("ops.system.title")} />;
   const enKeys = Object.keys(catalogs.en).length;
   return (

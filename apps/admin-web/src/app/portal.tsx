@@ -1,7 +1,7 @@
 "use client";
 
 import { ACTOR } from "@bp/api-client";
-import { OpsProvider, OpsShell, type LinkComponent, type NavItem } from "@bp/ops-web";
+import { OpsProvider, OpsShell, OpsSignIn, type LinkComponent, type NavItem } from "@bp/ops-web";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -36,6 +36,8 @@ export function Portal({ children }: { children: ReactNode }) {
       storageKey="bp.admin"
       actorIds={ACTOR_IDS}
       simUrl={process.env.NEXT_PUBLIC_SIM_API_URL ?? null}
+      apiUrl={process.env.NEXT_PUBLIC_API_URL || null}
+      signIn={(p) => <OpsSignIn {...p} titleKey="ops.app.admin" actorIds={ACTOR_IDS} />}
     >
       <OpsShell titleKey="ops.app.admin" nav={NAV} pathname={pathname} linkAs={NextLink} ownRoles={OWN_ROLES}>
         {children}

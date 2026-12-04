@@ -1,4 +1,5 @@
 export * from "./provider";
+export { OpsSignIn } from "./sign-in";
 export { stepOtherActors, type SimStep } from "@bp/api-client";
 export {
   OpsShell,
