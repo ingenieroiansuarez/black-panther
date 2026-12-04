@@ -1,3 +1,4 @@
+import type { SignInMethod } from "@bp/contracts";
 import type { Database } from "../db/database";
 import { ApiError } from "../http/errors";
 
@@ -8,6 +9,8 @@ import { ApiError } from "../http/errors";
 export interface AuthAdapter {
   readonly name: string;
   verify(credentials: Record<string, unknown>): Promise<{ userId: string }>;
+  /** What the sign-in screen may offer, so apps never show a choice that cannot work. */
+  methods(): Promise<SignInMethod[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,6 +33,20 @@ export class DevAuthAdapter implements AuthAdapter {
     if (rowCount !== 1) throw new ApiError("AUTH_REQUIRED", "Sign-in failed");
     return { userId };
   }
+
+  /** The seeded demo accounts with the role each starts in: the development stand-in for a provider's buttons. */
+  async methods(): Promise<SignInMethod[]> {
+    const { rows } = await this.db.query<{
+      userId: string;
+      name: string;
+      role: SignInMethod["accounts"][number]["role"];
+    }>(
+      `SELECT DISTINCT ON (u.id) u.id AS "userId", u.display_name AS name, m.role
+         FROM users u JOIN memberships m ON m.user_id = u.id
+        ORDER BY u.id, m.created_at, m.id`
+    );
+    return [{ provider: "dev", accounts: rows }];
+  }
 }
 
 /** No sign-in configured: every attempt is refused. */
@@ -37,5 +54,9 @@ export class NoAuthAdapter implements AuthAdapter {
   readonly name = "none";
   async verify(): Promise<{ userId: string }> {
     throw new ApiError("AUTH_REQUIRED", "Sign-in is not configured");
+  }
+
+  async methods(): Promise<SignInMethod[]> {
+    return [];
   }
 }

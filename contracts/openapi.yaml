@@ -808,6 +808,22 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /auth/methods:
+    get:
+      operationId: listSignInMethods
+      description: The ways to sign in this API offers now, so apps show only choices that work. Empty when no provider is configured.
+      responses:
+        '200':
+          description: Sign-in methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SignInMethod' }
   /auth/session:
     post:
       operationId: createSession
@@ -2995,6 +3011,21 @@ components:
         provider: { type: string, enum: [dev] }
         userId: { type: string, format: uuid }
         membershipId: { type: string, format: uuid }
+    SignInMethod:
+      type: object
+      description: A way to sign in the API offers now. The development provider lists the seeded demo accounts (ADR-028).
+      required: [provider, accounts]
+      properties:
+        provider: { type: string, enum: [dev] }
+        accounts:
+          type: array
+          items:
+            type: object
+            required: [userId, name, role]
+            properties:
+              userId: { type: string, format: uuid }
+              name: { type: string }
+              role: { $ref: '#/components/schemas/Role' }
     SessionGrant:
       type: object
       required: [token, expiresAt, me]

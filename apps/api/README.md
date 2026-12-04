@@ -21,6 +21,17 @@ It applies pending migrations on start. Settings:
 | `AUTH_PROVIDER` | `none`   | `dev` lets anyone sign in as a seeded user by id, with no secret. Refused with `NODE_ENV=production`                                                                |
 | `SEED_DEMO`     | off      | `1` loads the fictional demo world (the simulator's providers, actors and catalog) into an empty database. Refused with `NODE_ENV=production`                       |
 | `SIMULATION`    | off      | `1` mounts the development simulation under `/v1/sim` (virtual clock, demo orders, faults, reset), for roles with `sim.control`. Refused with `NODE_ENV=production` |
+| `CORS_ORIGINS`  | none     | Comma-separated exact browser origins allowed to call the API, e.g. `http://localhost:3000,http://localhost:8081` for the customer web and mobile apps (ADR-029)    |
+
+## The customer apps on it
+
+```bash
+DATABASE_URL=postgres://postgres@localhost:5432/postgres AUTH_PROVIDER=dev SEED_DEMO=1 SIMULATION=1 \
+  CORS_ORIGINS=http://localhost:3000,http://localhost:8081 pnpm dev:api
+pnpm --filter @bp/customer-web dev        # open http://localhost:3000/?api=http://localhost:4200
+```
+
+The app shows a sign-in screen with the demo customer account, then reads and writes everything through the API, with live updates from `/v1/events/stream`. `?api=off` goes back to the in-app world (ADR-029). `pnpm --filter @bp/e2e-cross-app test:e2e:api` runs the customer e2e suite against the API (it recreates the `bp_e2e` database).
 
 ## Modules
 

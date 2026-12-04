@@ -980,3 +980,28 @@ main:focus {
     background: none;
   }
 }
+
+/* Sign-in to the API (M6.6b): one centered card, usable from 320px up. */
+.signin {
+  min-height: 70vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.signin__card {
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+}
+.signin__card > svg {
+  margin: 0 auto;
+}
+.signin__lang {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.signin__lang select {
+  width: auto;
+}

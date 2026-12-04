@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "eslint specs playwright.config.ts teardown.ts",
+    "lint": "eslint specs api-specs playwright.config.ts playwright.api.config.ts teardown.ts",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test -c playwright.api.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",

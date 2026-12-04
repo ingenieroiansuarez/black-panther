@@ -7,6 +7,8 @@ export interface ApiConfig {
   seedDemo: boolean;
   /** The development simulation's controls under /v1/sim (virtual clock, demo orders, faults, reset). */
   simulation: boolean;
+  /** Browser origins allowed to call the API (CORS), e.g. the customer web app. None by default. */
+  corsOrigins: string[];
 }
 
 /** Reads configuration from the environment. Secrets come only from the environment (docs/03). */
@@ -27,5 +29,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     // clock or wipe the data; neither may ever face real people.
     throw new Error("AUTH_PROVIDER=dev, SEED_DEMO=1 and SIMULATION=1 are refused with NODE_ENV=production");
   }
-  return { databaseUrl, port, authProvider, seedDemo, simulation };
+  const corsOrigins = (env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  for (const o of corsOrigins) {
+    // Exact origins only: a wildcard would let any site act with a signed-in user's token.
+    let ok = false;
+    try {
+      ok = new URL(o).origin === o;
+    } catch {
+      /* not a URL */
+    }
+    if (!ok) throw new Error(`CORS_ORIGINS holds origins like https://app.example.com, got ${o}`);
+  }
+  return { databaseUrl, port, authProvider, seedDemo, simulation, corsOrigins };
 }
