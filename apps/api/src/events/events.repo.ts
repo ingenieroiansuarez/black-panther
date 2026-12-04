@@ -50,6 +50,7 @@ import {
   type EventRow,
 } from "./open-events";
 import { lockReviewing, sameReviewing, withdrawReviewing } from "./revisions.repo";
+import { clock } from "../platform/clock";
 
 /*
  * Private events (docs/06 "Events"; FLOW-002; ADR-027 rule 1). Drafts, the event workspace with its
@@ -60,7 +61,7 @@ import { lockReviewing, sameReviewing, withdrawReviewing } from "./revisions.rep
  * the cart and stock first and opens or links the event at its end).
  */
 
-const iso = () => new Date().toISOString();
+const iso = () => clock.iso();
 
 /* ---------- drafts ---------- */
 
@@ -145,7 +146,7 @@ export const newEventDraft = (db: Database, userId: string, input: { packageId?:
 export const draftEventFromPrompt = (db: Database, userId: string, prompt: string, locale: string) =>
   db.tx(async (c) => {
     if (!prompt.trim()) throw new ApiError("VALIDATION_FAILED", "Prompt is empty");
-    const p = parseEventPrompt(prompt.slice(0, 500), new Date());
+    const p = parseEventPrompt(prompt.slice(0, 500), clock.now());
     const est = await onTheShelf(
       c,
       p.guestCount

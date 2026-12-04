@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from "@nestjs/common";
-import { CreateSession, SwitchContext, type Me } from "@bp/contracts";
+import { CreateSession, SwitchContext, type Actor, type Me } from "@bp/contracts";
 import { Database } from "../db/database";
 import { parseInput } from "../http/validate";
 import type { AuthAdapter } from "./auth-adapter";
@@ -72,6 +72,26 @@ export class IdentityController {
         membership,
         actor: { ...p.actor, role: membership.role, organizationId: membership.organizationId },
       }),
+    };
+  }
+
+  /** The people who share the caller's organization, names only; someone without one sees themselves. */
+  @Get("partner/team")
+  @UseGuards(AuthGuard)
+  async team(@CurrentPrincipal() p: Principal): Promise<{ data: Actor[] }> {
+    if (!p.actor.organizationId) return { data: [p.actor] };
+    const { rows } = await this.db.query<{ id: string; name: string; role: Actor["role"] }>(
+      `SELECT u.id, u.display_name AS name, m.role FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.organization_id = $1 ORDER BY u.id, m.created_at`,
+      [p.actor.organizationId]
+    );
+    return {
+      data: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        role: r.role,
+        organizationId: p.actor.organizationId,
+      })),
     };
   }
 }

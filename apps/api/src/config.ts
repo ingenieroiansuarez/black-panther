@@ -5,6 +5,8 @@ export interface ApiConfig {
   authProvider: "dev" | "none";
   /** Load the fictional demo world into an empty database on start. */
   seedDemo: boolean;
+  /** The development simulation's controls under /v1/sim (virtual clock, demo orders, faults, reset). */
+  simulation: boolean;
 }
 
 /** Reads configuration from the environment. Secrets come only from the environment (docs/03). */
@@ -19,9 +21,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (authProvider !== "dev" && authProvider !== "none")
     throw new Error(`AUTH_PROVIDER must be dev or none, got ${authProvider}`);
   const seedDemo = env.SEED_DEMO === "1";
-  if (env.NODE_ENV === "production" && (authProvider === "dev" || seedDemo)) {
-    // The development sign-in lets anyone act as any seeded user; it must never face real people.
-    throw new Error("AUTH_PROVIDER=dev and SEED_DEMO=1 are refused with NODE_ENV=production");
+  const simulation = env.SIMULATION === "1";
+  if (env.NODE_ENV === "production" && (authProvider === "dev" || seedDemo || simulation)) {
+    // The development sign-in lets anyone act as any seeded user, and the simulation can move the
+    // clock or wipe the data; neither may ever face real people.
+    throw new Error("AUTH_PROVIDER=dev, SEED_DEMO=1 and SIMULATION=1 are refused with NODE_ENV=production");
   }
-  return { databaseUrl, port, authProvider, seedDemo };
+  return { databaseUrl, port, authProvider, seedDemo, simulation };
 }

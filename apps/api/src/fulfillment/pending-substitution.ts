@@ -1,5 +1,6 @@
 import type { Queryable } from "../db/database";
 import { appendEvent } from "../platform/outbox";
+import { clock } from "../platform/clock";
 
 /*
  * The two things other order commands need to know about a substitution still waiting on the
@@ -29,9 +30,9 @@ export async function releasableLines<L extends { itemId: string }>(
 /** An order that ended has nothing left to substitute: its waiting proposal expires with it. */
 export async function retirePendingSubstitution(c: Queryable, orderId: string, correlationId: string) {
   const { rows } = await c.query<{ id: string }>(
-    `UPDATE substitutions SET state = 'EXPIRED', version = version + 1, decided_at = now()
+    `UPDATE substitutions SET state = 'EXPIRED', version = version + 1, decided_at = $2
       WHERE order_id = $1 AND state = 'AWAITING_APPROVAL' RETURNING id`,
-    [orderId]
+    [orderId, clock.iso()]
   );
   for (const r of rows)
     await appendEvent(c, {

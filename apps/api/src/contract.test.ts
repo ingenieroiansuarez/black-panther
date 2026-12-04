@@ -11,7 +11,8 @@ const spec = parse(
 
 describe("contract: the API serves only what contracts/openapi.yaml documents", () => {
   it("every route, with its method, is in the spec", async () => {
-    const { app } = await startApi(await demoDatabase());
+    // With the development simulation on, so its routes are checked too.
+    const { app } = await startApi(await demoDatabase(), { simulation: true });
     const express = app.getHttpAdapter().getInstance();
     const routes: { path: string; methods: Record<string, boolean> }[] = express.router.stack
       .filter((l: { route?: unknown }) => l.route)

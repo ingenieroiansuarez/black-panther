@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { MarkNotificationsRead, Uuid } from "@bp/contracts";
 import { Database } from "../db/database";
 import { ApiError } from "../http/errors";
@@ -36,5 +36,14 @@ export class NotificationsController {
     return {
       data: await repo.eventTimeline(this.db, p.actor.id, parseInput(Uuid, eventId.toLowerCase())),
     };
+  }
+
+  /** The platform journal (audit.read): published domain events, newest first. */
+  @Get("admin/audit")
+  async audit(@CurrentPrincipal() p: Principal, @Query("limit") limit: string | undefined) {
+    const n = limit === undefined ? 100 : Number(limit);
+    if (!Number.isInteger(n) || n < 1 || n > 500)
+      throw new ApiError("VALIDATION_FAILED", "limit is a whole number from 1 to 500", { fields: ["limit"] });
+    return { data: await repo.listAudit(this.db, p.actor, n) };
   }
 }

@@ -20,10 +20,18 @@ import { requestContext } from "./http/request-context";
 import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
 import { StreamController } from "./platform/stream.controller";
+import { Simulation, timeoutFault } from "./simulation/simulation";
+import { SimulationController } from "./simulation/simulation.controller";
 
 @Module({})
 class AppModule {
-  static register(db: Database, logger: Logger, auth: AuthAdapter, hub: EventHub): DynamicModule {
+  static register(
+    db: Database,
+    logger: Logger,
+    auth: AuthAdapter,
+    hub: EventHub,
+    sim: Simulation
+  ): DynamicModule {
     return {
       module: AppModule,
       controllers: [
@@ -38,6 +46,8 @@ class AppModule {
         EventsController,
         SupportController,
         NotificationsController,
+        // Development only (SIMULATION=1): without it, /v1/sim does not exist.
+        ...(sim.enabled ? [SimulationController] : []),
       ],
       providers: [
         { provide: Database, useValue: db },
@@ -47,6 +57,7 @@ class AppModule {
         { provide: PAYMENT_ADAPTER, useValue: new SimulatedPaymentAdapter() },
         { provide: AuthGuard, useFactory: () => new AuthGuard(db) },
         { provide: EventHub, useFactory: () => hub },
+        { provide: Simulation, useValue: sim },
       ],
     };
   }
@@ -58,19 +69,24 @@ class AppModule {
  */
 export async function createApp(
   db: Database,
-  opts: { logger?: Logger; authProvider?: "dev" | "none"; eventPollMs?: number } = {}
+  opts: { logger?: Logger; authProvider?: "dev" | "none"; eventPollMs?: number; simulation?: boolean } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
   const auth = opts.authProvider === "dev" ? new DevAuthAdapter(db) : new NoAuthAdapter();
   // Publishes the outbox and feeds /events/stream; stopped when the app closes.
   const hub = new EventHub(db, logger, opts.eventPollMs);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(db, logger, auth, hub), {
-    logger: false,
-    bodyParser: false,
-  });
+  const sim = new Simulation(opts.simulation ?? false);
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.register(db, logger, auth, hub, sim),
+    {
+      logger: false,
+      bodyParser: false,
+    }
+  );
   app.disable("x-powered-by");
   // Request context first, so a body the parser rejects (malformed, too large) still gets a correlation id and a log line.
   app.use(requestContext(logger));
+  if (sim.enabled) app.use(timeoutFault(sim));
   app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");
   app.useGlobalFilters(new ErrorEnvelopeFilter(logger));

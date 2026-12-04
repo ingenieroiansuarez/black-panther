@@ -18,6 +18,7 @@ import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
 import { iso, moveOrder, saveOrderLines } from "./order-moves";
+import { clock } from "../platform/clock";
 
 /*
  * Substitutions (docs/05 "Substitution", REQ-SUB-01; FLOW-001 step "item short"): the store reports an
@@ -147,7 +148,8 @@ async function lockSub(c: Queryable, id: string) {
   return { order, x };
 }
 
-const isDue = (x: Substitution) => x.state === "AWAITING_APPROVAL" && Date.parse(x.expiresAt) <= Date.now();
+const isDue = (x: Substitution) =>
+  x.state === "AWAITING_APPROVAL" && Date.parse(x.expiresAt) <= clock.nowMs();
 
 /** Expires the proposal if its time limit passed. Returns the order as it is afterwards. */
 async function expireIfDue(c: Queryable, order: OrderRow, x: Substitution, cid: string) {
@@ -197,10 +199,10 @@ export async function expireDueSubstitutions(
 ) {
   const due = await db.query<{ order_id: string }>(
     `SELECT DISTINCT s.order_id FROM substitutions s JOIN orders o ON o.id = s.order_id
-      WHERE s.state = 'AWAITING_APPROVAL' AND s.expires_at <= now()
+      WHERE s.state = 'AWAITING_APPROVAL' AND s.expires_at <= $3
         AND ($1::uuid IS NULL OR o.user_id = $1) AND ($2::uuid IS NULL OR s.provider_id = $2)
       ORDER BY s.order_id`,
-    [scope.userId ?? null, scope.providerId ?? null]
+    [scope.userId ?? null, scope.providerId ?? null, clock.iso()]
   );
   for (const { order_id } of due.rows)
     await db.tx(async (c) => {
@@ -416,7 +418,7 @@ export const reportShortage = (
     // Only listed items: a hidden listing is not for sale, so it is never offered.
     const pick = suggestSubstitute(original, line.quantity, await listItems(c), { [itemId]: similar });
 
-    const at = new Date();
+    const at = clock.now();
     const x: Substitution = {
       id: randomUUID(),
       orderId,

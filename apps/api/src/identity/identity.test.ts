@@ -129,6 +129,8 @@ describe("identity configuration", () => {
   it("refuses development sign-in and demo seeding in production", () => {
     expect(() => loadConfig({ ...base, NODE_ENV: "production", AUTH_PROVIDER: "dev" })).toThrow(/refused/);
     expect(() => loadConfig({ ...base, NODE_ENV: "production", SEED_DEMO: "1" })).toThrow(/refused/);
+    expect(() => loadConfig({ ...base, NODE_ENV: "production", SIMULATION: "1" })).toThrow(/refused/);
+    expect(loadConfig({ ...base, SIMULATION: "1" }).simulation).toBe(true);
     expect(() => loadConfig({ ...base, AUTH_PROVIDER: "google" })).toThrow(/dev or none/);
   });
 });

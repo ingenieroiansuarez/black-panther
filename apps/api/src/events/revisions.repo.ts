@@ -38,6 +38,7 @@ import { ApiError } from "../http/errors";
 import { audit } from "../platform/audit";
 import { appendEvent } from "../platform/outbox";
 import { catalogFor, EVENT_SQL, type EventRow } from "./open-events";
+import { clock } from "../platform/clock";
 
 /*
  * Event revisions (docs/05 "EventRevision", FLOW-006). The organizer proposes new details against the
@@ -49,7 +50,7 @@ import { catalogFor, EVENT_SQL, type EventRow } from "./open-events";
  * provider calendars, and the event row last (as in M6.5a).
  */
 
-const iso = () => new Date().toISOString();
+const iso = () => clock.iso();
 
 interface RevisionRow {
   id: string;
@@ -195,7 +196,7 @@ async function propose(
     });
   const details = parsed.data;
   // Only rescheduling must point to the future; a live event keeps its (past) start time.
-  if (details.dateTime !== e.details.dateTime && Date.parse(details.dateTime) <= Date.now())
+  if (details.dateTime !== e.details.dateTime && Date.parse(details.dateTime) <= clock.nowMs())
     throw new ApiError("VALIDATION_FAILED", "Event time must be in the future");
   if (JSON.stringify(details) === JSON.stringify(e.details))
     throw new ApiError("VALIDATION_FAILED", "Nothing changed");

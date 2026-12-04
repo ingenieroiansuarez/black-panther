@@ -1021,6 +1021,172 @@ paths:
                     properties:
                       actors: { type: array, items: { $ref: '#/components/schemas/Actor' } }
                       providers: { type: array, items: { $ref: '#/components/schemas/Provider' } }
+  /partner/team:
+    get:
+      operationId: listTeam
+      security: [{ bearer: [] }]
+      description: The people who share the caller's organization, names only. Someone without an organization sees only themselves.
+      responses:
+        '200':
+          description: Team
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Actor' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /admin/audit:
+    get:
+      operationId: listAudit
+      security: [{ bearer: [] }]
+      description: >-
+        The platform journal (audit.read): published domain events, newest first, with who did each
+        and for which organization. Automatic steps are credited to the nil UUID. Payloads carry ids
+        and states, never what people wrote.
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: Journal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /sim/clock:
+    get:
+      operationId: simClock
+      tags: [development]
+      security: [{ bearer: [] }]
+      description: >-
+        Development only: exists when the API runs with SIMULATION=1, which production configuration
+        refuses. The virtual clock every time-based rule reads.
+      responses:
+        '200':
+          description: Clock
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SimClock' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /sim/clock/advance:
+    post:
+      operationId: simAdvanceClock
+      tags: [development]
+      security: [{ bearer: [] }]
+      description: >-
+        Development only (SIMULATION=1, sim.control). Moves the virtual clock forward; bookings nobody
+        answered before their start and substitution proposals past their limit expire.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              additionalProperties: false
+              properties:
+                minutes: { type: integer, minimum: 1, maximum: 10080 }
+      responses:
+        '200':
+          description: Clock after the move
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/SimClock' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /sim/demo-orders:
+    post:
+      operationId: simPlaceDemoOrder
+      tags: [development]
+      security: [{ bearer: [] }]
+      description: >-
+        Development only (SIMULATION=1, sim.control). Customer A buys a sample delivery or bartender
+        order through the same checkout as the customer apps.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [DELIVERY, BARTENDER] }
+      responses:
+        '200':
+          description: The orders placed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /sim/faults:
+    post:
+      operationId: simInjectFault
+      tags: [development]
+      security: [{ bearer: [] }]
+      description: >-
+        Development only (SIMULATION=1, sim.control). NEXT_REQUEST_TIMEOUT fails the next product
+        request with DEPENDENCY_UNAVAILABLE before anything runs; STOCK_DROP takes one unit of stock
+        from a selected item at the next checkout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [NEXT_REQUEST_TIMEOUT, STOCK_DROP] }
+      responses:
+        '204': { description: Fault waiting }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /sim/reset:
+    post:
+      operationId: simReset
+      tags: [development]
+      security: [{ bearer: [] }]
+      description: >-
+        Development only (SIMULATION=1, sim.control). Empties every table and seeds the demo world
+        again; the clock and faults are cleared, every session ends and open streams close. The
+        simulator also takes an optional `scenarioId` and `seed` to replay a scenario; the API has
+        one world and ignores them.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                seed: { type: integer }
+      responses:
+        '204': { description: Back to the demo world }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /cart/lines:
     post:
       operationId: addCartLine
@@ -2117,22 +2283,6 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /sim/reset:
-    post:
-      operationId: resetSimulation
-      description: Development/test only; never expose in production.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [scenarioId, seed]
-              properties:
-                scenarioId: { type: string }
-                seed: { type: integer }
-      responses:
-        '200': { description: Reset completed }
   /sim/traces:
     get:
       operationId: listTraceSpans
@@ -2610,6 +2760,13 @@ components:
     BookingState:
       type: string
       enum: [REQUESTED, PENDING_ACCEPTANCE, CONFIRMED, DECLINED, EXPIRED, CHECKED_IN, IN_PROGRESS, COMPLETED, CANCELLED, DISPUTED]
+    SimClock:
+      type: object
+      required: [offsetMinutes, now]
+      additionalProperties: false
+      properties:
+        offsetMinutes: { type: integer, minimum: 0 }
+        now: { type: string, format: date-time }
     AuditEvent:
       type: object
       required: [eventId, sequence, aggregateType, aggregateId, aggregateVersion, eventType, actorId, organizationId, occurredAt, correlationId, payload]

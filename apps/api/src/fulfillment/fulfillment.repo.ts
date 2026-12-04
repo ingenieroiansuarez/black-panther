@@ -34,6 +34,7 @@ import { appendEvent } from "../platform/outbox";
 import { iso, moveOrder, releaseStock } from "./order-moves";
 import { releasableLines } from "./pending-substitution";
 import { blockOnSubstitution } from "./substitutions.repo";
+import { clock } from "../platform/clock";
 
 /*
  * Fulfillment (docs/06 "Partner", "Dispatch", "Driver", "Professional"; FLOW-001, FLOW-004): the store
@@ -304,7 +305,8 @@ export async function syncOrder(
  */
 export async function expireDueBookings(db: Database): Promise<number> {
   const due = await db.query<{ id: string; order_id: string }>(
-    "SELECT id, order_id FROM bookings WHERE state = 'PENDING_ACCEPTANCE' AND starts_at <= now() ORDER BY id"
+    "SELECT id, order_id FROM bookings WHERE state = 'PENDING_ACCEPTANCE' AND starts_at <= $1 ORDER BY id",
+    [clock.iso()]
   );
   let n = 0;
   for (const d of due.rows)
@@ -314,7 +316,7 @@ export async function expireDueBookings(db: Database): Promise<number> {
       const row = (await c.query<BookingRow>(`${BOOKING_SQL} WHERE id = $1 FOR UPDATE`, [d.id])).rows[0]!;
       const b = toBooking(row);
       // Accepted, cancelled or moved meanwhile: nothing to expire.
-      if (b.state !== "PENDING_ACCEPTANCE" || Date.parse(b.start) > Date.now()) return;
+      if (b.state !== "PENDING_ACCEPTANCE" || Date.parse(b.start) > clock.nowMs()) return;
       await setBooking(c, b, "EXPIRED", cid);
       await audit(c, { actorId: "system", command: "booking.expire", outcome: "OK", correlationId: cid });
       await syncOrder(c, (await loadOrder(c, d.order_id, true))!, cid, "SYSTEM");
