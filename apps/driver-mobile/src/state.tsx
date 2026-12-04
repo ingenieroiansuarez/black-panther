@@ -84,7 +84,7 @@ function getDefaultApi(): MockApi {
 export type DriverSignInView = (p: {
   baseUrl: string;
   ended: boolean;
-  onSignedIn: (token: string, me: Me) => void;
+  onSignedIn: (token: string, me: Me, accessCode?: string) => void;
 }) => ReactNode;
 
 /**
@@ -119,18 +119,17 @@ export function DriverProvider({
 }
 
 const SESSION_KEY = "bp.api.session";
-const loadSession = (baseUrl: string): string | null => {
+/** The demo access code (ADR-030) is kept beside the session: the simulation console signs in with it. */
+type Saved = { baseUrl: string; token: string; accessCode?: string };
+const loadSession = (baseUrl: string): Saved | null => {
   try {
-    const s = JSON.parse(globalThis.localStorage?.getItem(SESSION_KEY) ?? "null") as {
-      baseUrl: string;
-      token: string;
-    } | null;
-    return s?.baseUrl === baseUrl ? s.token : null;
+    const s = JSON.parse(globalThis.localStorage?.getItem(SESSION_KEY) ?? "null") as Saved | null;
+    return s?.baseUrl === baseUrl ? s : null;
   } catch {
     return null;
   }
 };
-const saveSession = (s: { baseUrl: string; token: string } | null) => {
+const saveSession = (s: Saved | null) => {
   try {
     if (s) globalThis.localStorage?.setItem(SESSION_KEY, JSON.stringify(s));
     else globalThis.localStorage?.removeItem(SESSION_KEY);
@@ -153,10 +152,12 @@ function DriverApiSession({
 }) {
   const [state, setState] = useState<SessionState>({ kind: "checking" });
   const [devSignIn, setDevSignIn] = useState(false);
+  const [accessCode, setAccessCode] = useState<string | undefined>();
   const leaving = useRef(false);
   const open = useCallback(
-    (token: string, me: Me) => {
-      saveSession({ baseUrl, token });
+    (token: string, me: Me, code?: string) => {
+      saveSession({ baseUrl, token, ...(code ? { accessCode: code } : {}) });
+      setAccessCode(code);
       leaving.current = false;
       const api = createSignedInApi({
         baseUrl,
@@ -177,11 +178,11 @@ function DriverApiSession({
       (m) => active && setDevSignIn(m.some((x) => x.provider === "dev")),
       () => undefined
     );
-    const token = loadSession(baseUrl);
-    if (!token) setState({ kind: "signedOut", ended: false });
+    const saved = loadSession(baseUrl);
+    if (!saved) setState({ kind: "signedOut", ended: false });
     else
-      whoAmI(baseUrl, token).then(
-        (me) => active && open(token, me),
+      whoAmI(baseUrl, saved.token).then(
+        (me) => active && open(saved.token, me, saved.accessCode),
         (e: unknown) => {
           if (!active) return;
           const refused = isApiError(e) && e.code === "AUTH_REQUIRED";
@@ -194,8 +195,8 @@ function DriverApiSession({
     };
   }, [baseUrl, open]);
   const devWorld = useMemo(
-    () => (devSignIn ? createRestApi({ baseUrl, customerActorId: ACTOR.customerA }) : null),
-    [baseUrl, devSignIn]
+    () => (devSignIn ? createRestApi({ baseUrl, customerActorId: ACTOR.customerA, accessCode }) : null),
+    [baseUrl, devSignIn, accessCode]
   );
   const signOut = useCallback(async () => {
     if (state.kind !== "signedIn") return;

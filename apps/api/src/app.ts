@@ -17,6 +17,7 @@ import { AuthGuard } from "./identity/auth.guard";
 import { AUTH_ADAPTER, IdentityController } from "./identity/identity.controller";
 import { ErrorEnvelopeFilter } from "./http/error-filter";
 import { requestContext } from "./http/request-context";
+import { rateLimit, type RateLimits } from "./http/rate-limit";
 import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
 import { StreamController } from "./platform/stream.controller";
@@ -77,10 +78,14 @@ export async function createApp(
     eventPollMs?: number;
     simulation?: boolean;
     corsOrigins?: string[];
+    demoAccessCode?: string | null;
+    rateLimits?: RateLimits;
+    trustProxy?: number;
   } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
-  const auth = opts.authProvider === "dev" ? new DevAuthAdapter(db) : new NoAuthAdapter();
+  const auth =
+    opts.authProvider === "dev" ? new DevAuthAdapter(db, opts.demoAccessCode ?? null) : new NoAuthAdapter();
   // Publishes the outbox and feeds /events/stream; stopped when the app closes.
   const hub = new EventHub(db, logger, opts.eventPollMs);
   const sim = new Simulation(opts.simulation ?? false);
@@ -92,6 +97,8 @@ export async function createApp(
     }
   );
   app.disable("x-powered-by");
+  // The client address behind a proxy (Railway's edge), for rate limits; never trusted by default.
+  if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Request context first, so a body the parser rejects (malformed, too large) still gets a correlation id and a log line.
   app.use(requestContext(logger));
   // Browser apps on other origins (ADR-029). Before the fault injector, so a preflight never uses up a fault.
@@ -103,6 +110,7 @@ export async function createApp(
       exposedHeaders: ["x-correlation-id"],
       maxAge: 600,
     });
+  if (opts.rateLimits) app.use(rateLimit(opts.rateLimits));
   if (sim.enabled) app.use(timeoutFault(sim));
   app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");

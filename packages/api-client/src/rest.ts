@@ -181,6 +181,8 @@ export interface RestApiOptions {
   customerActorId: string;
   /** Defaults to the development provider (`devSessions`), which the API refuses in production. */
   sessions?: SessionSource;
+  /** The shared demo access code for the default `devSessions`, when the API asks for one (ADR-030). */
+  accessCode?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
@@ -233,6 +235,8 @@ async function send(
  */
 export function devSessions(opts: {
   baseUrl: string;
+  /** The shared demo access code, when the API asks for one (ADR-030). */
+  accessCode?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }): SessionSource {
@@ -249,7 +253,11 @@ export function devSessions(opts: {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ provider: "dev", userId: actorId }),
+            body: JSON.stringify({
+              provider: "dev",
+              userId: actorId,
+              ...(opts.accessCode ? { accessCode: opts.accessCode } : {}),
+            }),
           },
           opts.timeoutMs ?? 10_000
         ).then(({ body }) => {
@@ -277,7 +285,14 @@ export function createRestApi(opts: RestApiOptions): MockApi {
   const base = apiRoot(opts.baseUrl);
   const f = opts.fetch ?? fetch.bind(globalThis);
   const timeoutMs = opts.timeoutMs ?? 10_000;
-  const sessions = opts.sessions ?? devSessions({ baseUrl: base, fetch: f, timeoutMs });
+  const sessions =
+    opts.sessions ??
+    devSessions({
+      baseUrl: base,
+      fetch: f,
+      timeoutMs,
+      ...(opts.accessCode ? { accessCode: opts.accessCode } : {}),
+    });
 
   const call = async (actorId: string, r: Route, retried = false): Promise<unknown> => {
     const headers: Record<string, string> = {

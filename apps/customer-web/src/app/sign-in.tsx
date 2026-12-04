@@ -3,7 +3,7 @@
 import { isApiError, listSignInMethods, signInWithDemoAccount } from "@bp/api-client";
 import type { SessionGrant, SignInMethod } from "@bp/contracts";
 import { catalogs, createTranslator, defaultLocale, isLocale, type Locale, type MessageKey } from "@bp/i18n";
-import { Button, EmptyState, LoadingSkeleton, PantherMark } from "@bp/ui-web";
+import { Button, EmptyState, LoadingSkeleton, PantherMark, TextField } from "@bp/ui-web";
 import { useEffect, useMemo, useState } from "react";
 import { useAsync } from "@/lib/use-async";
 
@@ -40,6 +40,9 @@ export function SignIn({
   const methods = useAsync<SignInMethod[]>(() => listSignInMethods(baseUrl), [baseUrl]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // A public demo asks for its shared access code first (ADR-030).
+  const needsCode = (methods.data ?? []).some((m) => m.provider === "dev" && m.accessCodeRequired);
+  const [code, setCode] = useState("");
 
   const accounts = (methods.data ?? [])
     .filter((m) => m.provider === "dev")
@@ -47,15 +50,21 @@ export function SignIn({
     .filter((a) => a.role === "CUSTOMER");
 
   const errorText = (e: unknown) => {
+    if (needsCode && isApiError(e) && e.code === "AUTH_REQUIRED") return t("signin.accessCodeWrong");
     const key = isApiError(e) ? `error.${e.code}` : "";
     return key in catalogs.en ? t(key as MessageKey) : t("error.generic");
   };
 
   const choose = async (userId: string) => {
+    const accessCode = code.trim();
+    if (needsCode && !accessCode) {
+      setFailed(t("signin.accessCodeMissing"));
+      return;
+    }
     setBusy(userId);
     setFailed(null);
     try {
-      onSignedIn(await signInWithDemoAccount(baseUrl, userId));
+      onSignedIn(await signInWithDemoAccount(baseUrl, userId, needsCode ? { accessCode } : {}));
     } catch (e) {
       setFailed(errorText(e));
       setBusy(null);
@@ -96,6 +105,17 @@ export function SignIn({
           ) : (
             <section className="stack" aria-labelledby="demo-accounts">
               <h2 id="demo-accounts">{t("signin.demoAccounts")}</h2>
+              {needsCode ? (
+                <TextField
+                  label={t("signin.accessCode")}
+                  hint={t("signin.accessCodeHint")}
+                  type="password"
+                  autoComplete="off"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  data-testid="sign-in-code"
+                />
+              ) : null}
               {accounts.map((a) => (
                 <Button
                   key={a.userId}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "RAILPACK",
+    "buildCommand": "pnpm --filter @bp/partners-web build",
+    "watchPatterns": ["apps/partners-web/**", "packages/**", "pnpm-lock.yaml", "package.json"]
+  },
+  "deploy": {
+    "startCommand": "pnpm --filter @bp/partners-web exec next start",
+    "healthcheckPath": "/",
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 5
+  }
+}

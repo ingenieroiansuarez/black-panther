@@ -345,7 +345,13 @@ export type Me = z.infer<typeof Me>;
 
 /** Development sign-in names a seeded user; a real provider adds its own credentials (ADR-026 §6). */
 export const CreateSession = z
-  .object({ provider: z.literal("dev"), userId: Uuid, membershipId: Uuid.optional() })
+  .object({
+    provider: z.literal("dev"),
+    userId: Uuid,
+    membershipId: Uuid.optional(),
+    /** The shared demo access code, when the deployment sets one (ADR-030). */
+    accessCode: z.string().min(1).max(200).optional(),
+  })
   .strict();
 export type CreateSession = z.infer<typeof CreateSession>;
 
@@ -355,6 +361,8 @@ export type CreateSession = z.infer<typeof CreateSession>;
  */
 export const SignInMethod = z.object({
   provider: z.literal("dev"),
+  /** The deployment asks for a shared demo access code before a demo account signs in (ADR-030). */
+  accessCodeRequired: z.boolean().optional(),
   accounts: z.array(z.object({ userId: Uuid, name: z.string(), role: Role })),
 });
 export type SignInMethod = z.infer<typeof SignInMethod>;

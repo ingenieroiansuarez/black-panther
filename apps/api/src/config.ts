@@ -9,6 +9,12 @@ export interface ApiConfig {
   simulation: boolean;
   /** Browser origins allowed to call the API (CORS), e.g. the customer web app. None by default. */
   corsOrigins: string[];
+  /** A shared code the development sign-in asks for, so a public demo is not open to anyone with its link (ADR-030). */
+  demoAccessCode: string | null;
+  /** Requests and sign-in attempts per client address per minute; 0 turns a limit off. */
+  rateLimits: { perMinute: number; signInPerMinute: number };
+  /** How many proxy hops to trust for the client address (Railway: 1). 0 trusts none. */
+  trustProxy: number;
 }
 
 /** Reads configuration from the environment. Secrets come only from the environment (docs/03). */
@@ -43,5 +49,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     }
     if (!ok) throw new Error(`CORS_ORIGINS holds origins like https://app.example.com, got ${o}`);
   }
-  return { databaseUrl, port, authProvider, seedDemo, simulation, corsOrigins };
+  const demoAccessCode = env.DEMO_ACCESS_CODE?.trim() || null;
+  if (demoAccessCode !== null && demoAccessCode.length < 8)
+    throw new Error("DEMO_ACCESS_CODE must be at least 8 characters");
+  const count = (name: string, fallback: number) => {
+    const raw = env[name];
+    const n = raw === undefined || raw === "" ? fallback : Number(raw);
+    if (!Number.isInteger(n) || n < 0) throw new Error(`${name} must be a whole number, got ${raw}`);
+    return n;
+  };
+  return {
+    databaseUrl,
+    port,
+    authProvider,
+    seedDemo,
+    simulation,
+    corsOrigins,
+    demoAccessCode,
+    rateLimits: {
+      perMinute: count("RATE_LIMIT_PER_MINUTE", 1200),
+      signInPerMinute: count("SIGN_IN_LIMIT_PER_MINUTE", 20),
+    },
+    trustProxy: count("TRUST_PROXY", 0),
+  };
 }
