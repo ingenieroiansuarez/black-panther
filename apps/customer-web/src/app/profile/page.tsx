@@ -2,9 +2,9 @@
 
 import { ACTOR, ACTORS } from "@bp/api-client";
 import { locales, type Locale } from "@bp/i18n";
-import { StatusBadge } from "@bp/ui-web";
+import { Button, StatusBadge } from "@bp/ui-web";
 import Link from "next/link";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useApp } from "@/lib/app-state";
 
 /** Local demo apps for the role switcher. Only meaningful in local development (ADR-021). */
@@ -19,16 +19,38 @@ const DEMO_APPS = [
  * simulated (docs/12), so there is nothing to edit that would identify a real person.
  */
 export default function ProfilePage() {
-  const { t, locale, setLocale, sharedUrl } = useApp();
+  const { t, locale, setLocale, sharedUrl, account, signOut } = useApp();
   const me = ACTORS.find((a) => a.id === ACTOR.customerA)!;
   const langId = useId();
-  const join = sharedUrl ? `?sim=${encodeURIComponent(sharedUrl)}` : "";
+  const [leaving, setLeaving] = useState(false);
+  // The other apps reach the API in M6.6c; until then a link only carries a simulator along.
+  const join = sharedUrl && !account ? `?sim=${encodeURIComponent(sharedUrl)}` : "";
   return (
     <div className="stack" data-testid="profile">
       <h1>{t("profile.title")}</h1>
       <section className="panel" aria-labelledby="me">
-        <h2 id="me">{me.name}</h2>
-        <p className="notice">{t("profile.demoIdentity")}</p>
+        <h2 id="me">{account?.name ?? me.name}</h2>
+        {account ? (
+          <>
+            <p className="notice" data-testid="profile-signed-in">
+              {t("profile.signedInAs", { name: account.name })}
+            </p>
+            <Button
+              variant="secondary"
+              loading={leaving}
+              loadingLabel={t("profile.signingOut")}
+              onClick={() => {
+                setLeaving(true);
+                void signOut();
+              }}
+              data-testid="sign-out"
+            >
+              {t("profile.signOut")}
+            </Button>
+          </>
+        ) : (
+          <p className="notice">{t("profile.demoIdentity")}</p>
+        )}
         <div className="bp-field">
           <label className="bp-field__label" htmlFor={langId}>
             {t("profile.language")}
@@ -74,6 +96,7 @@ export default function ProfilePage() {
           <StatusBadge tone="brand" label={t("profile.role.CUSTOMER")} /> {t("profile.activeRole")}
         </p>
         <p className="notice">{t("profile.otherRoles")}</p>
+        {account ? <p className="muted">{t("profile.apiOtherApps")}</p> : null}
         <ul className="link-list">
           {DEMO_APPS.map((a) => (
             <li key={a.key}>
@@ -83,7 +106,7 @@ export default function ProfilePage() {
             </li>
           ))}
         </ul>
-        {sharedUrl === null ? <p className="muted">{t("profile.notShared")}</p> : null}
+        {sharedUrl === null && !account ? <p className="muted">{t("profile.notShared")}</p> : null}
       </section>
     </div>
   );

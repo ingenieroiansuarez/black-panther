@@ -10,10 +10,17 @@ const as = async (actor: string) => {
 };
 
 describe("the development simulation (/v1/sim)", () => {
-  it("does not exist unless the API runs with SIMULATION=1", async () => {
+  it("does not exist unless the API runs with SIMULATION=1, except reading the clock", async () => {
     const plain = client((await startApi(await demoDatabase())).base);
     const token = await plain.signIn(ACTOR.orgAdmin);
-    expect((await plain.call("GET", "/sim/clock", { token })).status).toBe(404);
+    // The apps check chosen dates against the clock on any API: here it is the wall clock.
+    const wall = await plain.call("GET", "/sim/clock", { token });
+    expect(wall.status).toBe(200);
+    expect(wall.body.data.offsetMinutes).toBe(0);
+    expect(Math.abs(Date.parse(wall.body.data.now) - Date.now())).toBeLessThan(60_000);
+    expect((await plain.call("POST", "/sim/clock/advance", { token, body: { minutes: 5 } })).status).toBe(
+      404
+    );
     expect((await plain.call("POST", "/sim/reset", { token })).status).toBe(404);
   });
 

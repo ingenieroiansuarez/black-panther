@@ -1,6 +1,16 @@
-import { ACTOR, createMockApi, isApiError, type CustomerApi } from "@bp/api-client";
+import {
+  ACTOR,
+  createMockApi,
+  createSignedInApi,
+  isApiError,
+  isSignedInApi,
+  resolveApiUrl,
+  whoAmI,
+  type CustomerApi,
+  type SignedInApi,
+} from "@bp/api-client";
 import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
-import type { Cart } from "@bp/contracts";
+import type { Cart, Me, SessionGrant } from "@bp/contracts";
 import {
   catalogs,
   createTranslator,
@@ -51,8 +61,12 @@ interface AppState {
   setLocale: (l: Locale) => void;
   /** The last cart request failed. */
   cartFailed: boolean;
-  /** simulator-api origin in shared mode, else null. */
+  /** simulator-api or API origin in shared mode, else null. */
   sharedUrl: string | null;
+  /** Who is signed in to the API; null on the simulator or the in-app world, where identity is a demo actor. */
+  account: { name: string } | null;
+  /** Ends the API session and returns to sign-in. */
+  signOut: () => Promise<void>;
   t: Translate;
   money: (minor: number) => string;
   dateTime: (iso: string) => string;
@@ -86,8 +100,134 @@ function getDefaultApi(): CustomerApi {
   return defaultApi;
 }
 
-export function AppProvider({ children, api: injected }: { children: ReactNode; api?: CustomerApi }) {
-  const api = useMemo(() => injected ?? getDefaultApi(), [injected]);
+const SESSION_KEY = "bp.api.session";
+const loadSession = (baseUrl: string): string | null => {
+  try {
+    const s = JSON.parse(globalThis.localStorage?.getItem(SESSION_KEY) ?? "null") as {
+      baseUrl: string;
+      token: string;
+    } | null;
+    return s?.baseUrl === baseUrl ? s.token : null;
+  } catch {
+    return null;
+  }
+};
+const saveSession = (s: { baseUrl: string; token: string } | null) => {
+  try {
+    if (s) globalThis.localStorage?.setItem(SESSION_KEY, JSON.stringify(s));
+    else globalThis.localStorage?.removeItem(SESSION_KEY);
+  } catch {
+    /* no storage (native): the session lasts while the app runs */
+  }
+};
+
+/** What to show before the app has a signed-in API session. */
+export type SignInView = (p: {
+  baseUrl: string;
+  ended: boolean;
+  onSignedIn: (g: SessionGrant) => void;
+}) => ReactNode;
+
+/**
+ * Chooses the backend (docs/19_M6_PLAN.md M6.6b): the production API when EXPO_PUBLIC_API_URL or a
+ * local `?api=` (web) names one, behind sign-in; otherwise the shared simulator or the in-app world.
+ */
+export function AppProvider({
+  children,
+  api: injected,
+  signIn,
+}: {
+  children: ReactNode;
+  api?: CustomerApi;
+  signIn?: SignInView;
+}) {
+  const apiUrl = useMemo(
+    () => (injected ? null : resolveApiUrl(process.env.EXPO_PUBLIC_API_URL ?? null)),
+    [injected]
+  );
+  if (apiUrl && signIn)
+    return (
+      <ApiSession baseUrl={apiUrl} signIn={signIn}>
+        {children}
+      </ApiSession>
+    );
+  return <Provider api={injected ?? getDefaultApi()}>{children}</Provider>;
+}
+
+type SessionState =
+  { kind: "checking" } | { kind: "signedOut"; ended: boolean } | { kind: "signedIn"; api: SignedInApi };
+
+function ApiSession({
+  baseUrl,
+  signIn,
+  children,
+}: {
+  baseUrl: string;
+  signIn: SignInView;
+  children: ReactNode;
+}) {
+  const [state, setState] = useState<SessionState>({ kind: "checking" });
+  const leaving = useRef(false);
+  const open = useCallback(
+    (token: string, me: Me) => {
+      saveSession({ baseUrl, token });
+      leaving.current = false;
+      const api = createSignedInApi({
+        baseUrl,
+        token,
+        me,
+        onSignedOut: () => {
+          saveSession(null);
+          setState({ kind: "signedOut", ended: !leaving.current });
+        },
+      });
+      setState({ kind: "signedIn", api });
+    },
+    [baseUrl]
+  );
+  useEffect(() => {
+    const token = loadSession(baseUrl);
+    if (!token) return setState({ kind: "signedOut", ended: false });
+    let active = true;
+    whoAmI(baseUrl, token).then(
+      (me) => active && open(token, me),
+      (e: unknown) => {
+        if (!active) return;
+        const refused = isApiError(e) && e.code === "AUTH_REQUIRED";
+        if (refused) saveSession(null);
+        setState({ kind: "signedOut", ended: refused });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [baseUrl, open]);
+  const signOut = useCallback(async () => {
+    if (state.kind !== "signedIn") return;
+    leaving.current = true;
+    await state.api.signOut();
+  }, [state]);
+  if (state.kind === "checking") return null;
+  if (state.kind === "signedOut")
+    return <>{signIn({ baseUrl, ended: state.ended, onSignedIn: (g) => open(g.token, g.me) })}</>;
+  return (
+    <Provider key={state.api.me.user.id} api={state.api} signOut={signOut}>
+      {children}
+    </Provider>
+  );
+}
+
+const noSignOut = async () => {};
+
+function Provider({
+  children,
+  api,
+  signOut = noSignOut,
+}: {
+  children: ReactNode;
+  api: CustomerApi;
+  signOut?: () => Promise<void>;
+}) {
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   useEffect(() => {
     try {
@@ -174,6 +314,8 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
       refreshCart,
       cartFailed,
       sharedUrl: isSharedApi(api) ? api.baseUrl : null,
+      account: isSignedInApi(api) ? { name: api.me.user.name } : null,
+      signOut,
       toast,
       showToast,
       route: stack[stack.length - 1]!,
@@ -184,7 +326,7 @@ export function AppProvider({ children, api: injected }: { children: ReactNode; 
       back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
       live,
     };
-  }, [api, locale, cart, refreshCart, toast, showToast, stack, live]);
+  }, [api, locale, cart, refreshCart, toast, showToast, stack, live, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

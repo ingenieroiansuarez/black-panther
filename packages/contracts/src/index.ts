@@ -349,6 +349,16 @@ export const CreateSession = z
   .strict();
 export type CreateSession = z.infer<typeof CreateSession>;
 
+/**
+ * A way to sign in that the API offers now (GET /auth/methods), so apps show only working choices.
+ * The development provider lists the seeded demo accounts; it is refused in production (ADR-028).
+ */
+export const SignInMethod = z.object({
+  provider: z.literal("dev"),
+  accounts: z.array(z.object({ userId: Uuid, name: z.string(), role: Role })),
+});
+export type SignInMethod = z.infer<typeof SignInMethod>;
+
 /** The bearer token is returned once and stored only as a hash. */
 export const SessionGrant = z.object({ token: z.string().min(32), expiresAt: z.string().datetime(), me: Me });
 export type SessionGrant = z.infer<typeof SessionGrant>;

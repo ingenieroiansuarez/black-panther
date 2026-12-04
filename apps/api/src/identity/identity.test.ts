@@ -1,5 +1,5 @@
 import { ACTOR, ACTORS } from "@bp/api-client";
-import { Me, SessionGrant } from "@bp/contracts";
+import { Me, SessionGrant, SignInMethod } from "@bp/contracts";
 import { loadConfig } from "../config";
 import { client, demoDatabase, startApi } from "../testing";
 
@@ -121,6 +121,49 @@ describe("identity: sign-in, sessions and context", () => {
   });
 });
 
+describe("sign-in methods and browser origins", () => {
+  it("lists the demo accounts the development provider can sign in, before anyone is signed in", async () => {
+    const r = await api.call("GET", "/auth/methods");
+    expect(r.status).toBe(200);
+    const [dev, ...rest] = SignInMethod.array().parse(r.body.data);
+    expect(rest).toEqual([]);
+    // Every seeded actor, plus any user an earlier test here added.
+    expect(dev!.accounts.map((a) => a.userId)).toEqual(expect.arrayContaining(ACTORS.map((a) => a.id)));
+    expect(dev!.accounts.find((a) => a.userId === ACTOR.customerA)?.role).toBe("CUSTOMER");
+  });
+
+  it("offers nothing when no provider is configured", async () => {
+    const { app, base } = await startApi(db, { authProvider: "none" });
+    const r = await client(base).call("GET", "/auth/methods");
+    expect(r.body.data).toEqual([]);
+    expect(app).toBeDefined();
+  });
+
+  it("answers a browser preflight only from a configured origin", async () => {
+    const { base } = await startApi(db, { corsOrigins: ["http://localhost:3000"] });
+    const preflight = (origin: string) =>
+      fetch(`${base}/cart`, {
+        method: "OPTIONS",
+        headers: {
+          origin,
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "authorization,idempotency-key",
+        },
+      });
+    const ok = await preflight("http://localhost:3000");
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get("access-control-allow-origin")).toBe("http://localhost:3000");
+    expect(ok.headers.get("access-control-allow-headers")).toContain("idempotency-key");
+    const other = await preflight("https://elsewhere.example");
+    expect(other.headers.get("access-control-allow-origin")).toBeNull();
+    // Without CORS_ORIGINS, no browser on another origin gets an answer it may read.
+    const plain = await fetch(`${(await startApi(db)).base}/auth/methods`, {
+      headers: { origin: "http://localhost:3000" },
+    });
+    expect(plain.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
 describe("identity configuration", () => {
   const base = { DATABASE_URL: "postgres://x@localhost/y" };
   it("sign-in is off unless a provider is configured", () => {
@@ -132,5 +175,13 @@ describe("identity configuration", () => {
     expect(() => loadConfig({ ...base, NODE_ENV: "production", SIMULATION: "1" })).toThrow(/refused/);
     expect(loadConfig({ ...base, SIMULATION: "1" }).simulation).toBe(true);
     expect(() => loadConfig({ ...base, AUTH_PROVIDER: "google" })).toThrow(/dev or none/);
+  });
+  it("takes exact browser origins only", () => {
+    expect(loadConfig(base).corsOrigins).toEqual([]);
+    expect(
+      loadConfig({ ...base, CORS_ORIGINS: "http://localhost:3000, http://localhost:8081" }).corsOrigins
+    ).toEqual(["http://localhost:3000", "http://localhost:8081"]);
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: "*" })).toThrow(/CORS_ORIGINS/);
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: "http://localhost:3000/" })).toThrow(/CORS_ORIGINS/);
   });
 });

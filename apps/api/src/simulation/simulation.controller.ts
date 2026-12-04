@@ -32,11 +32,25 @@ const DemoOrder = z.object({ kind: z.enum(["DELIVERY", "BARTENDER"]) });
 const clockNow = () => ({ offsetMinutes: clock.offsetMinutes(), now: clock.iso() });
 
 /**
+ * GET /sim/clock: the "now" every time-based rule reads, so the apps check a chosen date against the
+ * same clock. Always mounted for anyone signed in: without the simulation it is the wall clock (offset
+ * 0), and the customer apps' date checks work on any API.
+ */
+@Controller("sim")
+@UseGuards(AuthGuard)
+export class ClockController {
+  @Get("clock")
+  clock() {
+    return { data: clockNow() };
+  }
+}
+
+/**
  * The development simulation (docs/03 "Simulation", the engine's `sim` facets): the virtual clock,
  * demo orders, fault injection and a reset to the demo world.
  * Mounted only with SIMULATION=1, which config refuses in production, so none of it exists for real
  * users. As in the simulator's shared world (docs/12, docs/17), the simulation belongs to roles with
- * sim.control; anyone signed in may read the clock, which the apps check chosen dates against.
+ * sim.control; reading the clock is ClockController's, mounted always.
  */
 @Controller("sim")
 @UseGuards(AuthGuard)
@@ -50,11 +64,6 @@ export class SimulationController {
 
   private control(p: Principal) {
     if (!can(p.actor, "sim.control")) throw new ApiError("FORBIDDEN_SCOPE", "Simulation control only");
-  }
-
-  @Get("clock")
-  clock() {
-    return { data: clockNow() };
   }
 
   /** Moves the virtual clock; bookings nobody answered before their start and late proposals expire. */

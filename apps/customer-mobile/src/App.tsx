@@ -8,6 +8,7 @@ import { CartScreen, CheckoutScreen } from "./screens/cart";
 import { AIScreen, EventsScreen, WizardScreen } from "./screens/events";
 import { OrderScreen, OrdersScreen } from "./screens/orders";
 import { AccountScreen, NotificationsScreen, WalletScreen } from "./screens/account";
+import { SignInScreen } from "./screens/sign-in";
 import { SupportScreen, TicketScreen } from "./screens/support";
 import { WorkspaceScreen } from "./screens/workspace";
 import { AppProvider, useApp, useAsync, type Route, type Tab } from "./state";
@@ -172,7 +173,7 @@ function Shell() {
 
 export function App({ api }: { api?: CustomerApi } = {}) {
   return (
-    <AppProvider api={api}>
+    <AppProvider api={api} signIn={(p) => <SignInScreen {...p} />}>
       <Shell />
     </AppProvider>
   );

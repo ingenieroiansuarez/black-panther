@@ -29,6 +29,12 @@ export class IdentityController {
     @Inject(AUTH_ADAPTER) private readonly auth: AuthAdapter
   ) {}
 
+  /** Public: the sign-in screen asks before anyone is signed in. */
+  @Get("auth/methods")
+  async methods() {
+    return { data: await this.auth.methods() };
+  }
+
   @Post("auth/session")
   @HttpCode(201)
   async signIn(@Body() body: unknown) {

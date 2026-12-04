@@ -1,51 +1,52 @@
 # Implementation status
 
-**Milestone:** M6.6a, one HTTP client for the whole API (`docs/19_M6_PLAN.md`, ADR-026, ADR-028). M6.6 ships in three PRs: a (this client and the development simulation on the API), b (customer apps on the API with a sign-in screen), c (operations apps and every app's e2e on the API).
-**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23), M6.5a (PR #24), M6.5b (PR #25), M6.5c1 (PR #26), M6.5c2 (PR #27), M6.5c3 (PR #28).
-**Date:** 2026-12-03. Earlier reports are in git history: M6.5c3 at PR #28, M6.5c2 at PR #27, M6.5c1 at PR #26, M6.5b at PR #25, M6.5a at PR #24, M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
+**Milestone:** M6.6b, the customer apps on the API with a sign-in screen (`docs/19_M6_PLAN.md`, ADR-026, ADR-028, ADR-029). M6.6 ships in three PRs: a (REST client and the development simulation on the API, merged), b (this one), c (operations apps and every app's e2e on the API).
+**Gates:** G5 accepted on 2026-11-06. M6 authorized on 2026-11-07 (plan PR #15). Merged: M6.1 (PR #16), M6.2 (PR #17), M5.5 (PR #18), M6.3 (PR #19), M6.4a (PRs #20, #21), M6.4b (PR #23), M6.5a (PR #24), M6.5b (PR #25), M6.5c1 (PR #26), M6.5c2 (PR #27), M6.5c3 (PR #28), M6.6a (PR #29).
+**Date:** 2026-12-04. Earlier reports are in git history: M6.6a at PR #29, M6.5c3 at PR #28, M6.5c2 at PR #27, M6.5c1 at PR #26, M6.5b at PR #25, M6.5a at PR #24, M6.4b at PR #23, M6.4a at PR #20, M6.3 at PR #19, M5.5 at PR #18, M6.2 at PR #17, M6.1 at PR #16, M5 at PR #14.
 
 ## 1. Scope
 
 | Area | Status | Evidence |
 |---|---|---|
-| REST client | Built. `createRestApi` (`packages/api-client/src/rest.ts`) implements every `CustomerApi` method and every per-actor `OpsApi` method as a call to the API. The route tables are typed against the interfaces, so a new method does not compile until it has a route. Versions go as `If-Match`, idempotency keys as `Idempotency-Key`; errors come back as the same `ApiError` codes the engine throws | `api/parity/*.test.ts` |
-| Sessions | One bearer token per actor from a `SessionSource`. `devSessions` uses the development provider. A network failure on a read, or on a command with an idempotency key, is retried once; an expired session signs in again once | parity scripts |
-| Parity through the client | The parity harness's API backend is now this client instead of its own route table: all seven domain scripts pass through it | `api/parity/*-parity.test.ts` |
-| Missing routes | `GET /v1/partner/team` (people in the caller's organization) and `GET /v1/admin/audit` (the published journal as `AuditEvent`s, audit.read only). `me` uses `GET /v1/me` | `client-parity.test.ts` |
-| Development simulation | With `SIMULATION=1` (refused in production): `GET /v1/sim/clock`, `POST /v1/sim/clock/advance` (bookings nobody answered and late substitution proposals expire), `POST /v1/sim/demo-orders`, `POST /v1/sim/faults` (NEXT_REQUEST_TIMEOUT, STOCK_DROP) and `POST /v1/sim/reset` (demo world again, every session ends, open streams close). Only `sim.control` roles drive it, as in the simulator's shared world; anyone signed in reads the clock. Without the setting the routes do not exist | `simulation/simulation.test.ts`, `client-parity.test.ts`, `identity.test.ts` |
-| Virtual clock | Every business "now" in the API (order and booking times, checkout windows, revision dates, substitution limits, expiry jobs) reads one clock, which the simulation can move | `simulation.test.ts` |
-| Contract | `listTeam`, `listAudit` and the five development routes in `contracts/openapi.yaml` (the seed's `/sim/reset` entry merged into one). The contract test now runs with the simulation on, so its routes are checked too | `api/contract.test.ts` |
-| Sign-in decision | The product owner chose Google or email (a one-time code) through a managed sign-in service, behind `AuthAdapter` (ADR-028 §3). The screen comes in M6.6b; the vendor is still to pick | ADR-028 |
+| Backend by configuration | customer-web and customer-mobile use the API when `NEXT_PUBLIC_API_URL` / `EXPO_PUBLIC_API_URL` is set, or a browser opens them with `?api=<local origin>` (remembered; `?api=off` or `?sim=` switch back). Otherwise nothing changes: shared simulator or in-app world | `api-client/session.test.ts`, `x:customer-api` |
+| Sign-in screen | Web and mobile. It asks the API what it offers (`GET /v1/auth/methods`, new and public) and shows only that: today the demo customer account ("Continue as Customer A"). It says Google and the emailed code arrive with the sign-in service. Loading, unreachable with retry, nothing offered, sign-in failed, signing in and "your session ended" states; EN and ES; axe finds nothing serious | `identity.test.ts`, `x:customer-api` |
+| Session | Token kept per API origin and checked on start, so a reload stays signed in. Any 401 returns to sign-in once with a notice and is not retried. Sign out ends the session on the server and here, even offline. Profile shows who is signed in and a Sign out button | `customer-session.test.ts`, `session.test.ts`, `x:customer-api` |
+| Live updates | The client reads `/v1/events/stream` with fetch and the bearer token, resumes after the last position, and reconnects with growing pauses; views refetch on each notice. A partner accepting an order updates the customer's open order without a reload | `session.test.ts`, `customer-session.test.ts`, `x:customer-api` |
+| Browsers on other origins | `CORS_ORIGINS` (exact origins, none by default, wildcards refused at start); preflights never use up a development fault | `identity.test.ts` |
+| Contract | `/auth/methods` and `SignInMethod` in `contracts/openapi.yaml`, checked against the Zod schema | `openapi-parity.test.ts`, `contract.test.ts` |
+| e2e on the API | New suite `tests/e2e/playwright.api.config.ts`: the API on a fresh PostgreSQL database plus the built customer apps; CI runs it in the e2e job with a PostgreSQL service | `tests/e2e/api-specs/customer-api.spec.ts` |
+| Copy | "The service didn't respond" no longer promises nothing was changed (the answer may have been lost after the change was saved); "session ended" replaces "choose a demo actor" | i18n |
 
 ## 2. Decisions
 
-- **Shared-world rules for the simulation.** On the simulator and the API, a customer reads the clock and nothing else; the in-app engine keeps its private customer controls. The client-parity script compares the API with the simulator on every key and with the engine on all but those three.
-- **System actor in the journal** is the nil UUID, since the API does not depend on seeded actor ids.
-- **Clock offset in the process.** The simulation runs one API instance; a restart starts the clock at the wall clock again.
+- **No buttons that cannot work.** Google and email sign-in are not on the screen until a vendor's adapter offers them through `/auth/methods`; the screen says they are coming (ADR-029 §2).
+- **Token in `localStorage` for the development provider**, tied to the API origin. A real provider may use an HttpOnly cookie or the platform's secure store instead (ADR-029 §3).
+- **`?api=` accepts local origins only**, like `?sim=`, so a link cannot send someone's sign-in to another server.
 
 ## 3. Commands executed and results (local, Node 22.23, pnpm 10.28, PostgreSQL 16)
 
 | Command | Result |
 |---|---|
-| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has warnings only, no errors) |
-| `pnpm test` | Pass, 456 tests across the workspace (api 169 against PostgreSQL, api-client 79, domain 55, simulator-api 30, ops-web 26, design-tokens 23, contracts 15 and the rest) |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass (lint has two warnings, both from before, no errors) |
+| `pnpm test` | Pass, 469 tests across the workspace (api 175 against PostgreSQL, api-client 86, domain 55, simulator-api 30, ops-web 26, design-tokens 23 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
+| `pnpm --filter @bp/e2e-cross-app test:e2e:api` | Pass, 5 tests: web sign-in, order and live accept; reload and sign out; session ended by a reset; API unreachable; mobile web sign-in and cart |
+| customer-web, customer-mobile and cross-app e2e (`playwright test`) | Pass, 40, 2 and 31 tests: nothing changed for the simulator and in-app worlds |
 
 ## 4. Demo
 
-Nothing changes in the running prototype yet: the apps still use the simulator until M6.6b and M6.6c switch them by configuration.
+Start the API with `CORS_ORIGINS` (see `apps/api/README.md`), then open the customer web app with `?api=http://localhost:4200`. Sign in as Customer A, add to the cart, check out, and watch the order change when a partner accepts it. Screenshots from the e2e run are in the CI artifact `playwright-report` (`tests/e2e/test-results/api/screenshots`).
 
 ## 5. Known gaps
 
-- Feeds scan up to the latest 1000 matching journal entries per read; a long-lived production journal would want a read model. Fine for the prototype.
-- A cancellation approved by the provider updates its bookings without journaling each booking (the engine does the same).
-- WAITING_PROVIDER still has no command that reaches it (same as the engine).
-- The client has no live subscription to `/v1/events/stream` yet; the apps get one in M6.6b.
-- A reset closes open streams and ends every session; apps sign in again (the client does it on the next 401).
-- Development sign-in only until a sign-in vendor is picked. Still open from M5: screen reader checks A1 and A2 (accepted as pending).
+- Real sign-in (Google, emailed code) waits for the vendor choice; the development provider is the only one.
+- On native mobile (not the web build) the session lasts while the app runs, and live updates are a refetch every 15 seconds, because React Native cannot read a streamed response. A secure store and a native stream come with the real provider.
+- The partner, professional, admin and driver apps stay on the simulator until M6.6c.
+- Feeds scan up to the latest 1000 matching journal entries per read; fine for the prototype.
+- WAITING_PROVIDER still has no command that reaches it (same as the engine). Still open from M5: screen reader checks A1 and A2 (accepted as pending).
 
 ## 6. Next gate
 
-1. Review and merge this PR (M6.6a).
-2. Next: M6.6b, the customer apps on the API, with the sign-in screen (Google or email).
+1. Review and merge this PR (M6.6b).
+2. Next: M6.6c, the operations apps on the API and every app's e2e against it.
 3. Decisions still ahead: which sign-in vendor, and hosting (before M6.7).

@@ -9,7 +9,8 @@ import { CardLink, ErrorState, H1, H2, Notice, P, Panel, Radio, Row, Screen, s }
 
 /** CM-035 profile: fictional demo identity, language, and the account screens. */
 export function AccountScreen() {
-  const { t, locale, setLocale, navigate } = useApp();
+  const { t, locale, setLocale, navigate, account, signOut } = useApp();
+  const [leaving, setLeaving] = useState(false);
   const me = ACTORS.find((a) => a.id === ACTOR.customerA)!;
   const links: Array<{ label: string; go: Route; id: string }> = [
     { label: t("wallet.title"), go: { name: "wallet" }, id: "account-wallet" },
@@ -20,8 +21,27 @@ export function AccountScreen() {
     <Screen testID="account">
       <H1>{t("profile.title")}</H1>
       <Panel>
-        <H2>{me.name}</H2>
-        <Notice>{t("profile.demoIdentity")}</Notice>
+        <H2>{account?.name ?? me.name}</H2>
+        {account ? (
+          <>
+            <View testID="account-signed-in">
+              <Notice>{t("profile.signedInAs", { name: account.name })}</Notice>
+            </View>
+            <Button
+              variant="secondary"
+              label={t("profile.signOut")}
+              loading={leaving}
+              loadingLabel={t("profile.signingOut")}
+              onPress={() => {
+                setLeaving(true);
+                void signOut();
+              }}
+              testID="sign-out"
+            />
+          </>
+        ) : (
+          <Notice>{t("profile.demoIdentity")}</Notice>
+        )}
         <Text style={s.p}>{t("profile.language")}</Text>
         {locales.map((l) => (
           <Radio

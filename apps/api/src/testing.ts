@@ -50,7 +50,15 @@ export async function demoDatabase(): Promise<Database> {
 }
 
 /** The API on a random port over the given database, with development sign-in; log lines are collected. */
-export async function startApi(db: Database, opts: { eventPollMs?: number; simulation?: boolean } = {}) {
+export async function startApi(
+  db: Database,
+  opts: {
+    eventPollMs?: number;
+    simulation?: boolean;
+    authProvider?: "dev" | "none";
+    corsOrigins?: string[];
+  } = {}
+) {
   const lines: Record<string, unknown>[] = [];
   const app = await createApp(db, {
     logger: new Logger((l) => lines.push(JSON.parse(l))),

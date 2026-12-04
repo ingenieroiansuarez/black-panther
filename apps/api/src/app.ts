@@ -21,7 +21,7 @@ import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
 import { StreamController } from "./platform/stream.controller";
 import { Simulation, timeoutFault } from "./simulation/simulation";
-import { SimulationController } from "./simulation/simulation.controller";
+import { ClockController, SimulationController } from "./simulation/simulation.controller";
 
 @Module({})
 class AppModule {
@@ -46,7 +46,9 @@ class AppModule {
         EventsController,
         SupportController,
         NotificationsController,
-        // Development only (SIMULATION=1): without it, /v1/sim does not exist.
+        // The clock is read by every app; without SIMULATION=1 it is the wall clock.
+        ClockController,
+        // Development only (SIMULATION=1): without it, the rest of /v1/sim does not exist.
         ...(sim.enabled ? [SimulationController] : []),
       ],
       providers: [
@@ -69,7 +71,13 @@ class AppModule {
  */
 export async function createApp(
   db: Database,
-  opts: { logger?: Logger; authProvider?: "dev" | "none"; eventPollMs?: number; simulation?: boolean } = {}
+  opts: {
+    logger?: Logger;
+    authProvider?: "dev" | "none";
+    eventPollMs?: number;
+    simulation?: boolean;
+    corsOrigins?: string[];
+  } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
   const auth = opts.authProvider === "dev" ? new DevAuthAdapter(db) : new NoAuthAdapter();
@@ -86,6 +94,15 @@ export async function createApp(
   app.disable("x-powered-by");
   // Request context first, so a body the parser rejects (malformed, too large) still gets a correlation id and a log line.
   app.use(requestContext(logger));
+  // Browser apps on other origins (ADR-029). Before the fault injector, so a preflight never uses up a fault.
+  if (opts.corsOrigins?.length)
+    app.enableCors({
+      origin: opts.corsOrigins,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+      allowedHeaders: ["authorization", "content-type", "idempotency-key", "if-match", "last-event-id"],
+      exposedHeaders: ["x-correlation-id"],
+      maxAge: 600,
+    });
   if (sim.enabled) app.use(timeoutFault(sim));
   app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");

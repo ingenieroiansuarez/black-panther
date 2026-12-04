@@ -59,9 +59,23 @@ jobs:
           include-hidden-files: true
 
   e2e:
-    name: Playwright (per-app smoke, cross-app shared simulator, accessibility)
+    name: Playwright (per-app smoke, cross-app shared simulator, customer apps on the API, accessibility)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    # The customer apps against apps/api need PostgreSQL (tests/e2e/playwright.api.config.ts).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -75,6 +89,10 @@ jobs:
       - run: pnpm test:e2e
         env:
           CI: "1"
+      - run: pnpm --filter @bp/e2e-cross-app test:e2e:api
+        env:
+          CI: "1"
+          E2E_DATABASE_URL: postgres://postgres@localhost:5432/bp_e2e
       - uses: actions/upload-artifact@v4
         if: always()
         with:

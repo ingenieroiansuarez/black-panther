@@ -51,6 +51,7 @@ import {
   Membership,
   Role,
   SessionGrant,
+  SignInMethod,
   CreateSession,
   EventDetails,
   EventMessage,
@@ -117,6 +118,8 @@ describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
       expect(Object.keys(z.shape).sort(), name).toEqual(Object.keys(schemas[name].properties).sort());
     }
     expect(schemas.CreateSession.properties.provider.enum).toEqual([CreateSession.shape.provider.value]);
+    expect(Object.keys(SignInMethod.shape).sort()).toEqual([...schemas.SignInMethod.required].sort());
+    expect(schemas.SignInMethod.properties.provider.enum).toEqual([SignInMethod.shape.provider.value]);
   });
 
   it("M6.3 commerce schemas match", () => {

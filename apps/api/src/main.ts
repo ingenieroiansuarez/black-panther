@@ -23,6 +23,7 @@ const app = await createApp(db, {
   logger,
   authProvider: config.authProvider,
   simulation: config.simulation,
+  corsOrigins: config.corsOrigins,
 });
 await app.listen(config.port);
 logger.info("api listening", { port: config.port });

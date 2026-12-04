@@ -5,7 +5,7 @@ import { useApp } from "@/lib/app-state";
 
 /** Developer panel for the simulated backend (docs/10). Never shipped to production. */
 export function SimPanel() {
-  const { api, t, showToast, refreshCart, sharedUrl } = useApp();
+  const { api, t, showToast, refreshCart, sharedUrl, account } = useApp();
   // Fault injection must not call the API afterwards, or the fault would be consumed here.
   const run = async (fn: () => Promise<unknown>) => {
     await fn();
@@ -18,7 +18,7 @@ export function SimPanel() {
         {sharedUrl === undefined
           ? null
           : sharedUrl
-            ? t("ops.sim.shared", { url: sharedUrl })
+            ? t(account ? "ops.sim.api" : "ops.sim.shared", { url: sharedUrl })
             : t("ops.sim.local")}
       </p>
       {/* In a shared world these belong to the Org Admin; the simulator refuses a customer. */}
