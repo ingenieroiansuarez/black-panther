@@ -26,7 +26,10 @@ export function rateLimit(limits: RateLimits, now: () => number = Date.now) {
     return n > max;
   };
   return (req: Request, res: Response, next: NextFunction) => {
-    if (/^\/v1\/health(\/|$)/.test(req.path) || req.method === "OPTIONS") return next();
+    // Routing is case-insensitive and ignores a trailing slash, so the checks must be too, or
+    // `/V1/Auth/Session/` would reach sign-in without counting as one.
+    const path = req.path.toLowerCase().replace(/\/+$/, "");
+    if (/^\/v1\/health(\/|$)/.test(path) || req.method === "OPTIONS") return next();
     const minute = Math.floor(now() / 60_000);
     if (minute !== window) {
       // A new window: forget the last one, so memory never holds more than one minute of callers.
@@ -34,7 +37,7 @@ export function rateLimit(limits: RateLimits, now: () => number = Date.now) {
       counts = new Map();
     }
     const who = req.ip ?? "unknown";
-    const signIn = req.method === "POST" && req.path === "/v1/auth/session";
+    const signIn = req.method === "POST" && path === "/v1/auth/session";
     if (over(`all:${who}`, limits.perMinute) || (signIn && over(`signin:${who}`, limits.signInPerMinute))) {
       const { status, body } = toEnvelope(
         new ApiError("RATE_LIMITED", "Too many requests. Wait a moment and try again."),

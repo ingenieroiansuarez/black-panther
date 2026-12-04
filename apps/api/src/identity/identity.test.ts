@@ -242,6 +242,18 @@ describe("a public demo (ADR-030)", () => {
     for (let i = 0; i < 4; i++) await limited.call("GET", "/auth/methods");
     expect((await limited.call("GET", "/auth/methods")).status).toBe(429);
   });
+
+  it("counts every spelling of the sign-in path the router accepts", async () => {
+    // Routing ignores case and a trailing slash; each of these reaches sign-in, so each must count.
+    const limited = client((await startApi(db, { rateLimits: { perMinute: 0, signInPerMinute: 3 } })).base);
+    const attempt = (path: string) =>
+      limited.call("POST", path, { body: { provider: "dev", userId: ACTOR.customerA } });
+    expect((await attempt("/auth/session/")).status).toBe(201);
+    expect((await attempt("/Auth/Session")).status).toBe(201);
+    expect((await attempt("/AUTH/SESSION/")).status).toBe(201);
+    expect((await attempt("/auth/Session/")).status).toBe(429);
+    expect((await attempt("/auth/session")).status).toBe(429);
+  });
 });
 
 describe("deployment configuration", () => {

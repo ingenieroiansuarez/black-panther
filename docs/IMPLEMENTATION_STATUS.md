@@ -26,7 +26,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass |
-| `pnpm test` | Pass, 475 tests across the workspace (api 180 against PostgreSQL, api-client 87, domain 55, simulator-api 30, ops-web 26 and the rest) |
+| `pnpm test` | Pass, 476 tests across the workspace (api 181 against PostgreSQL, api-client 87, domain 55, simulator-api 30, ops-web 26 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 | `pnpm --filter @bp/e2e-cross-app test:e2e:api` | 41 of 42 passed in 2.9 minutes; the one failure was the new access-code test expecting exactly two sign-ins where the partner app's simulation console signs in more people with the same code. Fixed the expectation and re-ran that file: 6 of 6 pass |
 | Simulator e2e suites | Not re-run: the sign-in screens are shown only on the API; CI runs them |
