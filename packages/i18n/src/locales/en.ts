@@ -755,6 +755,10 @@ export const en = {
   "signin.noCustomer": "There's no customer account to sign in with on this server.",
   "signin.unreachable": "We couldn't reach Black Panther. Check your connection and try again.",
   "signin.ended": "Your session ended. Sign in again to continue.",
+  "signin.leadOps": "Sign in to see and act on your work.",
+  "signin.continueAsRole": "Continue as {name} · {role}",
+  "signin.noAccount": "There's no account for this app on this server.",
+  "ops.signedInAs": "Signed in as {name} · {role}",
   "event.sections": "Workspace sections",
   "event.timeline": "Timeline",
   "event.chat": "Team chat",
@@ -1002,6 +1006,8 @@ export const en = {
   "ops.scenarios.title": "Scenario runner",
   "ops.scenarios.intro":
     "The storyboard scenarios, run on the shared simulator with a check of every step and a replay of the journal.",
+  "ops.scenarios.onApi":
+    "The scenario runner works on the shared simulator; on the API it comes later. Use the simulation console meanwhile.",
   "ops.scenarios.needShared":
     "Scenarios run on the shared simulator. Start it with pnpm dev:sim and open this page with ?sim=http://localhost:4000.",
   "ops.scenarios.available": "Ready",

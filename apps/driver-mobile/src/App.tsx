@@ -14,6 +14,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { DriverSignIn } from "./sign-in";
 import { DriverProvider, useCommand, useDriver, useDriverQuery, type Tab } from "./state";
 
 const { color, spacing, typography, radius, minTapTarget } = theme;
@@ -341,7 +342,8 @@ function HistoryScreen() {
 
 /** SCR-DR-020 profile and settings, SCR-DR-019 help. */
 function ProfileScreen() {
-  const { t, driver, locale, setLocale } = useDriver();
+  const { t, driver, locale, setLocale, account, signOut } = useDriver();
+  const [leaving, setLeaving] = useState(false);
   const q = useDriverQuery((o) => o.myStatus());
   if (q.error) return <ErrorState error={q.error} />;
   if (!q.data) return <LoadingSkeleton label={t("common.loading")} lines={3} />;
@@ -358,6 +360,19 @@ function ProfileScreen() {
           onPress={() => setLocale(locale === "en" ? "es" : "en")}
           testID="profile-language"
         />
+        {account ? (
+          <Button
+            variant="secondary"
+            label={t("profile.signOut")}
+            loading={leaving}
+            loadingLabel={t("profile.signingOut")}
+            onPress={() => {
+              setLeaving(true);
+              void signOut();
+            }}
+            testID="sign-out"
+          />
+        ) : null}
       </Card>
       <Card testID="profile-permissions">
         <Text style={st.cardTitle}>{t("driver.permissions")}</Text>
@@ -376,7 +391,7 @@ function ProfileScreen() {
 
 /** Simulation tools: other actors play their part so a driver can see the whole storyboard. */
 function SimTools() {
-  const { t, api, sim, showToast, refresh, errorText } = useDriver();
+  const { t, simWorld, sim, showToast, refresh, errorText } = useDriver();
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<string | void>, refreshAfter = true) => {
     setBusy(true);
@@ -408,7 +423,7 @@ function SimTools() {
         label={t("ops.sim.step")}
         onPress={() =>
           void run(async () => {
-            const s = await stepOtherActors(api as MockApi, ["DRIVER"]);
+            const s = await stepOtherActors(simWorld, ["DRIVER"]);
             return s ? t("ops.sim.stepDone", { actor: s.actorName, action: s.action }) : t("ops.sim.nothing");
           })
         }
@@ -433,7 +448,8 @@ function SimTools() {
 }
 
 function Shell() {
-  const { t, tab, setTab, toast, locale, setLocale, driver, switchDriver } = useDriver();
+  const { t, tab, setTab, toast, locale, setLocale, driver, switchDriver, account, simAvailable } =
+    useDriver();
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "work", label: t("driver.tab.work") },
     { id: "history", label: t("driver.tab.history") },
@@ -448,18 +464,24 @@ function Shell() {
           {t("ops.app.driver")}
         </Text>
         <View style={st.row}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("driver.switchActor")}
-            accessibilityHint={driver.name}
-            onPress={switchDriver}
-            style={st.headerBtn}
-            testID="switch-driver"
-          >
+          {account ? (
             <Text style={st.headerText} testID="driver-name">
               {driver.name}
             </Text>
-          </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("driver.switchActor")}
+              accessibilityHint={driver.name}
+              onPress={switchDriver}
+              style={st.headerBtn}
+              testID="switch-driver"
+            >
+              <Text style={st.headerText} testID="driver-name">
+                {driver.name}
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("nav.language")}
@@ -474,7 +496,7 @@ function Shell() {
       </View>
       <ScrollView style={st.body} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
         {tab === "work" ? <WorkScreen /> : tab === "history" ? <HistoryScreen /> : <ProfileScreen />}
-        <SimTools />
+        {simAvailable ? <SimTools /> : null}
       </ScrollView>
       {toast ? (
         <View style={st.toast} accessibilityLiveRegion="polite" accessibilityRole="alert" testID="toast">
@@ -502,7 +524,7 @@ function Shell() {
 
 export function App({ api }: { api?: MockApi } = {}) {
   return (
-    <DriverProvider api={api}>
+    <DriverProvider api={api} signIn={(p) => <DriverSignIn {...p} />}>
       <Shell />
     </DriverProvider>
   );

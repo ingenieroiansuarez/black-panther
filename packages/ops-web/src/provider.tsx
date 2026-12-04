@@ -1,8 +1,22 @@
 "use client";
 
-import { ACTOR, ACTORS, createMockApi, isApiError, type MockApi, type OpsApi } from "@bp/api-client";
+import {
+  ACTOR,
+  ACTORS,
+  createMockApi,
+  createRestApi,
+  createSignedInApi,
+  isApiError,
+  isSignedInApi,
+  listSignInMethods,
+  resolveApiUrl,
+  whoAmI,
+  type MockApi,
+  type OpsApi,
+  type SignedInApi,
+} from "@bp/api-client";
 import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
-import type { Actor } from "@bp/contracts";
+import type { Actor, Me } from "@bp/contracts";
 import {
   catalogs,
   createTranslator,
@@ -35,6 +49,14 @@ interface OpsState {
   /** simulator-api origin when this portal uses the shared world, else null. */
   /** The shared simulator's URL, null in in-app mode, undefined until hydrated (the server cannot know it). */
   sharedUrl: string | null | undefined;
+  /** Who is signed in to the API; null on the simulator or in-app world, where the switcher picks a demo actor. */
+  account: { name: string } | null;
+  /** Ends the API session and returns to sign-in. */
+  signOut: () => Promise<void>;
+  /** The world the simulation console's "other actors" step acts in. */
+  simWorld: MockApi;
+  /** Whether the simulation console is offered: always in the simulator and in-app worlds; on the API only with the development sign-in, which production refuses. */
+  simAvailable: boolean;
   /** False until the saved actor and language are restored, so no query runs as the wrong actor. */
   ready: boolean;
   locale: Locale;
@@ -98,17 +120,178 @@ export interface OpsProviderProps {
   api?: MockApi;
   /** Build-time simulator-api URL (NEXT_PUBLIC_SIM_API_URL); `?sim=` can override it per tab. */
   simUrl?: string | null;
+  /** Build-time production API URL (NEXT_PUBLIC_API_URL); `?api=` can override it per browser. */
+  apiUrl?: string | null;
+  /** Shown before an API session exists (the portal's sign-in screen). */
+  signIn?: (p: { baseUrl: string; ended: boolean; onSignedIn: (token: string, me: Me) => void }) => ReactNode;
 }
 
 /** The chosen language survives reloads and opened links, like the customer app (same key). */
 const LOCALE_KEY = "bp.locale";
 
-export function OpsProvider({ storageKey, actorIds, children, api: injected, simUrl }: OpsProviderProps) {
+/**
+ * Chooses the portal's backend (docs/19_M6_PLAN.md M6.6c): the production API when NEXT_PUBLIC_API_URL
+ * or a local `?api=` names one, behind the portal's sign-in; otherwise the shared simulator or the
+ * in-app world with the demo actor switcher, as before.
+ */
+export function OpsProvider(props: OpsProviderProps) {
+  const { api: injected, apiUrl: buildApi = null, signIn } = props;
+  const [apiUrl, setApiUrl] = useState<string | null | undefined>(
+    injected || !signIn ? null : buildApi ? undefined : null
+  );
+  useEffect(() => {
+    if (!injected && signIn) setApiUrl(resolveApiUrl(buildApi));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only whether a sign-in exists matters
+  }, [injected, !!signIn, buildApi]);
+  if (apiUrl === undefined) return <div aria-busy="true" data-testid="app-starting" />;
+  if (apiUrl && signIn)
+    return (
+      <OpsApiSession baseUrl={apiUrl} signIn={signIn}>
+        {props.children}
+      </OpsApiSession>
+    );
+  return <LocalOps {...props} />;
+}
+
+const SESSION_KEY = "bp.api.session";
+const loadSession = (baseUrl: string): string | null => {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as {
+      baseUrl: string;
+      token: string;
+    } | null;
+    return s?.baseUrl === baseUrl ? s.token : null;
+  } catch {
+    return null;
+  }
+};
+const saveSession = (s: { baseUrl: string; token: string } | null) => {
+  try {
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* storage unavailable: the session lasts until reload */
+  }
+};
+
+type SessionState =
+  { kind: "checking" } | { kind: "signedOut"; ended: boolean } | { kind: "signedIn"; api: SignedInApi };
+
+/** Holds the API session: resumes a saved one, shows sign-in without one, and returns there when it ends. */
+function OpsApiSession({
+  baseUrl,
+  signIn,
+  children,
+}: {
+  baseUrl: string;
+  signIn: NonNullable<OpsProviderProps["signIn"]>;
+  children: ReactNode;
+}) {
+  const [state, setState] = useState<SessionState>({ kind: "checking" });
+  const [devSignIn, setDevSignIn] = useState(false);
+  const leaving = useRef(false);
+  const open = useCallback(
+    (token: string, me: Me) => {
+      saveSession({ baseUrl, token });
+      leaving.current = false;
+      const api = createSignedInApi({
+        baseUrl,
+        token,
+        me,
+        onSignedOut: () => {
+          saveSession(null);
+          setState({ kind: "signedOut", ended: !leaving.current });
+        },
+      });
+      setState({ kind: "signedIn", api });
+    },
+    [baseUrl]
+  );
+  useEffect(() => {
+    let active = true;
+    // The simulation console exists only beside the development sign-in, which production refuses.
+    listSignInMethods(baseUrl).then(
+      (m) => active && setDevSignIn(m.some((x) => x.provider === "dev")),
+      () => undefined
+    );
+    const token = loadSession(baseUrl);
+    if (!token) setState({ kind: "signedOut", ended: false });
+    else
+      whoAmI(baseUrl, token).then(
+        (me) => active && open(token, me),
+        (e: unknown) => {
+          if (!active) return;
+          const refused = isApiError(e) && e.code === "AUTH_REQUIRED";
+          if (refused) saveSession(null);
+          setState({ kind: "signedOut", ended: refused });
+        }
+      );
+    return () => {
+      active = false;
+    };
+  }, [baseUrl, open]);
+  // The console's world: the development provider signs each demo actor in, as the switcher did.
+  const devWorld = useMemo(
+    () => (devSignIn ? createRestApi({ baseUrl, customerActorId: ACTOR.customerA }) : null),
+    [baseUrl, devSignIn]
+  );
+  const signOut = useCallback(async () => {
+    if (state.kind !== "signedIn") return;
+    leaving.current = true;
+    await state.api.signOut();
+  }, [state]);
+  const me = state.kind === "signedIn" ? state.api.me.actor : null;
+  const actors = useMemo(() => (me ? [me] : []), [me]);
+  if (state.kind === "checking") return <div aria-busy="true" data-testid="app-starting" />;
+  if (state.kind === "signedOut") return <>{signIn({ baseUrl, ended: state.ended, onSignedIn: open })}</>;
+  return (
+    <OpsBody
+      key={state.api.me.user.id}
+      storageKey=""
+      api={state.api}
+      actors={actors}
+      simWorld={devWorld ?? state.api}
+      simAvailable={!!devWorld}
+      signOut={signOut}
+    >
+      {children}
+    </OpsBody>
+  );
+}
+
+const noSignOut = async () => {};
+
+function LocalOps({ storageKey, actorIds, children, api: injected, simUrl }: OpsProviderProps) {
   const api = useMemo(
     () => injected ?? getOpsApi(storageKey, resolveSimUrl(simUrl)),
     [injected, storageKey, simUrl]
   );
   const actors = useMemo(() => ACTORS.filter((a) => actorIds.includes(a.id)), [actorIds]);
+  return (
+    <OpsBody storageKey={storageKey} api={api} actors={actors} simWorld={api} simAvailable>
+      {children}
+    </OpsBody>
+  );
+}
+
+function OpsBody({
+  storageKey,
+  api,
+  actors,
+  simWorld,
+  simAvailable,
+  signOut = noSignOut,
+  children,
+}: {
+  storageKey: string;
+  api: MockApi;
+  actors: Actor[];
+  simWorld: MockApi;
+  simAvailable: boolean;
+  signOut?: () => Promise<void>;
+  children: ReactNode;
+}) {
+  const actorIds = useMemo(() => actors.map((a) => a.id), [actors]);
   const [actorId, setActorIdState] = useState(actors[0]!.id);
   const [locale, setLocaleState] = useState<Locale>("en");
   const [tick, setTick] = useState(0);
@@ -119,6 +302,7 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
+    if (!storageKey) return;
     try {
       const saved = sessionStorage.getItem(`${storageKey}.actor`);
       if (saved && actorIds.includes(saved)) setActorIdState(saved);
@@ -183,7 +367,7 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
   const actor = actors.find((a) => a.id === actorId) ?? actors[0]!;
   // Stable per actor, so refreshes keep data on screen while an actor switch clears it.
   const ops = useMemo(() => api.ops(actor.id), [api, actor.id]);
-  const sim = useMemo(() => api.ops(ACTOR.orgAdmin), [api]);
+  const sim = useMemo(() => simWorld.ops(ACTOR.orgAdmin), [simWorld]);
 
   const value = useMemo<OpsState>(() => {
     const t = createTranslator(locale);
@@ -200,6 +384,10 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
       ops,
       sim,
       sharedUrl: !hydrated ? undefined : isSharedApi(api) ? api.baseUrl : null,
+      account: isSignedInApi(api) ? { name: api.me.user.name } : null,
+      signOut,
+      simWorld,
+      simAvailable,
       ready: hydrated,
       locale,
       setLocale,
@@ -229,6 +417,9 @@ export function OpsProvider({ storageKey, actorIds, children, api: injected, sim
     toast,
     showToast,
     hydrated,
+    signOut,
+    simWorld,
+    simAvailable,
   ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

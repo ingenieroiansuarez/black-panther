@@ -759,6 +759,10 @@ export const es: Catalog = {
   "signin.noCustomer": "En este servidor no hay una cuenta de cliente para iniciar sesión.",
   "signin.unreachable": "No pudimos conectar con Black Panther. Revisa tu conexión y vuelve a intentarlo.",
   "signin.ended": "Tu sesión terminó. Inicia sesión de nuevo para continuar.",
+  "signin.leadOps": "Inicia sesión para ver y atender tu trabajo.",
+  "signin.continueAsRole": "Continuar como {name} · {role}",
+  "signin.noAccount": "En este servidor no hay una cuenta para esta app.",
+  "ops.signedInAs": "Sesión de {name} · {role}",
   "event.sections": "Secciones del espacio",
   "event.timeline": "Cronología",
   "event.chat": "Chat del equipo",
@@ -1009,6 +1013,8 @@ export const es: Catalog = {
   "ops.scenarios.title": "Ejecutor de escenarios",
   "ops.scenarios.intro":
     "Los escenarios del guion, ejecutados en el simulador compartido con una comprobación de cada paso y una repetición del diario.",
+  "ops.scenarios.onApi":
+    "El ejecutor de escenarios funciona en el simulador compartido; en la API llega más adelante. Mientras tanto usa la consola de simulación.",
   "ops.scenarios.needShared":
     "Los escenarios se ejecutan en el simulador compartido. Inícialo con pnpm dev:sim y abre esta página con ?sim=http://localhost:4000.",
   "ops.scenarios.available": "Listo",

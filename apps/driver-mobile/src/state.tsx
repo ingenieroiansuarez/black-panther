@@ -1,6 +1,20 @@
-import { ACTOR, ACTORS, createMockApi, isApiError, type MockApi, type OpsApi } from "@bp/api-client";
+import {
+  ACTOR,
+  ACTORS,
+  createMockApi,
+  createRestApi,
+  createSignedInApi,
+  isApiError,
+  isSignedInApi,
+  listSignInMethods,
+  resolveApiUrl,
+  whoAmI,
+  type MockApi,
+  type OpsApi,
+  type SignedInApi,
+} from "@bp/api-client";
 import { createHttpApi, isSharedApi, resolveSimUrl } from "@bp/simulator-sdk";
-import type { Actor } from "@bp/contracts";
+import type { Actor, Me } from "@bp/contracts";
 import {
   catalogs,
   createTranslator,
@@ -26,6 +40,8 @@ const LOCALE_KEY = "bp.locale";
 export type Tab = "work" | "history" | "profile";
 
 const DRIVERS: Actor[] = ACTORS.filter((a) => a.id === ACTOR.driverA || a.id === ACTOR.driverB);
+/** The demo drivers the sign-in screen offers under the development provider. */
+export const DRIVER_IDS: readonly string[] = DRIVERS.map((d) => d.id);
 
 interface DriverState {
   api: MockApi;
@@ -35,6 +51,13 @@ interface DriverState {
   sim: OpsApi;
   driver: Actor;
   switchDriver: () => void;
+  /** Who is signed in to the API; null on the simulator or in-app world, where the switcher picks a demo driver. */
+  account: { name: string } | null;
+  signOut: () => Promise<void>;
+  /** The world the simulation tools' "other actors" step acts in. */
+  simWorld: MockApi;
+  /** Simulation tools are offered on the API only beside the development sign-in, which production refuses. */
+  simAvailable: boolean;
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: Translate;
@@ -58,8 +81,162 @@ function getDefaultApi(): MockApi {
   return defaultApi;
 }
 
-export function DriverProvider({ children, api: injected }: { children: ReactNode; api?: MockApi }) {
-  const api = useMemo(() => injected ?? getDefaultApi(), [injected]);
+export type DriverSignInView = (p: {
+  baseUrl: string;
+  ended: boolean;
+  onSignedIn: (token: string, me: Me) => void;
+}) => ReactNode;
+
+/**
+ * Chooses the backend (docs/19_M6_PLAN.md M6.6c): the production API when EXPO_PUBLIC_API_URL or a
+ * local `?api=` (web) names one, behind sign-in; otherwise the shared simulator or the in-app world.
+ */
+export function DriverProvider({
+  children,
+  api: injected,
+  signIn,
+}: {
+  children: ReactNode;
+  api?: MockApi;
+  signIn?: DriverSignInView;
+}) {
+  const apiUrl = useMemo(
+    () => (injected ? null : resolveApiUrl(process.env.EXPO_PUBLIC_API_URL ?? null)),
+    [injected]
+  );
+  if (apiUrl && signIn)
+    return (
+      <DriverApiSession baseUrl={apiUrl} signIn={signIn}>
+        {children}
+      </DriverApiSession>
+    );
+  const api = injected ?? getDefaultApi();
+  return (
+    <DriverBody api={api} drivers={DRIVERS} simWorld={api} simAvailable>
+      {children}
+    </DriverBody>
+  );
+}
+
+const SESSION_KEY = "bp.api.session";
+const loadSession = (baseUrl: string): string | null => {
+  try {
+    const s = JSON.parse(globalThis.localStorage?.getItem(SESSION_KEY) ?? "null") as {
+      baseUrl: string;
+      token: string;
+    } | null;
+    return s?.baseUrl === baseUrl ? s.token : null;
+  } catch {
+    return null;
+  }
+};
+const saveSession = (s: { baseUrl: string; token: string } | null) => {
+  try {
+    if (s) globalThis.localStorage?.setItem(SESSION_KEY, JSON.stringify(s));
+    else globalThis.localStorage?.removeItem(SESSION_KEY);
+  } catch {
+    /* no storage (native): the session lasts while the app runs */
+  }
+};
+
+type SessionState =
+  { kind: "checking" } | { kind: "signedOut"; ended: boolean } | { kind: "signedIn"; api: SignedInApi };
+
+function DriverApiSession({
+  baseUrl,
+  signIn,
+  children,
+}: {
+  baseUrl: string;
+  signIn: DriverSignInView;
+  children: ReactNode;
+}) {
+  const [state, setState] = useState<SessionState>({ kind: "checking" });
+  const [devSignIn, setDevSignIn] = useState(false);
+  const leaving = useRef(false);
+  const open = useCallback(
+    (token: string, me: Me) => {
+      saveSession({ baseUrl, token });
+      leaving.current = false;
+      const api = createSignedInApi({
+        baseUrl,
+        token,
+        me,
+        onSignedOut: () => {
+          saveSession(null);
+          setState({ kind: "signedOut", ended: !leaving.current });
+        },
+      });
+      setState({ kind: "signedIn", api });
+    },
+    [baseUrl]
+  );
+  useEffect(() => {
+    let active = true;
+    listSignInMethods(baseUrl).then(
+      (m) => active && setDevSignIn(m.some((x) => x.provider === "dev")),
+      () => undefined
+    );
+    const token = loadSession(baseUrl);
+    if (!token) setState({ kind: "signedOut", ended: false });
+    else
+      whoAmI(baseUrl, token).then(
+        (me) => active && open(token, me),
+        (e: unknown) => {
+          if (!active) return;
+          const refused = isApiError(e) && e.code === "AUTH_REQUIRED";
+          if (refused) saveSession(null);
+          setState({ kind: "signedOut", ended: refused });
+        }
+      );
+    return () => {
+      active = false;
+    };
+  }, [baseUrl, open]);
+  const devWorld = useMemo(
+    () => (devSignIn ? createRestApi({ baseUrl, customerActorId: ACTOR.customerA }) : null),
+    [baseUrl, devSignIn]
+  );
+  const signOut = useCallback(async () => {
+    if (state.kind !== "signedIn") return;
+    leaving.current = true;
+    await state.api.signOut();
+  }, [state]);
+  const me = state.kind === "signedIn" ? state.api.me.actor : null;
+  const drivers = useMemo(() => (me ? [me] : []), [me]);
+  if (state.kind === "checking") return null;
+  if (state.kind === "signedOut") return <>{signIn({ baseUrl, ended: state.ended, onSignedIn: open })}</>;
+  return (
+    <DriverBody
+      key={state.api.me.user.id}
+      api={state.api}
+      drivers={drivers}
+      simWorld={devWorld ?? state.api}
+      simAvailable={!!devWorld}
+      signOut={signOut}
+    >
+      {children}
+    </DriverBody>
+  );
+}
+
+const noSignOut = async () => {};
+
+function DriverBody({
+  children,
+  api,
+  drivers,
+  simWorld,
+  simAvailable,
+  signOut = noSignOut,
+}: {
+  children: ReactNode;
+  api: MockApi;
+  drivers: Actor[];
+  simWorld: MockApi;
+  simAvailable: boolean;
+  signOut?: () => Promise<void>;
+}) {
   const [driverIdx, setDriverIdx] = useState(0);
   const [locale, setLocaleState] = useState<Locale>(defaultLocale);
   useEffect(() => {
@@ -84,9 +261,9 @@ export function DriverProvider({ children, api: injected }: { children: ReactNod
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const driver = DRIVERS[driverIdx]!;
+  const driver = drivers[driverIdx % drivers.length]!;
   const ops = useMemo(() => api.ops(driver.id), [api, driver.id]);
-  const sim = useMemo(() => api.ops(ACTOR.orgAdmin), [api]);
+  const sim = useMemo(() => simWorld.ops(ACTOR.orgAdmin), [simWorld]);
   const showToast = useCallback((m: string) => {
     setToast(m);
     clearTimeout(timer.current);
@@ -107,9 +284,9 @@ export function DriverProvider({ children, api: injected }: { children: ReactNod
     };
   }, [api, driver.id]);
   const switchDriver = useCallback(() => {
-    setDriverIdx((i) => (i + 1) % DRIVERS.length);
+    setDriverIdx((i) => (i + 1) % drivers.length);
     setTick((n) => n + 1);
-  }, []);
+  }, [drivers.length]);
 
   const value = useMemo<DriverState>(() => {
     const t = createTranslator(locale);
@@ -124,6 +301,10 @@ export function DriverProvider({ children, api: injected }: { children: ReactNod
       sim,
       driver,
       switchDriver,
+      account: isSignedInApi(api) ? { name: api.me.user.name } : null,
+      signOut,
+      simWorld,
+      simAvailable,
       locale,
       setLocale,
       t,
@@ -139,7 +320,22 @@ export function DriverProvider({ children, api: injected }: { children: ReactNod
       toast,
       showToast,
     };
-  }, [api, ops, sim, driver, switchDriver, locale, tab, tick, refresh, toast, showToast]);
+  }, [
+    api,
+    ops,
+    sim,
+    driver,
+    switchDriver,
+    signOut,
+    simWorld,
+    simAvailable,
+    locale,
+    tab,
+    tick,
+    refresh,
+    toast,
+    showToast,
+  ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
