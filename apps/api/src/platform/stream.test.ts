@@ -207,7 +207,7 @@ describe("live events (GET /events/stream)", () => {
     }
   });
 
-  it("a stock level keeps its own audience when its listing changes in the same batch", async () => {
+  it("a stock level keeps its own audience; customers hear only that availability changed", async () => {
     const who = await customer();
     const s = await listen(who.token);
     const store = await listen(await api.signIn(ACTOR.partnerHarbor));
@@ -226,8 +226,15 @@ describe("live events (GET /events/stream)", () => {
       await store.until(
         (f) => f.data?.topic === "inventory.adjusted" && f.data?.aggregateId === ITEM.tequila
       );
+      // The customer hears that what they can buy changed, never the store's count.
+      await s.until(
+        (f) => f.data?.topic === "catalog.availability_changed" && f.data?.aggregateId === ITEM.tequila
+      );
       await settle();
       expect(s.frames.filter((f) => f.data?.topic === "inventory.adjusted")).toEqual([]);
+      expect(s.frames.find((f) => f.data?.topic === "catalog.availability_changed")!.data).not.toHaveProperty(
+        "payload"
+      );
     } finally {
       s.close();
       store.close();
