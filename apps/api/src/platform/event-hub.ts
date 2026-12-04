@@ -104,6 +104,8 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
 export class EventHub {
   /** Undefined until the first tick reads where the published journal ends. */
   private last: number | undefined;
+  /** Bumped by reset(), so a tick that read the old journal does not move the new head. */
+  private generation = 0;
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   private readonly listeners = new Set<(events: Published[]) => void>();
@@ -152,11 +154,14 @@ export class EventHub {
   }
 
   /**
-   * The journal was emptied (POST /sim/reset): positions start again from 1, so the next tick reads
-   * the new head, and open streams end so their clients reconnect without a stale cursor.
+   * The journal was emptied (POST /sim/reset): positions start again from 1, so the hub reads from
+   * the start of the new journal (anything committed since the reset still reaches the streams), a
+   * tick already under way is discarded, and open streams end so their clients reconnect without a
+   * stale cursor.
    */
   reset(): void {
-    this.last = undefined;
+    this.last = 0;
+    this.generation++;
     for (const fn of [...this.resetListeners]) fn();
   }
 
@@ -170,17 +175,20 @@ export class EventHub {
   async tick(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    const generation = this.generation;
     try {
       while ((await drainOutbox(this.db, async () => undefined)) === 100);
       if (this.last === undefined) {
         const { rows } = await this.db.query<{ p: string | null }>("SELECT max(position) AS p FROM outbox");
-        this.last = Number(rows[0]?.p ?? 0);
+        if (generation === this.generation) this.last = Number(rows[0]?.p ?? 0);
         return;
       }
       for (;;) {
         const events = await eventsAfter(this.db, this.last, 500);
         if (!events.length) break;
         const published = await this.withAudience(events);
+        // A reset while this round read the old journal: the next tick starts on the new one.
+        if (generation !== this.generation) return;
         this.last = events[events.length - 1]!.position;
         for (const fn of this.listeners) fn(published);
         if (events.length < 500) break;

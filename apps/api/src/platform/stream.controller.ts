@@ -53,7 +53,20 @@ export class StreamController {
     const send = (e: Published) => {
       if (e.position <= sent) return;
       sent = e.position;
-      if (!concerns(p.actor, e, mine)) return;
+      if (!concerns(p.actor, e, mine)) {
+        // A store's stock count is its own, but what customers can buy changed: they hear only that
+        // the item's availability changed, so a cart or planner open on it refetches (ADR-029 §9).
+        if (e.aggregateType !== "Inventory") return;
+        const data = {
+          position: e.position,
+          topic: "catalog.availability_changed",
+          aggregateType: "CatalogItem",
+          aggregateId: e.aggregateId,
+          occurredAt: e.occurredAt,
+        };
+        res.write(`id: ${e.position}\nevent: change\ndata: ${JSON.stringify(data)}\n\n`);
+        return;
+      }
       const data = journal
         ? {
             position: e.position,
