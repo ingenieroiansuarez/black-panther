@@ -1,2 +1,2 @@
 export * from "./components";
-export { theme, useReducedMotion } from "./theme";
+export { fonts, theme, useReducedMotion, useWebFonts } from "./theme";

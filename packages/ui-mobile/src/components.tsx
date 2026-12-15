@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { theme, useReducedMotion } from "./theme";
 
-const { color, radius, spacing, typography, minTapTarget } = theme;
+const { color, radius, spacing, typography, minTapTarget, fonts } = theme;
 
 /* ---------- Button ---------- */
 
@@ -367,23 +367,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "transparent",
   },
-  btn_primary: { backgroundColor: color.brand.pink },
+  btn_primary: {
+    backgroundColor: color.brand.pink,
+    shadowColor: color.brand.pink,
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+  },
   btn_secondary: { backgroundColor: "transparent", borderColor: color.border.default },
   btn_tertiary: { backgroundColor: "transparent" },
   btn_destructive: { backgroundColor: color.status.danger },
   btnDisabled: { opacity: 0.55 },
   btnPressed: { opacity: 0.85 },
-  btnText: { fontWeight: "600", fontSize: typography.size.md },
+  btnText: { fontFamily: fonts.body, fontWeight: "800", fontSize: typography.size.md },
   field: { gap: spacing(1.5) },
-  fieldLabel: { color: color.text.primary, fontWeight: "600" },
+  fieldLabel: { fontFamily: fonts.body, color: color.text.primary, fontWeight: "600" },
   input: {
     minHeight: minTapTarget,
     borderWidth: 1,
     borderColor: color.border.default,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     backgroundColor: color.bg.surface,
     color: color.text.primary,
-    paddingHorizontal: spacing(3),
+    fontFamily: fonts.body,
+    paddingHorizontal: spacing(4),
   },
   hint: { color: color.text.secondary, fontSize: typography.size.sm },
   error: { color: color.status.danger, fontSize: typography.size.sm },
@@ -402,16 +409,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.lg,
     overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.6,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
   },
-  media: { height: 120, backgroundColor: color.bg.raised, padding: spacing(3) },
+  media: { height: 120, backgroundColor: "#2A0F20", padding: spacing(3) },
   cardBody: { padding: spacing(4), gap: spacing(2) },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing(2) },
-  title: { color: color.text.primary, fontSize: typography.size.lg, fontWeight: "700" },
+  title: {
+    fontFamily: fonts.body,
+    color: color.text.primary,
+    fontSize: typography.size.md,
+    fontWeight: "800",
+  },
   titleSm: { color: color.text.primary, fontWeight: "600" },
   body: { color: color.text.primary },
   secondary: { color: color.text.secondary, fontSize: typography.size.sm },
   overline: { color: color.text.accent, fontSize: typography.size.sm, textTransform: "uppercase" },
-  price: { color: color.brand.gold, fontWeight: "700" },
+  price: {
+    fontFamily: fonts.display,
+    color: color.brand.gold,
+    fontWeight: "900",
+    fontSize: typography.size.lg + 2,
+  },
   qty: { color: color.text.primary, minWidth: 24, textAlign: "center", fontWeight: "700" },
   cartLine: {
     flexDirection: "row",
@@ -422,7 +443,7 @@ const styles = StyleSheet.create({
     borderBottomColor: color.border.default,
   },
   proposal: { padding: spacing(5), gap: spacing(3), borderColor: color.brand.pink },
-  backdrop: { flex: 1, backgroundColor: "rgba(8,5,10,0.75)", justifyContent: "center", padding: spacing(4) },
+  backdrop: { flex: 1, backgroundColor: "rgba(7,5,10,0.8)", justifyContent: "center", padding: spacing(4) },
   sheet: { backgroundColor: color.bg.surface, borderRadius: radius.xl, padding: spacing(6), gap: spacing(4) },
   skeletonLine: { height: 14, borderRadius: radius.sm, backgroundColor: color.bg.raised, marginBottom: 10 },
   empty: { alignItems: "center", gap: spacing(3), padding: spacing(8) },

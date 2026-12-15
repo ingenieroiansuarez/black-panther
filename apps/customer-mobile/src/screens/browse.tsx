@@ -1,8 +1,8 @@
 import type { CatalogItem, ItemKind } from "@bp/contracts";
 import { greetingKey } from "@bp/i18n";
-import { Button, LoadingSkeleton, ProductCard, StatusBadge } from "@bp/ui-mobile";
+import { Button, LoadingSkeleton, ProductCard, StatusBadge, theme } from "@bp/ui-mobile";
 import { useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useApp, useAsync } from "../state";
 import { ErrorState, H1, H2, Notice, P, Row, Screen, s, usePriceLabel, useProviders } from "../ui";
 
@@ -70,17 +70,43 @@ export function HomeScreen() {
   ] as const;
   return (
     <Screen testID="home">
+      <View style={hero.stage} accessible={false} importantForAccessibility="no-hide-descendants">
+        {[280, 250, 220, 190, 160, 130, 100].map((size) => (
+          <View
+            key={size}
+            style={[
+              hero.glow,
+              {
+                width: size,
+                height: size,
+                borderRadius: size / 2,
+                right: -70 + (280 - size) / 2,
+                top: (280 - size) / 2 - 20,
+                opacity: 0.06,
+              },
+            ]}
+          />
+        ))}
+        <Text style={hero.mega}>{t("home.heroMega1")}</Text>
+        <Text style={[hero.mega, hero.neon]}>{t("home.heroMega2")}</Text>
+      </View>
       <Notice>{t(greetingKey(new Date().getHours()))}</Notice>
       <H1>{t("home.heroTitle")}</H1>
       <P>{t("home.heroBody")}</P>
-      {entries.map((e) => (
+      <Text style={hero.ticker} accessible={false} importantForAccessibility="no">
+        {t("home.ticker")}
+      </Text>
+      {entries.map((e, i) => (
         <Pressable
           key={e.key}
           accessibilityRole="button"
           onPress={e.go}
-          style={s.card}
+          style={({ pressed }) => [s.card, pressed && hero.pressed]}
           testID={`entry-${e.key}`}
         >
+          <Text style={hero.num} accessible={false} importantForAccessibility="no">
+            {String(i + 1).padStart(2, "0")}
+          </Text>
           <Text style={s.cardTitle}>{t(`home.entry.${e.key}.title`)}</Text>
           <Notice>{t(`home.entry.${e.key}.body`)}</Notice>
         </Pressable>
@@ -174,3 +200,48 @@ export function ItemScreen({ id }: { id: string }) {
     </Screen>
   );
 }
+
+const { color, fonts } = theme;
+/** Home hero, direction A "Medianoche neón": giant display lines, the second one lit like neon. */
+const hero = StyleSheet.create({
+  stage: { paddingTop: 8, paddingBottom: 4, position: "relative" },
+  glow: {
+    position: "absolute",
+    backgroundColor: color.brand.pink,
+  },
+  mega: {
+    fontFamily: fonts.display,
+    fontSize: 92,
+    lineHeight: 84,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    color: color.text.primary,
+  },
+  neon: {
+    color: color.brand.pink,
+    textShadowColor: color.brand.pink,
+    textShadowRadius: 18,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  ticker: {
+    fontFamily: fonts.display,
+    fontWeight: "700",
+    fontSize: 16,
+    textTransform: "uppercase",
+    color: color.brand.gold,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: color.border.default,
+  },
+  num: {
+    position: "absolute",
+    right: 12,
+    top: -6,
+    fontFamily: fonts.display,
+    fontWeight: "900",
+    fontSize: 72,
+    color: color.border.default,
+  },
+  pressed: { borderColor: color.brand.pink, transform: [{ scale: 0.99 }] },
+});
