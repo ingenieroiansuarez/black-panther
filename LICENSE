@@ -1,0 +1,42 @@
+Copyright (c) 2026 Ian Suarez. All rights reserved.
+
+PROPRIETARY AND CONFIDENTIAL SOFTWARE LICENSE
+
+This repository and everything in it (source code, documentation, designs,
+images, mascot artwork, copy, data, specifications and any other material,
+together the "Software") is the exclusive property of the copyright holder.
+
+The Software is NOT open source. Although the repository may be publicly
+visible, no license or right is granted to any person, except the limited
+viewing permitted by the hosting platform's terms of service.
+
+Without the prior written permission of the copyright holder, you may not:
+
+  1. copy, reproduce or download the Software, in whole or in part, for any
+     purpose other than viewing it on the hosting platform;
+  2. modify, translate, adapt or create derivative works based on it;
+  3. distribute, publish, sublicense, sell, rent, lease or otherwise make it
+     available to any third party;
+  4. use it, or any part of it, in any product, service, website or
+     application, whether commercial or not;
+  5. use it to train, fine-tune or evaluate machine-learning or AI models;
+  6. remove or alter any copyright, trademark or proprietary notice.
+
+BRAND AND MASCOT. The product name, logos, the pink panther mascot character
+and its artwork, color identity and other brand elements are proprietary to
+the copyright holder. Nothing in this repository grants any right to use them.
+
+CONTRIBUTIONS. Any contribution submitted to this repository is assigned to
+the copyright holder and may be used without restriction or compensation,
+unless agreed otherwise in writing.
+
+THIRD-PARTY COMPONENTS. Third-party open-source dependencies remain under
+their own licenses; this notice does not change those licenses.
+
+DISCLAIMER. THE SOFTWARE IS A PROTOTYPE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+Any use not expressly permitted in writing is prohibited and may give rise
+to civil and criminal liability. For permission requests, contact the
+copyright holder through the repository owner's GitHub profile.
