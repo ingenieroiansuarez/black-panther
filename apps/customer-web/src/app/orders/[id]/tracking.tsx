@@ -7,8 +7,18 @@ const STOPS = ["pickup", "onTheWay", "dropoff"] as const;
 /** Schematic route in a 340×120 box: two cubic segments; the car is placed on it by `pointOnRoute`. */
 const ROUTE = "M12 96 C 80 100, 90 40, 170 60 S 260 100, 328 36";
 const SEGMENTS = [
-  [[12, 96], [80, 100], [90, 40], [170, 60]],
-  [[170, 60], [250, 80], [260, 100], [328, 36]],
+  [
+    [12, 96],
+    [80, 100],
+    [90, 40],
+    [170, 60],
+  ],
+  [
+    [170, 60],
+    [250, 80],
+    [260, 100],
+    [328, 36],
+  ],
 ] as const;
 
 function pointOnRoute(progress: number): { x: number; y: number } {
