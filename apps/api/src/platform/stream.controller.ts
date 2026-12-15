@@ -108,6 +108,7 @@ export class StreamController {
       if (closed) return;
       closed = true;
       clearInterval(ping);
+      clearTimeout(limit);
       off();
       offReset();
       res.end();
@@ -133,9 +134,12 @@ export class StreamController {
         else end();
       });
     }, PING_MS);
+    // Under a host's maximum response time, end first: the client reconnects from its cursor.
+    const limit = this.hub.streamMaxMs ? setTimeout(() => end(), this.hub.streamMaxMs) : undefined;
     req.on("close", () => {
       closed = true;
       clearInterval(ping);
+      clearTimeout(limit);
       off();
       offReset();
     });

@@ -137,6 +137,11 @@ export function streamChanges(opts: {
     } catch {
       /* a notice without a readable body still means "refetch" */
     }
+    // The stream says where it starts, so a reconnect before any event resumes there, not at a new head.
+    if (event === "hello" && cursor === undefined) {
+      const at = (parsed as { cursor?: unknown }).cursor;
+      if (typeof at === "number" && Number.isSafeInteger(at)) cursor = at;
+    }
     opts.onChange({ ...parsed, kind: event });
   };
 

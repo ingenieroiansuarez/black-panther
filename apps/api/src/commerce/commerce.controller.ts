@@ -126,7 +126,7 @@ export class CommerceController {
     };
     return this.idempotent(res, user, key, correlationId, { op: "checkout.create", ...lower }, async (c) => ({
       status: 201,
-      body: { data: await repo.createCheckout(c, user, lower, this.sim.take("STOCK_DROP")) },
+      body: { data: await repo.createCheckout(c, user, lower, await this.sim.take("STOCK_DROP", c)) },
     }));
   }
 

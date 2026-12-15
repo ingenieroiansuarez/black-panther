@@ -21,7 +21,8 @@ import { rateLimit, type RateLimits } from "./http/rate-limit";
 import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
 import { StreamController } from "./platform/stream.controller";
-import { Simulation, timeoutFault } from "./simulation/simulation";
+import { Simulation, simulationState } from "./simulation/simulation";
+import { sweepOnRequests } from "./platform/sweeper";
 import { ClockController, SimulationController } from "./simulation/simulation.controller";
 
 @Module({})
@@ -81,6 +82,11 @@ export async function createApp(
     demoAccessCode?: string | null;
     rateLimits?: RateLimits;
     trustProxy?: number;
+    /**
+     * Serverless hosting (ADR-031): no process outlives its requests, so expiry runs on requests,
+     * writes are published right after they answer, and live streams end before the host's limit.
+     */
+    serverless?: { streamMaxMs: number };
   } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
@@ -88,7 +94,8 @@ export async function createApp(
     opts.authProvider === "dev" ? new DevAuthAdapter(db, opts.demoAccessCode ?? null) : new NoAuthAdapter();
   // Publishes the outbox and feeds /events/stream; stopped when the app closes.
   const hub = new EventHub(db, logger, opts.eventPollMs);
-  const sim = new Simulation(opts.simulation ?? false);
+  const sim = new Simulation(opts.simulation ?? false, db);
+  if (opts.serverless) hub.streamMaxMs = opts.serverless.streamMaxMs;
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.register(db, logger, auth, hub, sim),
     {
@@ -111,7 +118,17 @@ export async function createApp(
       maxAge: 600,
     });
   if (opts.rateLimits) app.use(rateLimit(opts.rateLimits));
-  if (sim.enabled) app.use(timeoutFault(sim));
+  // The shared virtual clock and pending faults, read before anything else uses "now".
+  if (sim.enabled) app.use(simulationState(sim, logger));
+  if (opts.serverless) {
+    app.use(sweepOnRequests(db, logger));
+    // Publish what a write committed as soon as it answers, rather than at the next poll.
+    app.use((req: { method: string }, res: { on: (e: string, f: () => void) => void }, next: () => void) => {
+      if (req.method !== "GET" && req.method !== "OPTIONS" && req.method !== "HEAD")
+        res.on("finish", () => void hub.tick());
+      next();
+    });
+  }
   app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");
   app.useGlobalFilters(new ErrorEnvelopeFilter(logger));
