@@ -72,7 +72,7 @@ main:focus {
   align-items: center;
   gap: 16px;
   padding: 10px 16px;
-  background: rgba(16, 12, 20, 0.92);
+  background: rgba(7, 5, 10, 0.86);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--bp-color-border-default);
 }
@@ -86,8 +86,10 @@ main:focus {
 }
 .brand__name {
   font-family: var(--bp-font-display);
-  font-weight: 700;
-  font-size: var(--bp-font-size-lg);
+  font-weight: 900;
+  font-size: 22px;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
 }
 .topnav {
   display: flex;
@@ -95,8 +97,10 @@ main:focus {
   flex: 1;
 }
 .topnav a {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 44px;
   padding: 0 12px;
   border-radius: var(--bp-radius-pill);
@@ -104,10 +108,27 @@ main:focus {
   color: var(--bp-color-text-secondary);
   font-weight: 600;
 }
+.topnav a {
+  transition: color var(--bp-duration-base) var(--bp-easing-standard);
+}
+.topnav__icon {
+  display: none;
+}
 .topnav a:hover,
 .topnav a[aria-current="page"] {
   color: var(--bp-color-text-primary);
-  background: var(--bp-color-bg-surface);
+}
+/* neon underline under the current section */
+.topnav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--bp-color-brand-pink);
+  box-shadow: 0 0 10px var(--bp-color-brand-pink);
 }
 .topbar__end {
   display: flex;
@@ -132,8 +153,27 @@ main:focus {
   min-width: 44px;
   min-height: 44px;
   border-radius: 50%;
-  background: var(--bp-color-bg-surface);
+  border: 1px solid var(--bp-color-border-default);
+  background: transparent;
+  color: var(--bp-color-text-primary);
   text-decoration: none;
+  transition:
+    border-color var(--bp-duration-base) var(--bp-easing-standard),
+    color var(--bp-duration-base) var(--bp-easing-standard);
+}
+.cart-link:hover,
+.icon-link:hover {
+  border-color: var(--bp-color-brand-pink);
+  color: var(--bp-color-brand-pink);
+}
+.cart-link {
+  background: var(--bp-color-brand-pink);
+  border-color: var(--bp-color-brand-pink);
+  color: var(--bp-color-text-on-brand);
+}
+.cart-link:hover {
+  color: var(--bp-color-text-on-brand);
+  box-shadow: var(--bp-shadow-glow-pink);
 }
 .cart-link__count {
   position: absolute;
@@ -143,7 +183,7 @@ main:focus {
   height: 20px;
   padding: 0 5px;
   border-radius: 10px;
-  background: var(--bp-color-brand-pink);
+  background: var(--bp-color-brand-gold);
   color: var(--bp-color-text-on-brand);
   font-size: 12px;
   font-weight: 700;
@@ -171,8 +211,20 @@ main:focus {
     right: 0;
     justify-content: space-around;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    background: var(--bp-color-bg-surface);
+    background: rgba(14, 10, 18, 0.97);
     border-top: 1px solid var(--bp-color-border-default);
+  }
+  .topnav__icon {
+    display: block;
+  }
+  .topnav a[aria-current="page"] {
+    color: var(--bp-color-brand-pink);
+  }
+  .topnav a[aria-current="page"]::after {
+    top: 0;
+    bottom: auto;
+    left: 30%;
+    right: 30%;
   }
   .topnav {
     gap: 4px;
@@ -186,8 +238,11 @@ main:focus {
     justify-content: center;
     padding: 0 2px;
     text-align: center;
-    /* 13px keeps "Delivery" and "Services" apart at 390 px */
-    font-size: 13px;
+    flex-direction: column;
+    gap: 3px;
+    padding-top: 6px;
+    /* 11px keeps "Delivery" and "Services" apart at 390 px under their icons */
+    font-size: 11px;
     line-height: 1.15;
   }
 }
@@ -976,7 +1031,6 @@ main:focus {
 
 /* ---------- M5.2 ---------- */
 .icon-link {
-  color: var(--bp-color-text-primary);
   font-size: 18px;
 }
 .search-bar {
@@ -1061,25 +1115,61 @@ main:focus {
 }
 .route {
   position: relative;
-  height: 12px;
-  margin: 16px 8px 8px;
-  border-radius: 6px;
-  background: var(--bp-color-bg-raised);
+  height: 140px;
+  margin: 16px 0 8px;
+  border-radius: var(--bp-radius-lg);
   border: 1px solid var(--bp-color-border-default);
+  background:
+    linear-gradient(var(--bp-color-border-default) 1px, transparent 1px) 0 0 / 100% 35px,
+    linear-gradient(90deg, var(--bp-color-border-default) 1px, transparent 1px) 0 0 / 56px 100%,
+    radial-gradient(120% 90% at 80% 0%, #1d0f1b, var(--bp-color-bg-canvas));
+  background-blend-mode: soft-light, soft-light, normal;
+  overflow: hidden;
 }
-.route__fill {
-  height: 100%;
-  border-radius: 6px;
-  background: var(--bp-color-brand-pink);
-  transition: width var(--bp-duration-base) var(--bp-easing-standard);
+.route__svg {
+  position: absolute;
+  inset: 10px;
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
+  overflow: visible;
+}
+.route__svg path {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--bp-duration-reveal) var(--bp-easing-out);
+}
+.route__base {
+  stroke: var(--bp-color-border-strong);
+  stroke-width: 2;
+  stroke-dasharray: 2 4;
+}
+.route__glow {
+  stroke: var(--bp-color-brand-pink);
+  stroke-width: 10;
+  opacity: 0.35;
+  filter: blur(4px);
+}
+.route__neon {
+  stroke: var(--bp-color-brand-pink-hover);
+  stroke-width: 3;
+}
+.route__end {
+  fill: var(--bp-color-brand-gold);
+}
+.route__end--home {
+  fill: none;
+  stroke: var(--bp-color-brand-gold);
+  stroke-width: 2.5;
 }
 .route__car {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  color: var(--bp-color-brand-gold);
-  font-size: 20px;
-  transition: left var(--bp-duration-base) var(--bp-easing-standard);
+  transition: transform var(--bp-duration-reveal) var(--bp-easing-out);
+}
+.route__car-halo {
+  fill: rgba(255, 79, 163, 0.25);
+}
+.route__car-dot {
+  fill: var(--bp-color-brand-pink);
+  filter: drop-shadow(0 0 6px var(--bp-color-brand-pink));
 }
 .route__stops {
   display: flex;
@@ -1091,7 +1181,7 @@ main:focus {
   color: var(--bp-color-text-secondary);
 }
 @media (prefers-reduced-motion: reduce) {
-  .route__fill,
+  .route__svg path,
   .route__car {
     transition: none;
   }
