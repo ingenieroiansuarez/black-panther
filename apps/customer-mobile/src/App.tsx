@@ -1,6 +1,6 @@
 import type { CustomerApi } from "@bp/api-client";
 import { itemCount } from "@bp/domain";
-import { theme } from "@bp/ui-mobile";
+import { theme, useWebFonts } from "@bp/ui-mobile";
 import { StatusBar } from "expo-status-bar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { CatalogScreen, HomeScreen, ItemScreen } from "./screens/browse";
@@ -13,7 +13,7 @@ import { SupportScreen, TicketScreen } from "./screens/support";
 import { WorkspaceScreen } from "./screens/workspace";
 import { AppProvider, useApp, useAsync, type Route, type Tab } from "./state";
 
-const { color, spacing, typography, minTapTarget } = theme;
+const { color, spacing, typography, minTapTarget, fonts } = theme;
 
 function CurrentScreen() {
   const { route: r } = useApp();
@@ -73,6 +73,7 @@ const TAB_OF: Record<Route["name"], Tab> = {
 };
 
 function Shell() {
+  useWebFonts();
   const { api, t, route, canGoBack, back, reset, navigate, cart, toast, locale, setLocale, live } = useApp();
   const feed = useAsync(() => api.listNotifications(), [api, live, route]);
   const unread = feed.data?.unread ?? 0;
@@ -163,6 +164,7 @@ function Shell() {
             style={st.tab}
             testID={`tab-${x.tab}`}
           >
+            <View style={[st.tabBar, active === x.tab && st.tabBarOn]} />
             <Text style={[st.tabText, active === x.tab && st.tabActive]}>{x.label}</Text>
           </Pressable>
         ))}
@@ -182,8 +184,9 @@ export function App({ api }: { api?: CustomerApi } = {}) {
 const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas, paddingTop: spacing(10) },
   banner: {
-    color: color.text.onBrand,
-    backgroundColor: color.brand.gold,
+    fontFamily: fonts.body,
+    color: color.text.accent,
+    backgroundColor: color.bg.raised,
     textAlign: "center",
     fontSize: typography.size.xs,
     paddingVertical: spacing(1),
@@ -195,10 +198,21 @@ const st = StyleSheet.create({
     paddingHorizontal: spacing(4),
     minHeight: minTapTarget + spacing(2),
   },
-  brand: { color: color.brand.pink, fontSize: typography.size.lg, fontWeight: "700" },
+  brand: {
+    fontFamily: fonts.display,
+    color: color.text.primary,
+    fontSize: 24,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
   headerActions: { flexDirection: "row", alignItems: "center", gap: spacing(3) },
   headerBtn: { minHeight: minTapTarget, minWidth: minTapTarget, justifyContent: "center" },
-  headerText: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700" },
+  headerText: {
+    fontFamily: fonts.body,
+    color: color.text.primary,
+    fontSize: typography.size.md,
+    fontWeight: "700",
+  },
   body: { flex: 1 },
   toast: {
     position: "absolute",
@@ -216,11 +230,30 @@ const st = StyleSheet.create({
     flexDirection: "row",
     borderTopWidth: 1,
     borderTopColor: color.border.default,
-    backgroundColor: color.bg.surface,
+    backgroundColor: "rgba(14,10,18,0.98)",
     paddingBottom: spacing(5),
   },
+  tabBar: {
+    position: "absolute",
+    top: 0,
+    width: 28,
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: "transparent",
+  },
+  tabBarOn: {
+    backgroundColor: color.brand.pink,
+    shadowColor: color.brand.pink,
+    shadowOpacity: 1,
+    shadowRadius: 8,
+  },
   tab: { flex: 1, minHeight: minTapTarget + spacing(3), alignItems: "center", justifyContent: "center" },
-  tabText: { color: color.text.secondary, fontSize: typography.size.xs, fontWeight: "700" },
+  tabText: {
+    fontFamily: fonts.body,
+    color: color.text.secondary,
+    fontSize: typography.size.xs,
+    fontWeight: "700",
+  },
   tabActive: { color: color.brand.pink },
 });
 

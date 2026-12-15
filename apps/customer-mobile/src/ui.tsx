@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useApp, useAsync } from "./state";
 
-const { color, spacing, typography, radius, minTapTarget } = theme;
+const { color, spacing, typography, radius, minTapTarget, fonts } = theme;
 
 export function Screen({ children, testID }: { children: ReactNode; testID?: string }) {
   return (
@@ -184,15 +184,34 @@ export const orderTone = (st: OrderState): StatusTone =>
 export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg.canvas },
   screenContent: { padding: spacing(4), paddingBottom: spacing(10), gap: spacing(3) },
-  h1: { color: color.text.primary, fontSize: typography.size.xl, fontWeight: "700" },
-  h2: { color: color.text.primary, fontSize: typography.size.lg, fontWeight: "700", marginTop: spacing(2) },
-  p: {
+  h1: {
+    fontFamily: fonts.display,
     color: color.text.primary,
+    fontSize: typography.size.xxl - 4,
+    lineHeight: typography.size.xxl - 2,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
+  h2: {
+    fontFamily: fonts.display,
+    color: color.text.primary,
+    fontSize: typography.size.xl - 2,
+    fontWeight: "900",
+    marginTop: spacing(2),
+  },
+  p: {
+    fontFamily: fonts.body,
+    color: color.text.secondary,
     fontSize: typography.size.md,
     lineHeight: typography.size.md * 1.5,
     flexShrink: 1,
   },
-  notice: { color: color.text.secondary, fontSize: typography.size.sm, lineHeight: typography.size.sm * 1.5 },
+  notice: {
+    fontFamily: fonts.body,
+    color: color.text.secondary,
+    fontSize: typography.size.sm,
+    lineHeight: typography.size.sm * 1.5,
+  },
   strong: { color: color.text.accent, fontSize: typography.size.lg, fontWeight: "700" },
   panel: {
     borderWidth: 1,
@@ -220,12 +239,19 @@ export const s = StyleSheet.create({
   card: {
     backgroundColor: color.bg.surface,
     borderRadius: radius.lg,
+    overflow: "hidden",
     padding: spacing(4),
     gap: spacing(1),
     borderWidth: 1,
     borderColor: color.border.default,
   },
-  cardTitle: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700" },
+  cardTitle: {
+    fontFamily: fonts.display,
+    color: color.text.primary,
+    fontSize: typography.size.xl - 4,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
   bubble: {
     borderWidth: 1,
     borderColor: color.border.default,

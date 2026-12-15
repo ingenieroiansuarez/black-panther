@@ -1,7 +1,7 @@
 "use client";
 
 import type { BookingState, CatalogItem, OrderState } from "@bp/contracts";
-import { Button, EmptyState, LoadingSkeleton, ProductCard, type StatusTone } from "@bp/ui-web";
+import { Button, EmptyState, Icon, LoadingSkeleton, ProductCard, type StatusTone } from "@bp/ui-web";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -125,11 +125,15 @@ export function CatalogGrid({
             onAction={() =>
               item.kind === "PACKAGE" ? router.push(`/events/new?package=${item.id}`) : void add(item)
             }
+            art={{ kind: item.kind, seed: item.id }}
+            extra={
+              <Link className="card-link" href={`/items/${item.id}`}>
+                {t("catalog.viewDetails")}
+                <span className="bp-visually-hidden">: {item.title}</span>
+                <Icon name="arrowRight" />
+              </Link>
+            }
           />
-          <Link className="card-link" href={`/items/${item.id}`}>
-            {t("catalog.viewDetails")}
-            <span className="bp-visually-hidden">: {item.title}</span>
-          </Link>
         </div>
       ))}
     </div>

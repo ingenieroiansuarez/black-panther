@@ -497,12 +497,31 @@ main:focus {
   gap: 16px;
   padding: 20px;
   border-radius: var(--bp-radius-lg);
-  background: var(--bp-color-bg-surface);
-  border: 1px solid var(--bp-color-border-default);
+  margin-top: 24px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(255, 79, 163, 0.18), transparent 45%), var(--bp-color-bg-surface);
+  border: 1px solid var(--bp-color-border-strong);
+  box-shadow:
+    var(--bp-shadow-card),
+    0 20px 60px -30px rgba(255, 79, 163, 0.55);
 }
 .cart-summary strong {
   color: var(--bp-color-brand-gold);
-  font-size: var(--bp-font-size-xl);
+  font-family: var(--bp-font-display);
+  font-weight: 900;
+  font-size: var(--bp-font-size-xxl);
+  line-height: 1;
+}
+@media (min-width: 900px) {
+  .cart-summary {
+    position: sticky;
+    bottom: 16px;
+    z-index: 2;
+  }
+}
+.cart-group h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .ai-form {
@@ -580,12 +599,13 @@ main:focus {
 }
 .detail__media {
   aspect-ratio: 1;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   border-radius: var(--bp-radius-xl);
-  background:
-    radial-gradient(circle at 30% 30%, rgba(242, 139, 189, 0.3), transparent 60%), var(--bp-color-bg-surface);
+  background: var(--bp-color-bg-surface);
   border: 1px solid var(--bp-color-border-default);
+  box-shadow:
+    var(--bp-shadow-card),
+    0 30px 80px -40px rgba(255, 79, 163, 0.6);
 }
 .detail__body {
   display: grid;
@@ -598,8 +618,10 @@ main:focus {
 }
 .detail__price {
   color: var(--bp-color-brand-gold);
-  font-weight: 700;
-  font-size: var(--bp-font-size-xl);
+  font-family: var(--bp-font-display);
+  font-weight: 900;
+  font-size: var(--bp-font-size-xxl);
+  line-height: 1;
 }
 .detail__actions {
   display: flex;
@@ -1239,4 +1261,126 @@ main:focus {
 }
 .signin__lang select {
   width: auto;
+}
+
+/* Page titles (direction A): giant display type with a neon underline */
+main > h1:first-child {
+  font-size: clamp(44px, 7vw, 88px);
+  line-height: 0.9;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  margin: 8px 0 16px;
+  animation: page-title-in var(--bp-duration-reveal, 900ms) var(--bp-easing-out) both;
+}
+main > h1:first-child::after {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 4px;
+  margin-top: 16px;
+  border-radius: 2px;
+  background: var(--bp-color-brand-pink);
+  box-shadow: var(--bp-shadow-glow-pink);
+}
+main > h1:first-child + .lede {
+  font-size: var(--bp-font-size-lg);
+  max-width: 56ch;
+  margin-bottom: 24px;
+}
+@keyframes page-title-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Details link inside a product card */
+.bp-product__extra .card-link {
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.bp-product__extra .card-link:hover {
+  color: var(--bp-color-brand-pink-hover);
+}
+.bp-product__extra .card-link svg {
+  transition: transform var(--bp-duration-base) var(--bp-easing-out);
+}
+.bp-product__extra .card-link:hover svg {
+  transform: translateX(4px);
+}
+
+/* Secondary actions as outlined pills */
+.row-links a {
+  padding: 0 18px;
+  border: 1px solid var(--bp-color-border-strong);
+  border-radius: 999px;
+  color: var(--bp-color-text-primary);
+  font-weight: 700;
+  text-decoration: none;
+  transition:
+    border-color var(--bp-duration-base) var(--bp-easing-out),
+    box-shadow var(--bp-duration-base) var(--bp-easing-out);
+}
+.row-links a:hover {
+  border-color: var(--bp-color-brand-pink);
+  box-shadow: var(--bp-shadow-glow-pink);
+}
+.grid {
+  gap: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main > h1:first-child {
+    animation: none;
+  }
+  .bp-product__extra .card-link svg,
+  .row-links a {
+    transition: none;
+  }
+  .bp-product__extra .card-link:hover svg {
+    transform: none;
+  }
+}
+
+/* Item detail title follows the display scale */
+.detail__body h1 {
+  font-size: clamp(36px, 5vw, 64px);
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+/* 404: lost in the night */
+.lost {
+  min-height: 60vh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 16px;
+}
+.lost__code {
+  margin: 0;
+  font-family: var(--bp-font-display);
+  font-weight: 900;
+  font-size: clamp(120px, 26vw, 300px);
+  line-height: 0.8;
+  color: var(--bp-color-brand-pink);
+}
+main > .lost h1.lost__title {
+  margin: 0;
+  font-size: clamp(36px, 6vw, 72px);
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+.lost .bp-btn {
+  gap: 10px;
+  text-decoration: none;
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "./Button";
+import { ProductArt, type ProductArtKind } from "./ProductArt";
 import { StatusBadge } from "./StatusBadge";
 
 export interface ProductCardProps {
@@ -19,6 +20,10 @@ export interface ProductCardProps {
   unavailableLabel?: string;
   unavailable?: boolean;
   media?: ReactNode;
+  /** Without an image, draw generated neon art for this kind and seed. */
+  art?: { kind: ProductArtKind; seed: string };
+  /** Extra content at the bottom of the card, e.g. a details link. */
+  extra?: ReactNode;
   testId?: string;
 }
 
@@ -35,6 +40,8 @@ export function ProductCard({
   unavailable,
   unavailableLabel,
   media,
+  art,
+  extra,
   testId,
 }: ProductCardProps) {
   return (
@@ -43,6 +50,8 @@ export function ProductCard({
         {media ??
           (imageUrl ? (
             <img src={imageUrl} alt={imageAlt} />
+          ) : art ? (
+            <ProductArt kind={art.kind} seed={art.seed} />
           ) : (
             <div className="bp-product__placeholder" aria-hidden="true" />
           ))}
@@ -61,6 +70,7 @@ export function ProductCard({
             </Button>
           )}
         </div>
+        {extra ? <div className="bp-product__extra">{extra}</div> : null}
       </div>
     </article>
   );
