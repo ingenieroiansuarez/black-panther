@@ -63,6 +63,7 @@ export default function EventsPage() {
               actionLabel={t("catalog.customize")}
               actionAccessibleLabel={`${t("catalog.customize")}: ${p.title}`}
               onAction={() => router.push(`/events/new?package=${p.id}`)}
+              art={{ kind: "PACKAGE", seed: p.id }}
             />
           ))}
         </div>

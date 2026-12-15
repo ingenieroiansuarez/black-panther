@@ -2,6 +2,7 @@ export * from "./components/Button";
 export * from "./components/TextField";
 export * from "./components/StatusBadge";
 export * from "./components/ProductCard";
+export * from "./components/ProductArt";
 export * from "./components/CartLine";
 export * from "./components/AIProposalCard";
 export * from "./components/Modal";

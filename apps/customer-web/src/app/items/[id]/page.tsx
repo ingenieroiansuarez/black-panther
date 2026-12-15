@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, LoadingSkeleton, PantherMark, StatusBadge } from "@bp/ui-web";
+import { Button, LoadingSkeleton, ProductArt, StatusBadge } from "@bp/ui-web";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -25,7 +25,7 @@ export default function ItemPage() {
   return (
     <article className="detail" data-testid="item-detail">
       <div className="detail__media" aria-hidden="true">
-        <PantherMark label="" size={96} />
+        <ProductArt kind={item.kind} seed={item.id} />
       </div>
       <div className="detail__body">
         <StatusBadge tone="brand" label={t(`catalog.kind.${item.kind}`)} />
