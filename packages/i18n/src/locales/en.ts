@@ -34,6 +34,9 @@ export const en = {
   "home.entry.events.body": "Packages and a step-by-step planner for private events.",
   "home.entry.ai.title": "Panther AI",
   "home.entry.ai.body": "Describe your night. Get a draft plan you approve.",
+  "home.heroMega1": "Own the",
+  "home.heroMega2": "Night",
+  "home.ticker": "Delivery now or scheduled ✦ Bartenders ✦ DJs ✦ Private events ✦",
   "home.featured": "Featured tonight",
   "home.recommendedServices": "Popular professionals",
 

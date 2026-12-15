@@ -1,4 +1,4 @@
-import { color, motion, radius, spacingBase, typography } from "./tokens";
+import { color, motion, radius, shadow, spacingBase, typography } from "./tokens";
 
 function flatten(prefix: string, obj: Record<string, unknown>, out: Record<string, string>): void {
   for (const [k, v] of Object.entries(obj)) {
@@ -18,7 +18,10 @@ export function cssVariables(): Record<string, string> {
   out["--bp-font-body"] = typography.fontFamily.body;
   out["--bp-space"] = `${spacingBase}px`;
   for (const [k, v] of Object.entries(motion.duration)) out[`--bp-duration-${k}`] = `${v}ms`;
-  out["--bp-easing-standard"] = motion.easing.standard;
+  for (const [k, v] of Object.entries(motion.easing)) out[`--bp-easing-${k}`] = v;
+  flatten("--bp-shadow", shadow, out);
+  out["--bp-line-height-display"] = String(typography.lineHeight.display);
+  out["--bp-letter-spacing-display"] = typography.letterSpacing.display;
   return out;
 }
 

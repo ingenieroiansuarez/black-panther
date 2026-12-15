@@ -32,6 +32,9 @@ export const es: Catalog = {
   "home.entry.events.body": "Paquetes y un planificador paso a paso para eventos privados.",
   "home.entry.ai.title": "Panther AI",
   "home.entry.ai.body": "Describe tu noche. Recibe un plan borrador que tú apruebas.",
+  "home.heroMega1": "Toda la",
+  "home.heroMega2": "Noche",
+  "home.ticker": "Entrega ahora o programada ✦ Bartenders ✦ DJs ✦ Eventos privados ✦",
   "home.featured": "Destacados esta noche",
   "home.recommendedServices": "Profesionales populares",
 

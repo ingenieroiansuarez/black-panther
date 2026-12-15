@@ -192,3 +192,11 @@ Status PROPOSED.
 (5) **The client address behind a proxy.** Railway's edge proxy sits in front of the API, so `TRUST_PROXY=1` tells the API to take the client address from the one hop it trusts. Left at 0 (the default) every caller would share the proxy's address and one person could exhaust everyone's limit.
 (6) **The API runs from source.** The API starts with `tsx src/main.ts`, as in development and CI, so `tsx` is a runtime dependency; its build step is the type check. Migrations run on start, and Railway's health check waits for `/v1/health/ready` (database reachable) before it sends traffic.
 Status PROPOSED.
+
+## ADR-031: Visual direction "Medianoche neón" and design tokens v2 (D1)
+
+(1) **Decision.** On 2026-12-15 the product owner paused the backend work (M6.7) to give the whole demo a finished look first, and picked direction A, "Medianoche neón", out of three explored on an interactive canvas (A neon editorial, B liquid gold, C Art Deco club). The brand colors stay black, pink and gold (docs/08); A deepens the black (`#07050A`), makes pink brighter so it reads as emitted light (`#FF4FA3`, used for glow), and keeps gold (`#E8C15A`) as the second accent.
+(2) **Type.** Display is Big Shoulders Display (condensed, 900) for headings, prices and the giant kinetic hero lines; body is Manrope. Both come from Google Fonts, loaded once in each web app's root layout from `typography.webFontsHref`; the fallback stacks keep every screen readable without them. The Expo apps keep system fonts until their own redesign slice.
+(3) **Motion and depth.** Tokens add easing `out` (entrances, never ease-in), `spring`, a `reveal` duration, glow shadows and `.bp-display`, `.bp-neon-text`, `.bp-reveal` utilities. Depth comes from layering (type behind and in front of an object), glow and pointer parallax, all of it off under `prefers-reduced-motion`. Every text pair stays at WCAG AA, checked by the token tests.
+(4) **Rollout.** One slice per pull request: D1 tokens, shared kits and the customer web home; then customer web screens, customer mobile, the ops apps (partners, professionals, admin) and driver. Copy stays in the i18n catalogs.
+Status ACCEPTED (direction chosen by the product owner).
