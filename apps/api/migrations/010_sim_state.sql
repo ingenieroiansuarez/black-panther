@@ -1,4 +1,4 @@
--- M6.7 serverless hosting (ADR-031): the development simulation's state lives in the database, not
+-- M6.7 serverless hosting (ADR-032): the development simulation's state lives in the database, not
 -- in one process, so every API instance reads the same virtual clock and pending faults, and an
 -- instance notices a reset another instance made. The /sim reset keeps sim_state (and bumps the
 -- journal epoch); it empties sim_faults with every other table.

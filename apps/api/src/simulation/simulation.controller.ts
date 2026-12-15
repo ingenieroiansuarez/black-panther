@@ -167,7 +167,7 @@ export class SimulationController {
   async reset(@CurrentPrincipal() p: Principal) {
     this.control(p);
     const epoch = await this.db.tx(async (c) => {
-      // sim_state survives (ADR-031): its journal epoch tells other API instances the journal restarted.
+      // sim_state survives (ADR-032): its journal epoch tells other API instances the journal restarted.
       const { rows } = await c.query<{ t: string }>(
         "SELECT quote_ident(tablename) AS t FROM pg_tables WHERE schemaname = current_schema() AND tablename NOT IN ('schema_migrations', 'sim_state')"
       );

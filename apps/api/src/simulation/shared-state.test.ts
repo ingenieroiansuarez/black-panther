@@ -3,7 +3,7 @@ import { ACTOR } from "@bp/api-client";
 import { client, demoDatabase, startApi } from "../testing";
 
 /**
- * ADR-031: serverless hosting runs several short-lived API instances over one database. The
+ * ADR-032: serverless hosting runs several short-lived API instances over one database. The
  * simulation's clock and faults, and the journal's resets, must look the same from every instance.
  */
 const db = await demoDatabase();
@@ -37,7 +37,7 @@ async function readUntilEnd(base: string, token: string, ms = 5000) {
   };
 }
 
-describe("the simulation shared by several API instances (ADR-031)", () => {
+describe("the simulation shared by several API instances (ADR-032)", () => {
   it("moving the clock on one instance moves it on the others", async () => {
     const admin = await as(one, ACTOR.orgAdmin);
     const customer = await as(two, ACTOR.customerA);

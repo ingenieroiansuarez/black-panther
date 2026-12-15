@@ -8,7 +8,7 @@ import type { Logger } from "../platform/logger";
 /**
  * The development simulation's state (docs/03 "Simulation"): the virtual clock's offset and the
  * faults injected from the apps' simulation panels, waiting to be consumed. Both live in the
- * database (sim_state, sim_faults; ADR-031), so any number of API instances, including short-lived
+ * database (sim_state, sim_faults; ADR-032), so any number of API instances, including short-lived
  * serverless ones, share them. Only the /sim routes change them, and those routes exist only with
  * SIMULATION=1, which config refuses in production; otherwise the clock stays the wall clock.
  */

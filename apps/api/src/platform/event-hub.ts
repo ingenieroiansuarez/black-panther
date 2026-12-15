@@ -107,7 +107,7 @@ export class EventHub {
   /** Bumped by reset(), so a tick that read the old journal does not move the new head. */
   private generation = 0;
   /**
-   * The journal epoch in sim_state when this hub last looked (ADR-031). A /sim reset handled by
+   * The journal epoch in sim_state when this hub last looked (ADR-032). A /sim reset handled by
    * another API instance bumps it; this hub then starts over as if the reset had been its own.
    */
   private epoch: number | undefined;

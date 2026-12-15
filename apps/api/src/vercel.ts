@@ -6,7 +6,7 @@ import { Database } from "./db/database";
 import { Logger } from "./platform/logger";
 
 /**
- * The API as one Vercel Function (ADR-031). Each instance builds the app once and serves every
+ * The API as one Vercel Function (ADR-032). Each instance builds the app once and serves every
  * request it receives; the database is migrated and seeded by the build (db/setup-cli.ts), never
  * here. A failed start is retried on the next request instead of leaving the instance broken.
  */

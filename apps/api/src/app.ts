@@ -83,7 +83,7 @@ export async function createApp(
     rateLimits?: RateLimits;
     trustProxy?: number;
     /**
-     * Serverless hosting (ADR-031): no process outlives its requests, so expiry runs on requests,
+     * Serverless hosting (ADR-032): no process outlives its requests, so expiry runs on requests,
      * writes are published right after they answer, and live streams end before the host's limit.
      */
     serverless?: { streamMaxMs: number };

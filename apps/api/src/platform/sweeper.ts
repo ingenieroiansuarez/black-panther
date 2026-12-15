@@ -21,7 +21,7 @@ export async function sweepExpired(db: Database, logger: Logger): Promise<void> 
 }
 
 /**
- * For hosts without a long-running process (serverless functions, ADR-031): the sweep runs on
+ * For hosts without a long-running process (serverless functions, ADR-032): the sweep runs on
  * incoming requests, at most once per interval per instance, after the request's own work is
  * routed, so a demo that someone is using expires what is due. Nothing is due while nobody uses it.
  */

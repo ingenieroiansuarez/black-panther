@@ -4,7 +4,7 @@ import { Database } from "./database";
 import { migrate } from "./migrate";
 
 /**
- * Prepares the database before a serverless deployment goes live (ADR-031): applies pending
+ * Prepares the database before a serverless deployment goes live (ADR-032): applies pending
  * migrations and, with SEED_DEMO=1, loads the demo world into an empty database. Functions never
  * migrate on start. Migrations hold a session lock, so this prefers DATABASE_URL_UNPOOLED (a direct
  * connection) when the host also gives a pooled DATABASE_URL.

@@ -1,5 +1,5 @@
 /* global process, console */
-// Builds the API for Vercel (ADR-031) with the Build Output API: one Node.js function serving every
+// Builds the API for Vercel (ADR-032) with the Build Output API: one Node.js function serving every
 // path. Production builds first migrate and, with SEED_DEMO=1, seed the database (src/db/setup-cli.ts),
 // so the functions never migrate on start. Run from apps/api: `node scripts/vercel-build.mjs`.
 import { execFileSync } from "node:child_process";
