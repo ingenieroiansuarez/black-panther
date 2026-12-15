@@ -22,16 +22,17 @@ export async function sweepExpired(db: Database, logger: Logger): Promise<void> 
 
 /**
  * For hosts without a long-running process (serverless functions, ADR-032): the sweep runs on
- * incoming requests, at most once per interval per instance, after the request's own work is
- * routed, so a demo that someone is using expires what is due. Nothing is due while nobody uses it.
+ * incoming requests, at most once per interval per instance, so a demo that someone is using expires
+ * what is due. Nothing is due while nobody uses it. The request waits for the sweep: work left
+ * running after a response can be frozen with the instance before it commits.
  */
 export function sweepOnRequests(db: Database, logger: Logger, everyMs = 60_000) {
   let last = 0;
-  return (_req: Request, _res: Response, next: NextFunction): void => {
+  return async (_req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const now = Date.now();
     if (now - last >= everyMs) {
       last = now;
-      void sweepExpired(db, logger);
+      await sweepExpired(db, logger);
     }
     next();
   };

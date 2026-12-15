@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- SSE frames are inspected loosely in tests. */
 import { ACTOR } from "@bp/api-client";
 import { client, demoDatabase, startApi } from "../testing";
 

@@ -13,10 +13,24 @@ import type { Logger } from "../platform/logger";
  * SIMULATION=1, which config refuses in production; otherwise the clock stays the wall clock.
  */
 export class Simulation {
+  /** The newest clock state this instance has applied: within one epoch the offset only grows. */
+  private seen = { epoch: -1, offset: 0 };
+
   constructor(
     readonly enabled: boolean,
     private readonly db?: Database
   ) {}
+
+  /**
+   * Applies a clock state read from the database unless it is older than one already applied, so a
+   * slow read that started before an advance or a reset cannot move this instance's clock back.
+   */
+  private apply(epoch: number, offset: number): void {
+    const { epoch: e, offset: o } = this.seen;
+    if (epoch < e || (epoch === e && offset < o)) return;
+    this.seen = { epoch, offset };
+    clock.set(offset);
+  }
 
   private get store(): Database {
     if (!this.db) throw new Error("The simulation needs a database");
@@ -47,28 +61,30 @@ export class Simulation {
    */
   async sync(consume: FaultKind | null = null): Promise<boolean> {
     if (!this.enabled) return false;
-    const { rows } = await this.store.query<{ offset: number; taken: number }>(
+    const { rows } = await this.store.query<{ epoch: number; offset: number; taken: number }>(
       `WITH f AS (
          DELETE FROM sim_faults WHERE id = (
            SELECT id FROM sim_faults WHERE kind = $1 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
          RETURNING id)
-       SELECT s.clock_offset_minutes AS offset, (SELECT count(*) FROM f)::int AS taken
+       SELECT s.journal_epoch AS epoch, s.clock_offset_minutes AS offset,
+              (SELECT count(*) FROM f)::int AS taken
          FROM sim_state s WHERE s.id = 1`,
       [consume]
     );
-    clock.set(rows[0]?.offset ?? 0);
+    if (rows[0]) this.apply(rows[0].epoch, rows[0].offset);
     return (rows[0]?.taken ?? 0) > 0;
   }
 
   /** Moves the shared clock forward and returns the new offset. */
   async advance(minutes: number): Promise<number> {
-    const { rows } = await this.store.query<{ offset: number }>(
-      "UPDATE sim_state SET clock_offset_minutes = clock_offset_minutes + $1 WHERE id = 1 RETURNING clock_offset_minutes AS offset",
+    const { rows } = await this.store.query<{ epoch: number; offset: number }>(
+      `UPDATE sim_state SET clock_offset_minutes = clock_offset_minutes + $1 WHERE id = 1
+       RETURNING journal_epoch AS epoch, clock_offset_minutes AS offset`,
       [minutes]
     );
-    const offset = rows[0]?.offset ?? 0;
-    clock.set(offset);
-    return offset;
+    const row = rows[0] ?? { epoch: this.seen.epoch, offset: 0 };
+    this.apply(row.epoch, row.offset);
+    return row.offset;
   }
 
   /**
@@ -80,8 +96,10 @@ export class Simulation {
     const { rows } = await q.query<{ epoch: number }>(
       "UPDATE sim_state SET clock_offset_minutes = 0, journal_epoch = journal_epoch + 1 WHERE id = 1 RETURNING journal_epoch AS epoch"
     );
+    const epoch = rows[0]?.epoch ?? 0;
+    this.seen = { epoch, offset: 0 };
     clock.reset();
-    return rows[0]?.epoch ?? 0;
+    return epoch;
   }
 }
 
