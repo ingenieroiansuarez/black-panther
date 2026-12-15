@@ -8,7 +8,9 @@ import {
   LoadingSkeleton,
   StatusBadge,
   TextField,
+  fonts,
   theme,
+  useWebFonts,
   type StatusTone,
 } from "@bp/ui-mobile";
 import { StatusBar } from "expo-status-bar";
@@ -117,6 +119,9 @@ function WorkScreen() {
           accessibilityLabel={t("driver.availability")}
           accessibilityState={{ checked: status.online }}
           trackColor={{ true: color.brand.pink, false: color.border.default }}
+          thumbColor={status.online ? color.text.primary : color.text.muted}
+          // react-native-web reads activeThumbColor for the on state; native ignores it.
+          {...({ activeThumbColor: color.text.primary } as object)}
           testID="availability"
         />
       </View>
@@ -450,6 +455,7 @@ function SimTools() {
 function Shell() {
   const { t, tab, setTab, toast, locale, setLocale, driver, switchDriver, account, simAvailable } =
     useDriver();
+  useWebFonts();
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "work", label: t("driver.tab.work") },
     { id: "history", label: t("driver.tab.history") },
@@ -514,6 +520,7 @@ function Shell() {
             style={st.tab}
             testID={`tab-${x.id}`}
           >
+            <View style={[st.tabBar, tab === x.id && st.tabBarOn]} />
             <Text style={[st.tabText, tab === x.id && st.tabActive]}>{x.label}</Text>
           </Pressable>
         ))}
@@ -538,8 +545,9 @@ export function Root() {
 const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas, paddingTop: spacing(10) },
   banner: {
-    color: color.text.onBrand,
-    backgroundColor: color.brand.gold,
+    color: color.brand.gold,
+    backgroundColor: color.bg.raised,
+    fontFamily: fonts.body,
     textAlign: "center",
     fontSize: typography.size.xs,
     paddingVertical: spacing(1),
@@ -551,24 +559,50 @@ const st = StyleSheet.create({
     paddingHorizontal: spacing(4),
     minHeight: minTapTarget + spacing(2),
   },
-  brand: { color: color.brand.pink, fontSize: typography.size.lg, fontWeight: "700" },
+  brand: {
+    color: color.text.primary,
+    fontFamily: fonts.display,
+    fontSize: typography.size.xl,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
   headerBtn: {
     minHeight: minTapTarget,
     minWidth: minTapTarget,
     justifyContent: "center",
     paddingHorizontal: spacing(1),
   },
-  headerText: { color: color.text.primary, fontSize: typography.size.sm, fontWeight: "700" },
+  headerText: {
+    color: color.text.primary,
+    fontFamily: fonts.body,
+    fontSize: typography.size.sm,
+    fontWeight: "700",
+  },
   body: { flex: 1 },
   content: { padding: spacing(4), paddingBottom: spacing(10), gap: spacing(3) },
-  h2: { color: color.text.primary, fontSize: typography.size.lg, fontWeight: "700", marginTop: spacing(2) },
+  h2: {
+    color: color.text.primary,
+    fontFamily: fonts.display,
+    fontSize: typography.size.xl,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+    marginTop: spacing(2),
+  },
   p: {
     color: color.text.primary,
+    fontFamily: fonts.body,
     fontSize: typography.size.md,
     lineHeight: typography.size.md * 1.5,
     flexShrink: 1,
   },
-  muted: { color: color.text.secondary, fontSize: typography.size.sm, lineHeight: typography.size.sm * 1.5 },
+  muted: {
+    color: color.text.secondary,
+    fontFamily: fonts.body,
+    fontSize: typography.size.sm,
+    lineHeight: typography.size.sm * 1.5,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -589,8 +623,20 @@ const st = StyleSheet.create({
     gap: spacing(2),
     borderWidth: 1,
     borderColor: color.border.default,
+    shadowColor: "#000",
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
   },
-  cardTitle: { color: color.text.primary, fontSize: typography.size.md, fontWeight: "700", flexShrink: 1 },
+  cardTitle: {
+    color: color.text.primary,
+    fontFamily: fonts.display,
+    fontSize: typography.size.lg,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+    flexShrink: 1,
+  },
   verify: {
     gap: spacing(2),
     padding: spacing(3),
@@ -626,6 +672,25 @@ const st = StyleSheet.create({
     paddingBottom: spacing(5),
   },
   tab: { flex: 1, minHeight: minTapTarget + spacing(3), alignItems: "center", justifyContent: "center" },
-  tabText: { color: color.text.secondary, fontSize: typography.size.sm, fontWeight: "700" },
+  tabBar: {
+    position: "absolute",
+    top: 0,
+    width: 28,
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: "transparent",
+  },
+  tabBarOn: {
+    backgroundColor: color.brand.pink,
+    shadowColor: color.brand.pink,
+    shadowOpacity: 1,
+    shadowRadius: 8,
+  },
+  tabText: {
+    color: color.text.secondary,
+    fontFamily: fonts.body,
+    fontSize: typography.size.sm,
+    fontWeight: "700",
+  },
   tabActive: { color: color.brand.pink },
 });
