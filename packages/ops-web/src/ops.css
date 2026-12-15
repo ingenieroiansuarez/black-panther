@@ -495,3 +495,186 @@ code {
   display: grid;
   gap: 8px;
 }
+
+/* ---------------------------------------------------------------------------
+ * Direction A, "Medianoche neón" (ADR-031) for the operations portals.
+ * Same night palette as the customer apps, tuned for long working sessions:
+ * neon is kept for state (active tab, focus, live counts), not decoration.
+ * ------------------------------------------------------------------------- */
+body {
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(255, 79, 163, 0.1), transparent 60%),
+    radial-gradient(900px 400px at -10% 110%, rgba(232, 193, 90, 0.06), transparent 60%),
+    var(--bp-color-bg-canvas);
+  background-attachment: fixed;
+}
+.ops-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(7, 5, 10, 0.86);
+  backdrop-filter: blur(12px);
+}
+.ops-brand__name {
+  font-size: var(--bp-font-size-lg);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--bp-color-text-primary);
+}
+.ops-brand__app {
+  font-size: var(--bp-font-size-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.ops-nav {
+  gap: 2px;
+  scrollbar-width: thin;
+}
+.ops-nav a {
+  position: relative;
+  font-weight: 600;
+  transition:
+    color var(--bp-duration-base) var(--bp-easing-out),
+    background var(--bp-duration-base) var(--bp-easing-out);
+}
+.ops-nav a[aria-current="page"] {
+  background: transparent;
+  box-shadow: none;
+}
+.ops-nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bp-color-brand-pink);
+  box-shadow: var(--bp-shadow-glow-pink);
+}
+.ops-nav a:hover:not([aria-current="page"]) {
+  background: var(--bp-color-bg-raised);
+}
+
+h1 {
+  font-size: clamp(32px, 4vw, 48px);
+  line-height: 0.95;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* KPI tiles: big display numbers, neon edge on hover */
+.ops-tile a {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 18px 16px;
+  border-radius: var(--bp-radius-lg);
+  background: linear-gradient(180deg, var(--bp-color-bg-raised), var(--bp-color-bg-surface));
+  box-shadow: var(--bp-shadow-card);
+  transition:
+    transform var(--bp-duration-slow) var(--bp-easing-out),
+    border-color var(--bp-duration-slow) var(--bp-easing-out),
+    box-shadow var(--bp-duration-slow) var(--bp-easing-out);
+}
+.ops-tile a::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--bp-color-brand-gold);
+  opacity: 0.5;
+  transition: opacity var(--bp-duration-base) var(--bp-easing-out);
+}
+.ops-tile a:hover,
+.ops-tile a:focus-visible {
+  transform: translateY(-2px);
+  box-shadow:
+    var(--bp-shadow-card),
+    0 16px 40px -24px rgba(255, 79, 163, 0.55);
+}
+.ops-tile a:hover::before,
+.ops-tile a:focus-visible::before {
+  background: var(--bp-color-brand-pink);
+  opacity: 1;
+}
+.ops-tile__value {
+  font-family: var(--bp-font-display);
+  font-size: clamp(40px, 4vw, 56px);
+  font-weight: 900;
+  line-height: 0.9;
+}
+.ops-tile__label {
+  font-size: var(--bp-font-size-sm);
+}
+.ops-stat,
+.ops-stats > div {
+  border-radius: var(--bp-radius-lg);
+  background: linear-gradient(180deg, var(--bp-color-bg-raised), var(--bp-color-bg-surface));
+  box-shadow: var(--bp-shadow-card);
+}
+.ops-stat dd,
+.ops-stats dd {
+  font-family: var(--bp-font-display);
+  font-weight: 900;
+  font-size: var(--bp-font-size-xxl);
+  line-height: 1;
+  color: var(--bp-color-brand-gold);
+}
+
+/* Work cards and tables */
+.ops-card {
+  background: linear-gradient(180deg, var(--bp-color-bg-raised), var(--bp-color-bg-surface));
+  box-shadow: var(--bp-shadow-card);
+  transition: border-color var(--bp-duration-base) var(--bp-easing-out);
+}
+.ops-card:hover,
+.ops-card:focus-within {
+  border-color: var(--bp-color-border-strong);
+}
+.ops-table th {
+  font-size: var(--bp-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bp-color-text-secondary);
+  background: var(--bp-color-bg-raised);
+}
+.ops-table tbody tr {
+  transition: background var(--bp-duration-fast) var(--bp-easing-out);
+}
+.ops-table tbody tr:hover {
+  background: rgba(255, 79, 163, 0.05);
+}
+
+/* Simulation console: clearly a dev tool, not product UI */
+.ops-sim {
+  background:
+    repeating-linear-gradient(135deg, rgba(232, 193, 90, 0.04) 0 10px, transparent 10px 20px),
+    var(--bp-color-bg-surface);
+}
+.ops-sim h2 {
+  color: var(--bp-color-brand-gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-nav a,
+  .ops-tile a,
+  .ops-tile a::before,
+  .ops-card,
+  .ops-table tbody tr {
+    transition: none;
+  }
+  .ops-tile a:hover,
+  .ops-tile a:focus-visible {
+    transform: none;
+  }
+}
