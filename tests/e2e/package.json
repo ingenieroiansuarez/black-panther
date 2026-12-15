@@ -2,6 +2,7 @@
   "name": "@bp/e2e-cross-app",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "lint": "eslint specs api-specs playwright.config.ts playwright.api.config.ts teardown.ts",

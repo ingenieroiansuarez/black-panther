@@ -2,6 +2,7 @@
   "name": "@bp/api-client",
   "version": "0.2.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

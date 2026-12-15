@@ -45,3 +45,9 @@ docs/ contracts/ PROMPTS/  Engineering handoff V1 (source of truth)
 ```
 
 Current milestone status: [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
+
+## License
+
+Copyright (c) 2026 Ian Suarez. All rights reserved.
+
+This is proprietary software, **not open source**. The repository being publicly visible does not grant any right to copy, modify, distribute or use the code, designs, brand or mascot. See [`LICENSE`](LICENSE) for the full terms.
