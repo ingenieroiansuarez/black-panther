@@ -21,7 +21,9 @@ a {
 h1,
 h2 {
   font-family: var(--bp-font-display);
-  line-height: 1.2;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.005em;
 }
 h1 {
   font-size: var(--bp-font-size-xl);

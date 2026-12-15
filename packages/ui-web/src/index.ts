@@ -8,3 +8,4 @@ export * from "./components/Modal";
 export * from "./components/LoadingSkeleton";
 export * from "./components/EmptyState";
 export * from "./components/PantherMark";
+export * from "./components/Icon";
