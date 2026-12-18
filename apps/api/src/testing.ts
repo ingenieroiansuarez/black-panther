@@ -60,6 +60,7 @@ export async function startApi(
     demoAccessCode?: string | null;
     rateLimits?: { perMinute: number; signInPerMinute: number };
     trustProxy?: number;
+    serverless?: { streamMaxMs: number };
   } = {}
 ) {
   const lines: Record<string, unknown>[] = [];

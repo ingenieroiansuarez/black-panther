@@ -72,7 +72,7 @@ export class SimulationController {
   async advance(@CurrentPrincipal() p: Principal, @CorrelationId() cid: string, @Body() body: unknown) {
     this.control(p);
     const { minutes } = parseInput(Minutes, body);
-    clock.advance(minutes);
+    await this.sim.advance(minutes);
     await this.db.tx(async (c) => {
       await audit(c, {
         actorId: p.actor.id,
@@ -153,9 +153,9 @@ export class SimulationController {
 
   @Post("faults")
   @HttpCode(204)
-  inject(@CurrentPrincipal() p: Principal, @Body() body: unknown) {
+  async inject(@CurrentPrincipal() p: Principal, @Body() body: unknown) {
     this.control(p);
-    this.sim.inject(parseInput(Fault, body).kind);
+    await this.sim.inject(parseInput(Fault, body).kind);
   }
 
   /**
@@ -166,15 +166,15 @@ export class SimulationController {
   @HttpCode(204)
   async reset(@CurrentPrincipal() p: Principal) {
     this.control(p);
-    await this.db.tx(async (c) => {
+    const epoch = await this.db.tx(async (c) => {
+      // sim_state survives (ADR-032): its journal epoch tells other API instances the journal restarted.
       const { rows } = await c.query<{ t: string }>(
-        "SELECT quote_ident(tablename) AS t FROM pg_tables WHERE schemaname = current_schema() AND tablename <> 'schema_migrations'"
+        "SELECT quote_ident(tablename) AS t FROM pg_tables WHERE schemaname = current_schema() AND tablename NOT IN ('schema_migrations', 'sim_state')"
       );
       await c.query(`TRUNCATE ${rows.map((r) => r.t).join(", ")} RESTART IDENTITY CASCADE`);
       await seedDemoWorld(c);
+      return this.sim.reset(c);
     });
-    clock.reset();
-    this.sim.clear();
-    this.hub.reset();
+    this.hub.reset(epoch);
   }
 }

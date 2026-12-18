@@ -10,7 +10,45 @@ docker compose -f infra/docker-compose.yml up -d
 
 It listens on 127.0.0.1:5432 with trust authentication, so it must never be exposed beyond the developer machine.
 
-## Railway staging (ADR-030)
+## Vercel demo (ADR-032)
+
+The public demo runs for free: seven Vercel projects on the Hobby plan, all built from this repository's `main` branch, and PostgreSQL on a Supabase free project. Each project's **Root Directory** is its app, and the app's `vercel.json` holds the rest (build command, output, which builds to skip).
+
+| Vercel project              | Root directory           | Serves                                                   |
+| --------------------------- | ------------------------ | -------------------------------------------------------- |
+| black-panther-api           | `apps/api`               | The API as one function. Health check `/v1/health/ready` |
+| black-panther-customer      | `apps/customer-web`      | Customer web (Next.js)                                   |
+| black-panther-partners      | `apps/partners-web`      | Partner portal                                           |
+| black-panther-professionals | `apps/professionals-web` | Professional portal                                      |
+| black-panther-admin         | `apps/admin-web`         | Control Center                                           |
+| black-panther-app           | `apps/customer-mobile`   | Customer app, Expo web build                             |
+| black-panther-driver        | `apps/driver-mobile`     | Driver app, Expo web build                               |
+
+Each project answers at `https://<project>.vercel.app`. Builds run only for production deployments that change the app, `packages/` or the lockfile.
+
+### The API
+
+`node scripts/vercel-build.mjs` (from `apps/api`) migrates the database and seeds the demo world when it is empty (production builds only), then bundles `src/vercel.ts` into `.vercel/output` (Build Output API): one Node.js 22 function for every path, at most 300 seconds per response. Variables (Production):
+
+| Variable                                                              | Value                                                                             |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                        | Supabase transaction pooler, port 6543, as role `bp_api` (`bp_api.<project ref>`) |
+| `DATABASE_URL_UNPOOLED`                                               | The same through the session pooler, port 5432: migrations hold a session lock    |
+| `NODE_ENV`, `AUTH_PROVIDER`, `SEED_DEMO`, `SIMULATION`, `TRUST_PROXY` | `staging`, `dev`, `1`, `1`, `1`, as on Railway below                              |
+| `DEMO_ACCESS_CODE`                                                    | The code people type to enter the demo; change it and redeploy to cut access      |
+| `CORS_ORIGINS`                                                        | The six app domains, e.g. `https://black-panther-customer.vercel.app,...`         |
+
+The role `bp_api` owns the schema `bp` (its `search_path`), so the API's tables stay out of the `public` schema that Supabase's Data API publishes. The Supabase pooler host is the one the project's **Connect** panel shows (`aws-2-us-east-1.pooler.supabase.com` for this project).
+
+The four Next.js apps take `NEXT_PUBLIC_API_URL` and the two Expo apps `EXPO_PUBLIC_API_URL`, both `https://black-panther-api.vercel.app`, read at build time.
+
+### What it costs
+
+Nothing. Hobby never bills: past its monthly allowance (4 active CPU hours, 360 GB-hours of function memory, 1M calls, 100 GB transfer) the projects pause until the next month. Hobby is for non-commercial use; a commercial launch moves to a paid plan. Supabase pauses a free project after a week without use; restore it from the Supabase dashboard and the demo comes back with its data.
+
+## Railway staging (ADR-030, being replaced)
+
+Railway hosted the demo before ADR-032; its services are deleted once the product owner agrees.
 
 The public demo runs on Railway: one project, one `staging` environment, no copy per pull request. Pull requests keep their tests in GitHub Actions.
 

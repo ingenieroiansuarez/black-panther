@@ -28,6 +28,28 @@ const until = async (ok: () => boolean) => {
 };
 
 describe("streamChanges", () => {
+  it("resumes where the stream started when it ended before any event (a host's time limit)", async () => {
+    const urls: string[] = [];
+    const f = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      if (urls.length === 1) return sse(['event: hello\ndata: {"cursor":41}\n\n']);
+      return new Response(JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "x" } }), {
+        status: 401,
+      });
+    }) as typeof fetch;
+    let signedOut = 0;
+    const stop = streamChanges({
+      baseUrl: "http://api",
+      token,
+      fetch: f,
+      onChange: () => undefined,
+      onSignedOut: () => signedOut++,
+    });
+    await until(() => signedOut === 1);
+    stop();
+    expect(urls).toEqual(["http://api/v1/events/stream", "http://api/v1/events/stream?cursor=41"]);
+  });
+
   it("reads notices split across chunks, sends the token, and resumes after the last position", async () => {
     const calls: { url: string; auth: string | null }[] = [];
     const f = (async (input: string | URL | Request, init?: RequestInit) => {

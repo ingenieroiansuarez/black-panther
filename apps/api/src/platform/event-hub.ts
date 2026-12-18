@@ -106,6 +106,16 @@ export class EventHub {
   private last: number | undefined;
   /** Bumped by reset(), so a tick that read the old journal does not move the new head. */
   private generation = 0;
+  /**
+   * The journal epoch in sim_state when this hub last looked (ADR-032). A /sim reset handled by
+   * another API instance bumps it; this hub then starts over as if the reset had been its own.
+   */
+  private epoch: number | undefined;
+  /**
+   * How long one /events/stream response may stay open before it ends and the client reconnects
+   * from its cursor (serverless functions have a maximum duration). Unlimited by default.
+   */
+  streamMaxMs = 0;
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   private readonly listeners = new Set<(events: Published[]) => void>();
@@ -159,7 +169,8 @@ export class EventHub {
    * tick already under way is discarded, and open streams end so their clients reconnect without a
    * stale cursor.
    */
-  reset(): void {
+  reset(epoch?: number): void {
+    if (epoch !== undefined) this.epoch = epoch;
     this.last = 0;
     this.generation++;
     for (const fn of [...this.resetListeners]) fn();
@@ -177,6 +188,16 @@ export class EventHub {
     this.busy = true;
     const generation = this.generation;
     try {
+      const { rows: state } = await this.db.query<{ epoch: number }>(
+        "SELECT journal_epoch AS epoch FROM sim_state WHERE id = 1"
+      );
+      const epoch = state[0]?.epoch ?? 0;
+      if (this.epoch !== undefined && epoch !== this.epoch && generation === this.generation) {
+        // Another instance reset the journal: read the new one from its start, end open streams.
+        this.reset(epoch);
+        return;
+      }
+      this.epoch = epoch;
       while ((await drainOutbox(this.db, async () => undefined)) === 100);
       if (this.last === undefined) {
         const { rows } = await this.db.query<{ p: string | null }>("SELECT max(position) AS p FROM outbox");
