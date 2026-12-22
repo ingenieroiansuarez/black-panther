@@ -73,6 +73,7 @@ import {
   TimelineEntry,
   Wallet,
   WalletEntry,
+  OpsMetrics,
 } from "./index";
 
 const spec = parse(
@@ -81,6 +82,20 @@ const spec = parse(
 const schemas = spec.components.schemas;
 
 describe("Zod schemas stay in parity with contracts/openapi.yaml", () => {
+  it("M6.7c2 metrics schema matches, down to its nested objects", () => {
+    type Obj = { shape: Record<string, unknown> };
+    const keys = (z: Obj) => Object.keys(z.shape).sort();
+    const o = schemas.OpsMetrics;
+    expect(keys(OpsMetrics)).toEqual([...o.required].sort());
+    const http = (OpsMetrics.shape.http as unknown as { element: Obj }).element;
+    expect(keys(http)).toEqual([...o.properties.http.items.required].sort());
+    expect(keys(OpsMetrics.shape.events as unknown as Obj)).toEqual([...o.properties.events.required].sort());
+    const outbox = OpsMetrics.shape.outbox as unknown as Obj;
+    expect(keys(outbox)).toEqual([...o.properties.outbox.required].sort());
+    const dead = (outbox.shape.recentDeadLetters as { element: Obj }).element;
+    expect(keys(dead)).toEqual([...o.properties.outbox.properties.recentDeadLetters.items.required].sort());
+  });
+
   it("ItemKind enum matches", () => {
     expect([...ItemKind.options].sort()).toEqual([...schemas.ItemKind.enum].sort());
   });

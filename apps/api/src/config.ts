@@ -15,6 +15,11 @@ export interface ApiConfig {
   rateLimits: { perMinute: number; signInPerMinute: number };
   /** How many proxy hops to trust for the client address (Railway: 1). 0 trusts none. */
   trustProxy: number;
+  /**
+   * Where traces and metrics go (ADR-034): an OpenTelemetry collector's OTLP/HTTP base URL. Unset,
+   * nothing leaves the process. Its credentials, if any, come from OTEL_EXPORTER_OTLP_HEADERS.
+   */
+  otlpEndpoint: string | null;
 }
 
 /** Reads configuration from the environment. Secrets come only from the environment (docs/03). */
@@ -52,6 +57,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const demoAccessCode = env.DEMO_ACCESS_CODE?.trim() || null;
   if (demoAccessCode !== null && demoAccessCode.length < 8)
     throw new Error("DEMO_ACCESS_CODE must be at least 8 characters");
+  const otlpEndpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() || null;
+  if (otlpEndpoint) {
+    let ok = false;
+    try {
+      ok = ["https:", "http:"].includes(new URL(otlpEndpoint).protocol);
+    } catch {
+      /* not a URL */
+    }
+    if (!ok) throw new Error("OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL");
+  }
   const count = (name: string, fallback: number) => {
     const raw = env[name];
     const n = raw === undefined || raw === "" ? fallback : Number(raw);
@@ -71,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       signInPerMinute: count("SIGN_IN_LIMIT_PER_MINUTE", 20),
     },
     trustProxy: count("TRUST_PROXY", 0),
+    otlpEndpoint,
   };
 }

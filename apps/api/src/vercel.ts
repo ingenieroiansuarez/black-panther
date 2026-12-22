@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { Database } from "./db/database";
 import { Logger } from "./platform/logger";
+import { startTelemetryExport, type TelemetryExport } from "./platform/telemetry-export";
 
 /**
  * The API as one Vercel Function (ADR-032). Each instance builds the app once and serves every
@@ -13,12 +14,16 @@ import { Logger } from "./platform/logger";
 const logger = new Logger();
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 let ready: Promise<Handler> | undefined;
+let telemetryExport: TelemetryExport | null = null;
 
 /** Vercel ends a response after 300 seconds on the Hobby plan; streams end a little earlier. */
 const STREAM_MAX_MS = 280_000;
 
 async function start(): Promise<Handler> {
   const config = loadConfig();
+  // Once per instance, before the app records anything (ADR-034).
+  if (config.otlpEndpoint && !telemetryExport)
+    telemetryExport = startTelemetryExport(config.otlpEndpoint, logger);
   const db = new Database(config.databaseUrl, (e) =>
     logger.error("database connection lost", { error: e.name })
   );
@@ -61,5 +66,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     );
     return;
   }
-  app(req, res);
+  if (!telemetryExport) return app(req, res);
+  // A function instance can be frozen as soon as it has answered: send what this request recorded
+  // first. The answer has already gone, so the caller does not wait for it (ADR-034 §3).
+  await new Promise<void>((done) => {
+    res.once("close", done);
+    app(req, res);
+  });
+  await telemetryExport.flush();
 }

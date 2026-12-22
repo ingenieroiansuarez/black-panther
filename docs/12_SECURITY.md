@@ -23,7 +23,7 @@ No real payment card data in prototype. Wallet simulation uses double-entry ledg
 Idempotency keys on checkout/commit/refund; optimistic concurrency; transaction/outbox; event dedupe; bounded retries with DLQ; timeouts/circuit breakers on third-party adapters; health checks and graceful degradation. WebSocket reconnect + replay cursor.
 
 ## Observability
-Structured JSON logs with correlation IDs; distributed traces for checkout, booking, dispatch, AI; metrics for transitions, errors, retries, queue lag and tool latency; alert thresholds set during production SLO planning. Avoid PII and prompt content in logs by default.
+Structured JSON logs with correlation IDs; distributed traces for checkout, booking, dispatch, AI; metrics for transitions, errors, retries, queue lag and tool latency; alert thresholds set during production SLO planning. Avoid PII and prompt content in logs by default. Implemented in M6.7c2 (ADR-034): OpenTelemetry spans and metrics per route template and flow, live-feed retries, dead letters and queue lag; export over OTLP when a collector is configured; `GET /v1/admin/metrics` for platform roles.
 
 ## Threat model seeds
 Cross-tenant access, role escalation, fake driver GPS, duplicate payment webhooks, inventory oversell, double-booking, AI prompt injection, forged approval, stale event version, replay attacks, chat/document leakage, admin misuse, abuse of simulation endpoints. Add STRIDE table before production.
