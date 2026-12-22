@@ -26,6 +26,8 @@ export interface LoadSmokeOptions {
    * measures 429s. Leave it out for no pacing (tests, a local API without limits).
    */
   ratePerSecond?: number;
+  /** A request that has not finished, body included, by then is cancelled and counted as an error. */
+  requestTimeoutMs?: number;
   /** The demo access code, when the API asks for one (DEMO_ACCESS_CODE). */
   accessCode?: string | null;
   /** The customer the shoppers and the buyer sign in as. */
@@ -66,6 +68,7 @@ export const SMOKE_DEFAULTS = {
   maxRequests: 3_000,
   // 15 a second is 900 a minute: under the default limit of 1200 a minute for one address.
   ratePerSecond: 15,
+  requestTimeoutMs: 10_000,
   budget: { p95Ms: 1_500, errorRate: 0.01 },
 } as const;
 
@@ -99,8 +102,14 @@ export async function runLoadSmoke(opts: LoadSmokeOptions): Promise<LoadSmokeRep
     let status = 0;
     let data: unknown;
     try {
+      // The timeout covers the body too, and never runs far past the end of the smoke.
+      const timeout = Math.min(
+        opts.requestTimeoutMs ?? SMOKE_DEFAULTS.requestTimeoutMs,
+        Math.max(1_000, deadline - Date.now() + 1_000)
+      );
       const res = await fetch(opts.base + path, {
         method,
+        signal: AbortSignal.timeout(timeout),
         headers: {
           ...(o.body !== undefined ? { "content-type": "application/json" } : {}),
           ...(o.token ? { authorization: `Bearer ${o.token}` } : {}),
@@ -153,6 +162,7 @@ export async function runLoadSmoke(opts: LoadSmokeOptions): Promise<LoadSmokeRep
 
   // The buyer places orders one at a time, the way the customer app does.
   let orders = 0;
+  let buyerStopped: string | null = null;
   const buyer = async () => {
     if (opts.checkouts <= 0) return;
     const token = await signIn();
@@ -164,13 +174,23 @@ export async function runLoadSmoke(opts: LoadSmokeOptions): Promise<LoadSmokeRep
     if (!address.ok) return;
     const addressId = (address.data as { id: string }).id;
     for (let i = 0; i < opts.checkouts && Date.now() < deadline && budgetLeft(); i++) {
+      // Adding merges into a line already holding the item, so the smoke only buys from a cart that
+      // does not hold it: what a person left in this customer's cart is never bought or removed.
+      const before = await call("cart.read", "GET", "/cart", { token });
+      if (!before.ok) continue;
+      const held = (before.data as { lines: { itemId: string }[] }).lines.some(
+        (l) => l.itemId === opts.itemId
+      );
+      if (held) {
+        buyerStopped = "the buyer stopped: the cart already held the smoke's item";
+        return;
+      }
       const line = await call("cart.add", "POST", "/cart/lines", {
         token,
         body: { itemId: opts.itemId, quantity: 1 },
       });
       if (!line.ok) continue;
-      // Adding returns the cart. Only the smoke's own line is checked out, so anything else a person
-      // left in this customer's cart stays where it is.
+      // Adding returns the cart; only the line just made for the item is checked out.
       const c = line.data as { id: string; lines: { id: string; itemId: string }[] };
       const mine = c.lines.filter((l) => l.itemId === opts.itemId).map((l) => l.id);
       const session = await call("checkout.create", "POST", "/checkout/sessions", {
@@ -199,10 +219,16 @@ export async function runLoadSmoke(opts: LoadSmokeOptions): Promise<LoadSmokeRep
 
   await call("health.live", "GET", "/health/live");
   await Promise.all([buyer(), ...Array.from({ length: opts.browsers }, (_, n) => browser(n))]);
-  return report(samples, orders, Date.now() - started, opts);
+  return report(samples, orders, Date.now() - started, opts, buyerStopped);
 }
 
-function report(samples: Sample[], orders: number, elapsedMs: number, opts: LoadSmokeOptions) {
+function report(
+  samples: Sample[],
+  orders: number,
+  elapsedMs: number,
+  opts: LoadSmokeOptions,
+  buyerStopped: string | null
+) {
   const isError = (s: Sample) => s.status === 0 || s.status >= 300;
   const steps: Record<string, StepStats> = {};
   const byStep = new Map<string, Sample[]>();
@@ -230,7 +256,8 @@ function report(samples: Sample[], orders: number, elapsedMs: number, opts: Load
   if (errorRate > opts.budget.errorRate)
     verdict.push(`error rate ${(errorRate * 100).toFixed(2)}% is over ${opts.budget.errorRate * 100}%`);
   if (p95Ms > opts.budget.p95Ms) verdict.push(`p95 ${p95Ms} ms is over ${opts.budget.p95Ms} ms`);
-  if (opts.checkouts > 0 && orders === 0) verdict.push("the buyer placed no order");
+  if (buyerStopped) verdict.push(buyerStopped);
+  else if (opts.checkouts > 0 && orders === 0) verdict.push("the buyer placed no order");
   if (!steps["catalog.list"]) verdict.push("no shopper got past sign-in");
   return {
     requests,
