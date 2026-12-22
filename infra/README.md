@@ -49,7 +49,7 @@ Nothing. Hobby never bills: past its monthly allowance (4 active CPU hours, 360 
 
 ### Backups and the load smoke (ADR-035)
 
-Supabase's free plan keeps no backups the project can restore, so back up the demo yourself, from a computer with PostgreSQL 17 client tools (`pg_dump --version`; it must be at least the server's version, which the drill prints) and a local PostgreSQL for the scratch restore:
+Supabase's free plan keeps no backups the project can restore, so back up the demo yourself, from a computer with PostgreSQL 17 client tools (`pg_dump --version`; it must be at least the server's version, which the drill prints) and a local PostgreSQL 17 or newer for the scratch restore (the drill refuses a scratch server older than its tools; `PG_BIN_DIR` picks the tools' folder if several versions are installed):
 
 ```sh
 cd apps/api

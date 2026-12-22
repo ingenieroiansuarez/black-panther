@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { ACTOR } from "@bp/api-client";
 import { Database } from "../db/database";
@@ -8,6 +11,8 @@ import { backupDrill } from "./backup-drill";
 
 const db = await demoDatabase();
 const sourceUrl = (db.pool.options as { connectionString: string }).connectionString;
+// CI points this at client tools matching its PostgreSQL service (ADR-035 §4).
+const pgBinDir = process.env.PG_BIN_DIR;
 
 /** Leaves a support ticket, so the drill has a row a person made, not only seed data. */
 const addTicket = async () => {
@@ -21,7 +26,7 @@ const addTicket = async () => {
 describe("backup and restore drill (ADR-035)", () => {
   it("restores a dump into an empty database with every table's rows and every migration", async () => {
     await addTicket();
-    const r = await backupDrill({ sourceUrl, scratchServerUrl: ADMIN_URL });
+    const r = await backupDrill({ sourceUrl, scratchServerUrl: ADMIN_URL, pgBinDir });
     expect(r.mismatches).toEqual([]);
     expect(r.passed).toBe(true);
     expect(r.schema).toBe("public");
@@ -35,7 +40,7 @@ describe("backup and restore drill (ADR-035)", () => {
   });
 
   it("dumps and counts one snapshot, so writes during the drill do not make it fail", async () => {
-    const r = await backupDrill({ sourceUrl, scratchServerUrl: ADMIN_URL, onSnapshot: addTicket });
+    const r = await backupDrill({ sourceUrl, scratchServerUrl: ADMIN_URL, pgBinDir, onSnapshot: addTicket });
     expect(r.mismatches).toEqual([]);
     expect(r.passed).toBe(true);
   });
@@ -44,6 +49,7 @@ describe("backup and restore drill (ADR-035)", () => {
     const r = await backupDrill({
       sourceUrl,
       scratchServerUrl: ADMIN_URL,
+      pgBinDir,
       onRestored: async (url) => {
         const c = new pg.Client({ connectionString: url });
         await c.connect();
@@ -67,10 +73,22 @@ describe("backup and restore drill (ADR-035)", () => {
     } finally {
       await inBp.close();
     }
-    const r = await backupDrill({ sourceUrl: url.toString(), scratchServerUrl: ADMIN_URL });
+    const r = await backupDrill({ sourceUrl: url.toString(), scratchServerUrl: ADMIN_URL, pgBinDir });
     expect(r.schema).toBe("bp");
     expect(r.mismatches).toEqual([]);
     expect(r.passed).toBe(true);
     expect(r.migrations).toBeGreaterThanOrEqual(11);
+  });
+
+  it("refuses, before touching anything, tools newer than the scratch server", async () => {
+    // A pg_dump that says it is version 99: its dump would not restore into this server.
+    const bin = await mkdtemp(join(tmpdir(), "bp-fake-pg-"));
+    await writeFile(join(bin, "pg_dump"), '#!/bin/sh\necho "pg_dump (PostgreSQL) 99.0"\n');
+    await chmod(join(bin, "pg_dump"), 0o755);
+    await expect(backupDrill({ sourceUrl, scratchServerUrl: ADMIN_URL, pgBinDir: bin })).rejects.toThrow(
+      /pg_dump 99 writes dumps PostgreSQL \d+ cannot restore/
+    );
+    const left = await db.query("SELECT datname FROM pg_database WHERE datname LIKE 'bp_drill_%'");
+    expect(left.rowCount).toBe(0);
   });
 });

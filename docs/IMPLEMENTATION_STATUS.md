@@ -12,7 +12,7 @@
 | Within the free plans | Paced (15 a second, under 1200 a minute per address) and capped (3,000 requests); no orders against another host unless asked; the buyer stops if the cart already holds its item; each request times out after 10 s; access code from the environment | `ops/load-smoke.test.ts` "paces requests so one address stays under the API's rate limit", "fails when the API refuses it, and stops at the request cap", "asks for the access code like the apps do", "never buys or removes what a person left in the cart", "cancels a request that stalls" |
 | Backup and restore drill | `pnpm --filter @bp/api backup:drill`: `pg_dump` of the API's schema at one snapshot, restored into a scratch database, every table's rows and the migrations compared, scratch database dropped; `--dump` keeps the backup | `ops/backup-drill.test.ts` "restores a dump into an empty database", "backs up the API's own schema, as on the hosted database (schema bp)" |
 | Consistent under writes | Dump and counts share one repeatable-read snapshot, so writes during the drill never make it fail | `ops/backup-drill.test.ts` "dumps and counts one snapshot"; fails when `--snapshot` is removed |
-| Detects a bad restore | A restored copy missing rows fails the drill and names the table | `ops/backup-drill.test.ts` "fails when the restored copy is missing rows" |
+| Detects a bad restore | A restored copy missing rows fails the drill and names the table | `ops/backup-drill.test.ts` "fails when the restored copy is missing rows"; "refuses, before touching anything, tools newer than the scratch server" |
 | STRIDE table | Two rows added: losing the hosted database, slow or failing under ordinary traffic | `docs/12_SECURITY.md` |
 
 ## 2. Decisions
@@ -26,7 +26,7 @@
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass |
-| `pnpm test` | Pass, 518 tests across the workspace (api 212 against PostgreSQL, api-client 88, domain 55, simulator-api 30, ops-web 26, design-tokens 26 and the rest) |
+| `pnpm test` | Pass, 519 tests across the workspace (api 213 against PostgreSQL, api-client 88, domain 55, simulator-api 30, ops-web 26, design-tokens 26 and the rest) |
 | `pnpm test:contract`, `pnpm test:security`, `pnpm audit:deps` | Pass |
 | `pnpm load:smoke --base http://localhost:4290/v1` against `tsx src/main.ts` (demo seed, default rate limits) | Pass: 60 s, 905 requests, 0 errors, 0 rate-limited, p95 6.8 ms, 5 orders; checkout confirm p95 20.9 ms |
 | `pnpm backup:drill --dump /tmp/bp-smoke.dump` on that database | Pass: 31 tables, 124 rows, 11 migrations, no mismatches; dump 97 KB in 131 ms, restore 236 ms |

@@ -28,6 +28,12 @@ export interface DrillOptions {
   sourceUrl: string;
   /** A server where the drill may create and drop a scratch database (its maintenance database). */
   scratchServerUrl: string;
+  /**
+   * The folder holding pg_dump and pg_restore (PG_BIN_DIR), e.g. /usr/lib/postgresql/17/bin; the PATH
+   * when left out. The tools must be at least the source server's version, and the scratch server at
+   * least the tools' version: a newer pg_dump writes settings an older server refuses on restore.
+   */
+  pgBinDir?: string;
   /** Where the dump goes; a new temporary folder when left out. Kept only when given. */
   dumpPath?: string;
   /** Test hooks: run after the snapshot is taken, and after the restore, before the comparison. */
@@ -50,6 +56,13 @@ export interface DrillReport {
 }
 
 export async function backupDrill(opts: DrillOptions): Promise<DrillReport> {
+  const tool = (name: string) => (opts.pgBinDir ? join(opts.pgBinDir, name) : name);
+  const toolMajor = majorOf((await run(tool("pg_dump"), ["--version"])).stdout);
+  const scratchMajor = await serverMajor(opts.scratchServerUrl);
+  if (scratchMajor < toolMajor)
+    throw new Error(
+      `pg_dump ${toolMajor} writes dumps PostgreSQL ${scratchMajor} cannot restore: use a scratch server of version ${toolMajor} or newer, or tools of version ${scratchMajor} (PG_BIN_DIR)`
+    );
   const workDir = opts.dumpPath ? null : await mkdtemp(join(tmpdir(), "bp-drill-"));
   const dumpFile = opts.dumpPath ?? join(workDir!, "black-panther.dump");
   const scratchName = `bp_drill_${Date.now().toString(36)}`;
@@ -64,11 +77,16 @@ export async function backupDrill(opts: DrillOptions): Promise<DrillReport> {
       "SELECT current_schema() AS schema, current_setting('server_version') AS version"
     );
     const schema = meta.rows[0]!.schema;
+    const sourceMajor = majorOf(meta.rows[0]!.version);
+    if (sourceMajor > toolMajor)
+      throw new Error(
+        `pg_dump ${toolMajor} cannot dump PostgreSQL ${sourceMajor}: use tools of version ${sourceMajor} or newer`
+      );
     await opts.onSnapshot?.();
 
     const t0 = performance.now();
     await run(
-      "pg_dump",
+      tool("pg_dump"),
       [
         "--format=custom",
         "--no-owner",
@@ -93,16 +111,16 @@ export async function backupDrill(opts: DrillOptions): Promise<DrillReport> {
     const t1 = performance.now();
     // The schema itself is in the dump; a fresh database already has "public", so that one is skipped.
     if (schema === "public") {
-      const listed = await run("pg_restore", ["--list", dumpFile]);
+      const listed = await run(tool("pg_restore"), ["--list", dumpFile]);
       const keep = listed.stdout
         .split("\n")
         .filter((l) => !/ SCHEMA - public /.test(l))
         .join("\n");
       const listFile = `${dumpFile}.list`;
       await writeFile(listFile, keep);
-      await restore(dumpFile, scratchUrl, ["--use-list", listFile]);
+      await restore(tool("pg_restore"), dumpFile, scratchUrl, ["--use-list", listFile]);
     } else {
-      await restore(dumpFile, scratchUrl, []);
+      await restore(tool("pg_restore"), dumpFile, scratchUrl, []);
     }
     const restoreMs = performance.now() - t1;
     await opts.onRestored?.(scratchUrl);
@@ -143,9 +161,9 @@ export async function backupDrill(opts: DrillOptions): Promise<DrillReport> {
   }
 }
 
-async function restore(dumpFile: string, url: string, extra: string[]) {
+async function restore(pgRestore: string, dumpFile: string, url: string, extra: string[]) {
   await run(
-    "pg_restore",
+    pgRestore,
     [
       "--no-owner",
       "--no-privileges",
@@ -172,6 +190,25 @@ async function countRows(client: pg.Client, schema: string): Promise<Map<string,
     counts.set(name, Number(r.rows[0]!.n));
   }
   return counts;
+}
+
+/** The major version in "pg_dump (PostgreSQL) 17.2" or "16.15 (Ubuntu ...)". */
+function majorOf(version: string): number {
+  const m = /(\d+)(?:\.\d+)?/.exec(version.replace(/^\D+/, ""));
+  if (!m) throw new Error(`cannot read a PostgreSQL version from ${version.trim()}`);
+  return Number(m[1]);
+}
+
+async function serverMajor(url: string): Promise<number> {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    return majorOf(
+      (await c.query<{ v: string }>("SELECT current_setting('server_version') AS v")).rows[0]!.v
+    );
+  } finally {
+    await c.end();
+  }
 }
 
 /** The URL with another database name. */
