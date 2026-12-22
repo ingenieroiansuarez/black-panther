@@ -10,7 +10,9 @@
     "migrate": "tsx src/db/migrate-cli.ts",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "load:smoke": "tsx src/ops/load-smoke-cli.ts",
+    "backup:drill": "tsx src/ops/backup-drill-cli.ts"
   },
   "dependencies": {
     "@bp/api-client": "workspace:*",
