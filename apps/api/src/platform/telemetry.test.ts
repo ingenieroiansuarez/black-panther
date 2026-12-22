@@ -74,6 +74,23 @@ describe("telemetry (ADR-034)", () => {
     expect(spans.getFinishedSpans().map((s) => s.name)).toContain("GET unmatched");
   });
 
+  it("ends the span when the client disconnects first, as a live-feed client does", async () => {
+    const token = await api.signIn(ACTOR.customerA);
+    const ctrl = new AbortController();
+    const res = await fetch(`${base}/events/stream`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: ctrl.signal,
+    });
+    expect(res.status).toBe(200);
+    ctrl.abort();
+    const stream = () => spans.getFinishedSpans().filter((s) => s.name === "GET /v1/events/stream");
+    await vi.waitFor(() => expect(stream().length).toBe(1));
+    expect(stream()[0]!.attributes).toMatchObject({ "bp.flow": "stream", "bp.client_aborted": true });
+    // Recorded once: a later finish or close adds nothing.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(stream().length).toBe(1);
+  });
+
   it("classifies routes into the flows docs/12 asks traces for", () => {
     expect(flowOf("/v1/checkout/:id/confirm")).toBe("checkout");
     expect(flowOf("/v1/partner/bookings/:id/accept")).toBe("booking");

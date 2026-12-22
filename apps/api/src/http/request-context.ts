@@ -28,7 +28,13 @@ export function requestContext(logger: Logger, telemetry?: Telemetry) {
       kind: SpanKind.SERVER,
       attributes: { "http.request.method": req.method, "bp.correlation_id": correlationId },
     });
-    res.on("finish", () => {
+    // A client that disconnects first (an SSE stream left open, a dropped request) emits `close` with
+    // no `finish`; both end the request here, once.
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      const aborted = !res.writableFinished;
       const durationMs = Number((process.hrtime.bigint() - started) / 1000n) / 1000;
       logger.info("request", {
         correlationId,
@@ -36,6 +42,7 @@ export function requestContext(logger: Logger, telemetry?: Telemetry) {
         path: req.path,
         status: res.statusCode,
         durationMs,
+        ...(aborted ? { aborted: true } : {}),
       });
       if (!telemetry || !span) return;
       const route = routeOf(req);
@@ -45,10 +52,13 @@ export function requestContext(logger: Logger, telemetry?: Telemetry) {
         "http.route": route,
         "http.response.status_code": res.statusCode,
         "bp.flow": flowOf(route),
+        ...(aborted ? { "bp.client_aborted": true } : {}),
       });
       if (res.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
-    });
+    };
+    res.on("finish", end);
+    res.on("close", end);
     next();
   };
 }
