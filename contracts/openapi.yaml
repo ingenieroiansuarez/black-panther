@@ -1125,6 +1125,28 @@ paths:
         "401": { $ref: "#/components/responses/AuthRequired" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+  /admin/metrics:
+    get:
+      operationId: getOpsMetrics
+      security: [{ bearer: [] }]
+      description: >-
+        What the API measured, for platform roles (audit.read; ADR-034). Request counts and latency per
+        route template and live-feed counts are this instance's since it started; the outbox backlog
+        and the dead letters (ADR-033) are read from the database. Route templates, topics, error names
+        and counts only, never personal data. The full series goes to an OpenTelemetry collector when
+        OTEL_EXPORTER_OTLP_ENDPOINT is set.
+      responses:
+        "200":
+          description: Metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OpsMetrics" }
+        "401": { $ref: "#/components/responses/AuthRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /sim/clock:
     get:
       operationId: simClock
@@ -3388,6 +3410,52 @@ components:
       properties:
         itemId: { type: string, format: uuid }
         available: { type: [integer, "null"], minimum: 0 }
+    OpsMetrics:
+      type: object
+      required: [startedAt, http, events, outbox]
+      properties:
+        startedAt: { type: string, format: date-time }
+        http:
+          type: array
+          items:
+            type: object
+            required: [method, route, flow, calls, serverErrors, p50Ms, p95Ms]
+            properties:
+              method: { type: string }
+              route: { type: string, description: "Route template, such as /v1/orders/:id; unmatched for 404s" }
+              flow: { type: string }
+              calls: { type: integer, minimum: 0 }
+              serverErrors: { type: integer, minimum: 0 }
+              p50Ms: { type: number, minimum: 0 }
+              p95Ms: { type: number, minimum: 0 }
+        events:
+          type: object
+          required: [published, retryRounds, deadLettered, deliveryLagP50Ms, deliveryLagP95Ms]
+          properties:
+            published: { type: integer, minimum: 0 }
+            retryRounds: { type: integer, minimum: 0 }
+            deadLettered: { type: integer, minimum: 0 }
+            deliveryLagP50Ms: { type: number, minimum: 0 }
+            deliveryLagP95Ms: { type: number, minimum: 0 }
+        outbox:
+          type: object
+          required: [unpublished, oldestUnpublishedAgeMs, deadLetters, recentDeadLetters]
+          properties:
+            unpublished: { type: integer, minimum: 0 }
+            oldestUnpublishedAgeMs: { type: [number, "null"], minimum: 0 }
+            deadLetters: { type: integer, minimum: 0 }
+            recentDeadLetters:
+              type: array
+              items:
+                type: object
+                required: [position, eventId, topic, errorName, attempts, deadLetteredAt]
+                properties:
+                  position: { type: integer, minimum: 1 }
+                  eventId: { type: string, format: uuid }
+                  topic: { type: string }
+                  errorName: { type: string }
+                  attempts: { type: integer, minimum: 1 }
+                  deadLetteredAt: { type: string, format: date-time }
     HealthStatus:
       type: object
       required: [status]

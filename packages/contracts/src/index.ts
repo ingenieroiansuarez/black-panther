@@ -301,6 +301,49 @@ export const HealthStatus = z.object({
 });
 export type HealthStatus = z.infer<typeof HealthStatus>;
 
+/**
+ * What the API measured (GET /v1/admin/metrics, ADR-034): one instance's request counts and latency
+ * per route template since it started, its live-feed counts, and the database-wide outbox backlog and
+ * dead letters. Route templates, topics, error names and counts only: no personal data.
+ */
+export const OpsMetrics = z.object({
+  startedAt: Timestamp,
+  http: z.array(
+    z.object({
+      method: z.string(),
+      route: z.string(),
+      flow: z.string(),
+      calls: z.number().int().min(0),
+      serverErrors: z.number().int().min(0),
+      p50Ms: z.number().min(0),
+      p95Ms: z.number().min(0),
+    })
+  ),
+  events: z.object({
+    published: z.number().int().min(0),
+    retryRounds: z.number().int().min(0),
+    deadLettered: z.number().int().min(0),
+    deliveryLagP50Ms: z.number().min(0),
+    deliveryLagP95Ms: z.number().min(0),
+  }),
+  outbox: z.object({
+    unpublished: z.number().int().min(0),
+    oldestUnpublishedAgeMs: z.number().min(0).nullable(),
+    deadLetters: z.number().int().min(0),
+    recentDeadLetters: z.array(
+      z.object({
+        position: z.number().int().min(1),
+        eventId: Uuid,
+        topic: z.string(),
+        errorName: z.string(),
+        attempts: z.number().int().min(1),
+        deadLetteredAt: Timestamp,
+      })
+    ),
+  }),
+});
+export type OpsMetrics = z.infer<typeof OpsMetrics>;
+
 /* ---------- M3 operations (docs/04, docs/05) ---------- */
 
 export const Role = z.enum([

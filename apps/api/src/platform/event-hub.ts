@@ -2,6 +2,7 @@ import { can } from "@bp/domain";
 import type { Actor } from "@bp/contracts";
 import type { Database } from "../db/database";
 import type { Logger } from "./logger";
+import type { Telemetry } from "./telemetry";
 import { drainOutbox, eventsAfter, type OutboxEvent } from "./outbox";
 
 /** Who an event concerns: `user:<id>`, `org:<id>` or `all`. */
@@ -155,7 +156,8 @@ export class EventHub {
   constructor(
     private readonly db: Database,
     private readonly logger: Logger,
-    private readonly pollMs = 1000
+    private readonly pollMs = 1000,
+    private readonly telemetry?: Telemetry
   ) {}
 
   /** Starts polling. The app comes up even with the database down; the first good tick sets the head. */
@@ -243,6 +245,7 @@ export class EventHub {
         if (generation !== this.generation) return;
         this.last = events[events.length - 1]!.position;
         this.failures = 0;
+        this.telemetry?.eventsPublished(published);
         for (const fn of this.listeners) {
           // One stream that fails to take a batch must not keep it from the others.
           try {
@@ -277,6 +280,7 @@ export class EventHub {
         this.failures = 0;
       }
       this.failures++;
+      this.telemetry?.eventRetry((e as Error).name || "Error");
       if (this.failures < this.maxAttempts) throw e;
     }
     await this.db.query("SELECT 1"); // throws during an outage: keep retrying, set nothing aside
@@ -301,6 +305,7 @@ export class EventHub {
        VALUES ($1, $2, $3, $4, $5) ON CONFLICT (position) DO NOTHING`,
       [e.position, e.id, e.topic, errorName.slice(0, 100), attempts]
     );
+    this.telemetry?.eventDeadLettered(e.topic, errorName);
     // Ids, topic and the error's name only: a payload or a driver message can carry personal data.
     this.logger.error("event dead-lettered", {
       eventId: e.id,

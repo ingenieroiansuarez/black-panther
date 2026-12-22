@@ -8,6 +8,7 @@ import { afterAll } from "vitest";
 import { createApp } from "./app";
 import { Database } from "./db/database";
 import { migrate } from "./db/migrate";
+import type { Telemetry } from "./platform/telemetry";
 import { Logger } from "./platform/logger";
 import { seedDemoWorld } from "./seed/demo-world";
 
@@ -61,6 +62,7 @@ export async function startApi(
     rateLimits?: { perMinute: number; signInPerMinute: number };
     trustProxy?: number;
     serverless?: { streamMaxMs: number };
+    telemetry?: Telemetry;
   } = {}
 ) {
   const lines: Record<string, unknown>[] = [];

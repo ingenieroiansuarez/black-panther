@@ -30,13 +30,14 @@ Each project answers at `https://<project>.vercel.app`. Builds run only for prod
 
 `node scripts/vercel-build.mjs` (from `apps/api`) migrates the database and seeds the demo world when it is empty (production builds only), then bundles `src/vercel.ts` into `.vercel/output` (Build Output API): one Node.js 22 function for every path, at most 300 seconds per response. Variables (Production):
 
-| Variable                                                              | Value                                                                             |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                        | Supabase transaction pooler, port 6543, as role `bp_api` (`bp_api.<project ref>`) |
-| `DATABASE_URL_UNPOOLED`                                               | The same through the session pooler, port 5432: migrations hold a session lock    |
-| `NODE_ENV`, `AUTH_PROVIDER`, `SEED_DEMO`, `SIMULATION`, `TRUST_PROXY` | `staging`, `dev`, `1`, `1`, `1`, as on Railway below                              |
-| `DEMO_ACCESS_CODE`                                                    | The code people type to enter the demo; change it and redeploy to cut access      |
-| `CORS_ORIGINS`                                                        | The six app domains, e.g. `https://black-panther-customer.vercel.app,...`         |
+| Variable                                                              | Value                                                                                                                            |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                        | Supabase transaction pooler, port 6543, as role `bp_api` (`bp_api.<project ref>`)                                                |
+| `DATABASE_URL_UNPOOLED`                                               | The same through the session pooler, port 5432: migrations hold a session lock                                                   |
+| `NODE_ENV`, `AUTH_PROVIDER`, `SEED_DEMO`, `SIMULATION`, `TRUST_PROXY` | `staging`, `dev`, `1`, `1`, `1`, as on Railway below                                                                             |
+| `DEMO_ACCESS_CODE`                                                    | The code people type to enter the demo; change it and redeploy to cut access                                                     |
+| `CORS_ORIGINS`                                                        | The six app domains, e.g. `https://black-panther-customer.vercel.app,...`                                                        |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`           | Optional: a collector for traces and metrics (ADR-034). Unset on the demo; `GET /v1/admin/metrics` shows the numbers without one |
 
 The role `bp_api` owns the schema `bp` (its `search_path`), so the API's tables stay out of the `public` schema that Supabase's Data API publishes. The Supabase pooler host is the one the project's **Connect** panel shows (`aws-2-us-east-1.pooler.supabase.com` for this project).
 

@@ -20,6 +20,8 @@ import { requestContext } from "./http/request-context";
 import { rateLimit, type RateLimits } from "./http/rate-limit";
 import { Logger } from "./platform/logger";
 import { EventHub } from "./platform/event-hub";
+import { Telemetry } from "./platform/telemetry";
+import { OpsController } from "./platform/ops.controller";
 import { StreamController } from "./platform/stream.controller";
 import { Simulation, simulationState } from "./simulation/simulation";
 import { sweepOnRequests } from "./platform/sweeper";
@@ -32,7 +34,8 @@ class AppModule {
     logger: Logger,
     auth: AuthAdapter,
     hub: EventHub,
-    sim: Simulation
+    sim: Simulation,
+    telemetry: Telemetry
   ): DynamicModule {
     return {
       module: AppModule,
@@ -48,6 +51,7 @@ class AppModule {
         EventsController,
         SupportController,
         NotificationsController,
+        OpsController,
         // The clock is read by every app; without SIMULATION=1 it is the wall clock.
         ClockController,
         // Development only (SIMULATION=1): without it, the rest of /v1/sim does not exist.
@@ -62,6 +66,7 @@ class AppModule {
         { provide: AuthGuard, useFactory: () => new AuthGuard(db) },
         { provide: EventHub, useFactory: () => hub },
         { provide: Simulation, useValue: sim },
+        { provide: Telemetry, useValue: telemetry },
       ],
     };
   }
@@ -87,17 +92,20 @@ export async function createApp(
      * writes are published right after they answer, and live streams end before the host's limit.
      */
     serverless?: { streamMaxMs: number };
+    /** Traces and metrics (ADR-034); a fresh one, exporting only if main registered an exporter. */
+    telemetry?: Telemetry;
   } = {}
 ): Promise<INestApplication> {
   const logger = opts.logger ?? new Logger();
   const auth =
     opts.authProvider === "dev" ? new DevAuthAdapter(db, opts.demoAccessCode ?? null) : new NoAuthAdapter();
   // Publishes the outbox and feeds /events/stream; stopped when the app closes.
-  const hub = new EventHub(db, logger, opts.eventPollMs);
+  const telemetry = opts.telemetry ?? new Telemetry();
+  const hub = new EventHub(db, logger, opts.eventPollMs, telemetry);
   const sim = new Simulation(opts.simulation ?? false, db);
   if (opts.serverless) hub.streamMaxMs = opts.serverless.streamMaxMs;
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.register(db, logger, auth, hub, sim),
+    AppModule.register(db, logger, auth, hub, sim, telemetry),
     {
       logger: false,
       bodyParser: false,
@@ -107,7 +115,7 @@ export async function createApp(
   // The client address behind a proxy (Railway's edge), for rate limits; never trusted by default.
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Request context first, so a body the parser rejects (malformed, too large) still gets a correlation id and a log line.
-  app.use(requestContext(logger));
+  app.use(requestContext(logger, telemetry));
   // Browser apps on other origins (ADR-029). Before the fault injector, so a preflight never uses up a fault.
   if (opts.corsOrigins?.length)
     app.enableCors({
