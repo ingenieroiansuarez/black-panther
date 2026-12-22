@@ -47,6 +47,28 @@ The four Next.js apps take `NEXT_PUBLIC_API_URL` and the two Expo apps `EXPO_PUB
 
 Nothing. Hobby never bills: past its monthly allowance (4 active CPU hours, 360 GB-hours of function memory, 1M calls, 100 GB transfer) the projects pause until the next month. Hobby is for non-commercial use; a commercial launch moves to a paid plan. Supabase pauses a free project after a week without use; restore it from the Supabase dashboard and the demo comes back with its data.
 
+### Backups and the load smoke (ADR-035)
+
+Supabase's free plan keeps no backups the project can restore, so back up the demo yourself, from a computer with PostgreSQL 17 client tools (`pg_dump --version`; it must be at least the server's version, which the drill prints) and a local PostgreSQL for the scratch restore:
+
+```sh
+cd apps/api
+DATABASE_URL_UNPOOLED='<session pooler URL, port 5432, from Vercel>' \
+DRILL_SCRATCH_URL=postgres://postgres@localhost:5432/postgres \
+pnpm backup:drill -- --dump ../../black-panther-$(date +%F).dump
+```
+
+It passes when every table, migrations included, has the same rows in the restored copy as in the snapshot it dumped. Keep the dump somewhere private, never in this repository or as a GitHub Actions artifact (the repository is public). To bring the demo back from it: `pg_restore --no-owner --no-privileges --clean --if-exists --dbname='<same URL>' black-panther-<date>.dump`.
+
+The load smoke against the demo stays inside Hobby's allowance (at most 3,000 calls of 1,000,000 a month, 15 a second) and places no orders unless asked:
+
+```sh
+cd apps/api
+DEMO_ACCESS_CODE='<the code>' pnpm load:smoke -- --base https://black-panther-api.vercel.app/v1
+```
+
+Each Vercel function instance has its own rate-limit count, and the first requests after a quiet spell start a cold instance, so expect a higher maximum on the first calls than locally.
+
 ## Railway staging (ADR-030, being replaced)
 
 Railway hosted the demo before ADR-032; its services are deleted once the product owner agrees.

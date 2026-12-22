@@ -57,6 +57,12 @@ The app shows a sign-in screen with the demo customer account, then reads and wr
 
 `pnpm --filter @bp/api test` needs a PostgreSQL it can create databases on: `TEST_DATABASE_URL`, default `postgres://postgres@localhost:5432/postgres`. Each test file gets its own database, dropped afterwards. The tests fail, rather than skip, when PostgreSQL is not reachable.
 
+## Load smoke and backup drill (ADR-035)
+
+`pnpm --filter @bp/api load:smoke -- --base http://localhost:4200/v1` runs a paced load smoke against a running API: five shoppers browse while one buyer places five orders with the simulated card, for 60 seconds at 15 requests a second, at most 3,000 requests. It prints each step's p50, p95 and maximum and exits 1 past the budget (1% errors, p95 1.5 s). Flags: `--browsers`, `--seconds`, `--rate` (0 turns pacing off), `--checkouts`, `--max-requests`, `--p95-ms`. The access code, when the API asks for one, comes from `DEMO_ACCESS_CODE`. Against another host the buyer places no orders unless `--checkouts` is given.
+
+`DATABASE_URL_UNPOOLED=... DRILL_SCRATCH_URL=postgres://postgres@localhost:5432/postgres pnpm --filter @bp/api backup:drill -- --dump ./black-panther.dump` dumps the API's schema at one snapshot, restores it into a scratch database on `DRILL_SCRATCH_URL`, compares every table's row count and drops the scratch database. `--dump` keeps the dump as the backup. It needs `pg_dump` and `pg_restore` at least as new as the server, and a session connection (not a transaction pooler).
+
 ## What the foundation gives every module
 
 | Piece        | Where                                          | Rule                                                                                                                                                                                       |
