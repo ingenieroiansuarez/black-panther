@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Database } from "../db/database";
 import { migratedDatabase } from "../testing";
-import { EventHub, type Published } from "./event-hub";
+import { EventHub, isTransient, type Published } from "./event-hub";
 import { Logger } from "./logger";
 import { appendEvent } from "./outbox";
 
@@ -138,6 +138,40 @@ describe("event hub", () => {
         next.aggregateId,
       ]);
       hub.stop();
+    });
+
+    it("a dropped connection while trying events one by one sets nothing aside", async () => {
+      await db.query("DELETE FROM outbox_dead_letters");
+      const id = randomUUID();
+      let dropping = true;
+      const flaky = Object.create(db) as Database;
+      flaky.query = ((sql: string, params?: unknown[]) => {
+        const ids = Array.isArray(params?.[0]) ? (params[0] as string[]) : [];
+        if (dropping && sql.includes("FROM orders WHERE id = ANY") && ids.includes(id))
+          return Promise.reject(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+        return db.query(sql, params);
+      }) as Database["query"];
+      const hub = new EventHub(flaky, new Logger(), 60_000);
+      await hub.tick();
+      const heard: Published[] = [];
+      hub.subscribe((batch) => heard.push(...batch));
+      await appendEvent(db, orderEvent(id));
+      for (let i = 0; i < 5; i++) await hub.tick();
+      expect(heard).toEqual([]);
+      expect(await deadLetters()).toEqual([]);
+      dropping = false;
+      await hub.tick();
+      expect(heard.map((x) => x.aggregateId)).toEqual([id]);
+      hub.stop();
+    });
+
+    it("tells transient database errors from event-specific ones", () => {
+      expect(isTransient(Object.assign(new Error("x"), { code: "ECONNRESET" }))).toBe(true);
+      expect(isTransient(Object.assign(new Error("x"), { code: "57P01" }))).toBe(true);
+      expect(isTransient(Object.assign(new Error("x"), { code: "08006" }))).toBe(true);
+      expect(isTransient(new Error("Connection terminated unexpectedly"))).toBe(true);
+      expect(isTransient(Object.assign(new Error("x"), { code: "22P02" }))).toBe(false);
+      expect(isTransient(new Error("boom"))).toBe(false);
     });
 
     it("sets nothing aside while the database is unreachable: the head waits for it to come back", async () => {

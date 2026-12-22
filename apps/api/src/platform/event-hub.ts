@@ -94,6 +94,29 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
   return out;
 }
 
+/** Network failures and PostgreSQL's transient classes (connection, resources, operator, system, conflicts). */
+const TRANSIENT_NODE = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+export function isTransient(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === "string") {
+    if (TRANSIENT_NODE.has(code)) return true;
+    if (/^(08|53|57|58)/.test(code) || code === "40001" || code === "40P01") return true;
+  }
+  // node-postgres reports a lost or timed-out connection without a code.
+  return /connection terminated|connection timeout|timeout exceeded/i.test(
+    (err as Error | null)?.message ?? ""
+  );
+}
+
 /**
  * The outbox publisher and the live feed behind GET /events/stream (docs/03 outbox, docs/06 "Events
  * and subscriptions"). Every tick it publishes committed events (any number of API instances may run
@@ -262,6 +285,8 @@ export class EventHub {
       try {
         out.push(...(await this.withAudience([e])));
       } catch (err) {
+        // A dropped connection or a timeout says nothing about the event: end the round, retry later.
+        if (isTransient(err)) throw err;
         await this.deadLetter(e, (err as Error).name || "Error");
         out.push({ ...e, audience: new Set<Audience>() });
       }

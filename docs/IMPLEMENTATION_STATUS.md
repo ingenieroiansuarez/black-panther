@@ -11,11 +11,11 @@
 | STRIDE table | Every threat seed in docs/12 with its STRIDE class, the defense in the API today, the test that shows it and what must change before production | `docs/12_SECURITY.md` "STRIDE table" |
 | Bounded retries | A batch whose audience can't be worked out is retried on the next rounds; after 3 failed rounds at the same head its events are tried one by one | `event-hub.test.ts` "retries a failing batch, then sets the bad event aside", "a failure that clears before the last attempt sets nothing aside" |
 | Dead-letter queue | An event that still fails is recorded in `outbox_dead_letters` (migration 011) with ids, topic, error name and attempts, and goes on with an empty audience; the other events reach their streams; a stream resuming from an older cursor is not stopped by it; the log carries no payload and no error message | `event-hub.test.ts` (same test) |
-| Outage is not poison | Nothing is set aside while the database does not answer; the head waits | `event-hub.test.ts` "sets nothing aside while the database is unreachable" |
+| Outage is not poison | Nothing is set aside while the database does not answer, nor when a lookup fails with a dropped connection or another transient error; the head waits | `event-hub.test.ts` "sets nothing aside while the database is unreachable", "a dropped connection while trying events one by one sets nothing aside" |
 | One stream can't block others | A stream that throws is logged; the rest still get the batch | `event-hub.test.ts` "one stream that throws does not keep the batch from the others" |
 | Dependency audit | New high advisory in plist (Expo's iOS build tooling only) accepted with a reason, pending the owner's review | ADR-024 §5 in `docs/15_ADRS.md`, `package.json` `auditConfig` |
 
-The three tests that change behavior (dead letter, outage guard, stream isolation) were run against the old hub, or with the outage check removed, and fail there.
+The four tests that change behavior (dead letter, outage guard, transient lookup errors, stream isolation) were run against the old hub, or with the outage check removed, and fail there.
 
 ## 2. Decisions
 
@@ -28,7 +28,7 @@ The three tests that change behavior (dead letter, outage guard, stream isolatio
 | Command | Result |
 |---|---|
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Pass |
-| `pnpm test` | Pass, 490 tests across the workspace (api 191 against PostgreSQL, api-client 88, domain 55, simulator-api 30, ops-web 26 and the rest) |
+| `pnpm test` | Pass, 492 tests across the workspace (api 193 against PostgreSQL, api-client 88, domain 55, simulator-api 30, ops-web 26 and the rest) |
 | `pnpm test:contract`, `pnpm test:security` | Pass |
 | `pnpm audit:deps` | Failed on `main` too, on the new plist advisory; passes after accepting it (see Scope) |
 | `pnpm --filter @bp/e2e-cross-app test:e2e:api` | 41 of 42 passed in 3.0 minutes; the one failure was the keyboard skip-link check (no element had focus after the first Tab on one portal), unrelated to this change, and it passed when re-run alone. Recorded as a possible flake to watch |
