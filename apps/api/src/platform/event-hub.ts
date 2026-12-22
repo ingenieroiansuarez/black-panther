@@ -94,6 +94,29 @@ async function resolve(db: Database, events: OutboxEvent[]): Promise<Map<string,
   return out;
 }
 
+/** Network failures and PostgreSQL's transient classes (connection, resources, operator, system, conflicts). */
+const TRANSIENT_NODE = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+export function isTransient(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === "string") {
+    if (TRANSIENT_NODE.has(code)) return true;
+    if (/^(08|53|57|58)/.test(code) || code === "40001" || code === "40P01") return true;
+  }
+  // node-postgres reports a lost or timed-out connection without a code.
+  return /connection terminated|connection timeout|timeout exceeded/i.test(
+    (err as Error | null)?.message ?? ""
+  );
+}
+
 /**
  * The outbox publisher and the live feed behind GET /events/stream (docs/03 outbox, docs/06 "Events
  * and subscriptions"). Every tick it publishes committed events (any number of API instances may run
@@ -116,6 +139,14 @@ export class EventHub {
    * from its cursor (serverless functions have a maximum duration). Unlimited by default.
    */
   streamMaxMs = 0;
+  /**
+   * Bounded retries (ADR-033): how many rounds in a row may fail to work out a batch's audience
+   * before the hub tries its events one by one and sets aside, as dead letters, those that still fail.
+   */
+  maxAttempts = 3;
+  /** Rounds in a row that failed at the same head, and that head. Per instance, like the head. */
+  private failures = 0;
+  private failedAt: number | undefined;
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   private readonly listeners = new Set<(events: Published[]) => void>();
@@ -207,11 +238,19 @@ export class EventHub {
       for (;;) {
         const events = await eventsAfter(this.db, this.last, 500);
         if (!events.length) break;
-        const published = await this.withAudience(events);
+        const published = await this.audienceWithRetries(events, this.last);
         // A reset while this round read the old journal: the next tick starts on the new one.
         if (generation !== this.generation) return;
         this.last = events[events.length - 1]!.position;
-        for (const fn of this.listeners) fn(published);
+        this.failures = 0;
+        for (const fn of this.listeners) {
+          // One stream that fails to take a batch must not keep it from the others.
+          try {
+            fn(published);
+          } catch (e) {
+            this.logger.error("stream delivery failed", { error: (e as Error).name });
+          }
+        }
         if (events.length < 500) break;
       }
     } catch (e) {
@@ -222,12 +261,76 @@ export class EventHub {
     }
   }
 
+  /**
+   * The batch's audiences, retried over later rounds when working them out fails. A failure is
+   * thrown (the round ends, the head stays) until it has happened maxAttempts rounds in a row at the
+   * same head; then each event is tried alone and one that still fails becomes a dead letter, so one
+   * bad event cannot stop live updates for everyone. Nothing is set aside while the database itself
+   * is unreachable: that is an outage, and the rounds keep retrying until it is over.
+   */
+  private async audienceWithRetries(events: OutboxEvent[], head: number): Promise<Published[]> {
+    try {
+      return await this.withAudience(events);
+    } catch (e) {
+      if (this.failedAt !== head) {
+        this.failedAt = head;
+        this.failures = 0;
+      }
+      this.failures++;
+      if (this.failures < this.maxAttempts) throw e;
+    }
+    await this.db.query("SELECT 1"); // throws during an outage: keep retrying, set nothing aside
+    const out: Published[] = [];
+    for (const e of events) {
+      try {
+        out.push(...(await this.withAudience([e])));
+      } catch (err) {
+        // A dropped connection or a timeout says nothing about the event: end the round, retry later.
+        if (isTransient(err)) throw err;
+        await this.deadLetter(e, (err as Error).name || "Error");
+        out.push({ ...e, audience: new Set<Audience>() });
+      }
+    }
+    return out;
+  }
+
+  private async deadLetter(e: OutboxEvent, errorName: string): Promise<void> {
+    const attempts = this.failures + 1;
+    await this.db.query(
+      `INSERT INTO outbox_dead_letters (position, event_id, topic, error_name, attempts)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (position) DO NOTHING`,
+      [e.position, e.id, e.topic, errorName.slice(0, 100), attempts]
+    );
+    // Ids, topic and the error's name only: a payload or a driver message can carry personal data.
+    this.logger.error("event dead-lettered", {
+      eventId: e.id,
+      position: e.position,
+      topic: e.topic,
+      error: errorName,
+      attempts,
+    });
+  }
+
+  /**
+   * Who each event concerns. A dead letter concerns nobody: it is not worked out again, so a stream
+   * resuming from an older cursor is not stopped by it either. Platform roles still see it.
+   */
   private async withAudience(events: OutboxEvent[]): Promise<Published[]> {
     if (!events.length) return [];
-    const who = await resolve(this.db, events);
+    const { rows } = await this.db.query<{ p: string }>(
+      "SELECT position::text AS p FROM outbox_dead_letters WHERE position = ANY($1::bigint[])",
+      [events.map((e) => e.position)]
+    );
+    const dead = new Set(rows.map((r) => Number(r.p)));
+    const who = await resolve(
+      this.db,
+      events.filter((e) => !dead.has(e.position))
+    );
     return events.map((e) => ({
       ...e,
-      audience: who.get(`${e.aggregateType}:${e.aggregateId}`) ?? new Set<Audience>(),
+      audience: dead.has(e.position)
+        ? new Set<Audience>()
+        : (who.get(`${e.aggregateType}:${e.aggregateId}`) ?? new Set<Audience>()),
     }));
   }
 }
