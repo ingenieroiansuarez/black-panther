@@ -51,7 +51,11 @@ jobs:
       # tools: the runner's newer pg_dump writes settings PostgreSQL 16 refuses (ADR-035 §4).
       - name: PostgreSQL 16 client tools for the backup drill
         run: |
+          # The runner's own Ubuntu archive has no PostgreSQL 16 client, so add
+          # the official PostgreSQL apt repository (PGDG) first.
           sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y -qq postgresql-client-16
           /usr/lib/postgresql/16/bin/pg_dump --version
           echo "PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
